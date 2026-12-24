@@ -137,6 +137,13 @@ func _target(p: Vector3) -> void:
 		face.rotation.x = PI / 2
 	plates.append(plate)
 
+func enable_targets(enabled: bool) -> void:
+	for i in plates.size():
+		var base := rails[i].get_parent() as StaticBody3D
+		base.visible = enabled
+		base.collision_layer = 4 if enabled else 0
+		plates[i].collision_layer = 2 if enabled else 0
+
 func set_swing(t: float, moving: bool) -> void:
 	for i in plates.size():
 		var base := plates[i].get_parent().get_parent() as Node3D

@@ -1,5 +1,13 @@
 extends Node3D
 
+const Gear := preload("res://field_gear.gd")
+
+var condition := "ready"
+var item := ""
+var treating := false
+var swing := 0.0
+var toss := 0.0
+
 # The Blender pivots keep both hands on the selected weapon. Feet follow
 # travel direction independently so the upper body can stay aimed.
 var _body: Node3D
@@ -15,6 +23,11 @@ var _time := 0.0
 var _yaw := 0.0
 var _stance := 0.0
 var _lower := 0.0
+var _held: Node3D
+var _equipped := ""
+var _fallen := 0.0
+var _aid := 0.0
+var _gear := ""
 
 
 func _ready() -> void:
@@ -35,16 +48,47 @@ func _ready() -> void:
 	_smg.hide()
 
 
+func set_gear(team: String, helmet: int, vest: int) -> void:
+	if not _body:
+		ready.connect(set_gear.bind(team, helmet, vest), CONNECT_ONE_SHOT)
+		return
+	var key := team + str(helmet) + str(vest)
+	if _gear == key:
+		return
+	_gear = key
+	Gear.paint(_body.get_parent(), team, helmet)
+	Gear.armor(_body, _head, team, helmet, vest)
+
+
+func head_center() -> Vector3:
+	return _head.to_global(Vector3(-0.035, 0.285, -0.065))
+
+
+func body_center() -> Vector3:
+	return _body.to_global(Vector3(0, 0.32, 0))
+
+
 func muzzle_position() -> Vector3:
 	return _smg_tip.global_position if _smg.visible else _rifle_tip.global_position
 
 
 func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 		smg: bool, kick: float, reloading: bool = false) -> void:
-	_rifle.visible = not smg
-	_smg.visible = smg
+	var prone := condition in ["down", "dead", "stun"]
+	var held_item := "medkit" if treating else item
+	if held_item != _equipped:
+		if _held:
+			_held.queue_free()
+		_equipped = held_item
+		_held = Gear.hand_item(_arms, held_item) if held_item != "" else null
+	if _held:
+		_held.visible = not prone and toss <= 0.0
+	_rifle.visible = not prone and held_item.is_empty() and not smg
+	_smg.visible = not prone and held_item.is_empty() and smg
 	_time += delta
-	_stance = move_toward(_stance, float(crouched), delta * 9.0)
+	_fallen = move_toward(_fallen, float(prone), delta * 6.5)
+	_aid = move_toward(_aid, float(treating), delta * 6.0)
+	_stance = move_toward(_stance, float(crouched or treating), delta * 9.0)
 	_lower = move_toward(_lower, float(reloading), delta * 6.0)
 	var speed := Vector2(local_velocity.x, local_velocity.z).length()
 	var stride := minf(speed / 3.0, 1.0)
@@ -58,17 +102,38 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 	var breath := 0.009 * sin(2.9 * _time)
 	var hips := 0.745 + step_up - 0.512 * _stance
 	_body.position = Vector3(0.0, hips + breath, 0.17 * _stance)
-	_body.rotation.x = -0.44 * _stance + 0.09 * kick
-	_body.rotation.y = 0.05 * stride * cos(_phase)
+	_body.rotation = Vector3(-0.44 * _stance + 0.09 * kick, 0.05 * stride * cos(_phase), 0)
 	_body.scale.y = 1.0 - 0.21 * _stance
 	_head.position = Vector3(-0.045 * _stance, 1.38 - 0.8 * _stance + step_up + breath,
 			0.047 * kick - 0.074 * _stance)
-	_head.rotation.x = -0.07 * _stance + 0.08 * kick
-	_head.rotation.y = 0.07 * stride * cos(_phase)
+	_head.rotation = Vector3(-0.07 * _stance + 0.08 * kick, 0.07 * stride * cos(_phase), 0)
 	_head.scale.y = 1.0 - 0.21 * _stance
 	_arms.position = Vector3(0, 1.32 - 0.54 * _stance, 0.109 * kick)
-	_arms.rotation.x = 0.087 * kick - 0.38 * _lower
-	_arms.rotation.z = -0.44 * _lower
+	_arms.rotation = Vector3(0.087 * kick - 0.38 * _lower, 0, -0.44 * _lower)
+
+	# Wind up, then sweep the stock quickly through the front of the pose.
+	if swing > 0.0:
+		var lunge := sin(PI * swing)
+		var sweep := sin(TAU * swing)
+		_body.rotation.y += 0.43 * sweep
+		_body.rotation.x -= 0.23 * lunge
+		_head.position.z -= 0.135 * lunge
+		_arms.rotation.y += 1.1 * sweep
+		_arms.rotation.z += 0.38 * lunge
+		_arms.position.z -= 0.28 * lunge
+	elif toss > 0.0:
+		var arc := sin(PI * toss)
+		_body.rotation.y -= 0.34 * sin(TAU * toss)
+		_arms.rotation.x += arc * (2.8 * toss - 0.57)
+		_arms.rotation.y -= 0.86 * arc
+		_arms.position.y += 0.18 * arc
+	elif _aid > 0.0:
+		var press := _aid * (0.5 + 0.5 * sin(_time * 12.0))
+		_body.rotation.x -= 0.22 * _aid
+		_head.rotation.x -= 0.32 * _aid
+		_head.position.z -= 0.085 * _aid
+		_arms.rotation.x -= 0.54 * _aid + 0.22 * press
+		_arms.position.y -= 0.05 * press
 
 	# Two equal links per leg. Lift the foot during recovery, and keep
 	# the toe level when it plants, including during the crouch blend.
@@ -84,5 +149,33 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 		var pitch := atan2(step, reach) + bend
 		thigh.position = Vector3(side * 0.151, hips, 0.18 * _stance).rotated(Vector3.UP, _yaw)
 		thigh.rotation = Vector3(pitch, _yaw, 0.0)
-		shin.rotation.x = -2.0 * bend
+		shin.rotation = Vector3(-2.0 * bend, 0, 0)
 		boot.rotation.x = 2.0 * bend - pitch
+	if _fallen > 0.0:
+		_prone_pose(speed)
+
+
+func _prone_pose(speed: float) -> void:
+	var crawling := minf(speed, 1.0) if condition == "down" else 0.0
+	var draw_knee := crawling * sin(_phase * 1.6)
+	var lift := absf(draw_knee) * 0.05
+	var bob := sin(4.0 * _time) * 0.016 if condition != "dead" else -0.06
+	var tilt := -0.17 if condition == "dead" else 0.0
+	_body.position = _body.position.lerp(Vector3(0, 0.3 + lift, 0.24), _fallen)
+	_body.rotation = _body.rotation.lerp(Vector3(-1.55, 0.11 * draw_knee, tilt), _fallen)
+	_head.position = _head.position.lerp(Vector3(0, 0.33 + bob + lift, -0.46), _fallen)
+	_head.rotation = _head.rotation.lerp(Vector3(-1.18 - bob, 0.14, 0.42 + tilt), _fallen)
+	_arms.position = _arms.position.lerp(Vector3(0, 0.329 + lift, -0.21 - 0.08 * draw_knee), _fallen)
+	_arms.rotation = _arms.rotation.lerp(Vector3(-0.19, -0.52 + 0.32 * draw_knee, -0.05), _fallen)
+	for j in 2:
+		var side := 2.0 * j - 1.0
+		var thigh := _legs[j]
+		var shin := thigh.get_child(0) as Node3D
+		var boot := shin.get_child(0) as Node3D
+		var knee := maxf(draw_knee * side, 0.0)
+		var splay := side * (0.27 + 0.75 * knee)
+		thigh.position = thigh.position.lerp(Vector3(side * 0.151, 0.28, 0.22), _fallen)
+		thigh.rotation = thigh.rotation.lerp(Vector3(-1.27, splay, 0), _fallen)
+		shin.rotation.x = lerpf(shin.rotation.x, -0.49 - 0.54 * knee, _fallen)
+		shin.rotation.y = -_fallen * splay
+		boot.rotation.x = lerpf(boot.rotation.x, 0.87, _fallen)

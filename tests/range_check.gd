@@ -45,6 +45,7 @@ func shoot(held: bool) -> void:
 
 func run() -> void:
 	game = preload("res://range.tscn").instantiate()
+	game.start_in_field = false
 	root.add_child(game)
 	game.rng.seed = 1309
 	await frames(4)

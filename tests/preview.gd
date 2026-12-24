@@ -6,6 +6,7 @@ func _initialize() -> void:
 
 func run() -> void:
 	var game := preload("res://range.tscn").instantiate()
+	game.start_in_field = false
 	root.add_child(game)
 	for i in 12:
 		await process_frame

@@ -1,12 +1,29 @@
 extends Control
 
-const PANEL := Color("122320ee")
-const LIGHT := Color("fff8e1")
-const MUTED := Color("bacebf")
-const GOLD := Color("ffd071")
-const MINT := Color("8ae8cb")
-const DANGER := Color("ff8657")
-const SHADOW := Color("141f1ec4")
+const PANEL := Color("14241ff4")
+const LIGHT := Color("fff9e9")
+const MUTED := Color("cad3c8")
+const GOLD := Color("ffd17d")
+const MINT := Color("9beab6")
+const DANGER := Color("ff976d")
+const SHADOW := Color("101912d4")
+const ITEMS := {"medkit": "急救包", "grenade": "手榴彈", "flash": "閃光彈"}
+const LEVELS := ["簡單", "普通", "困難"]
+const RIFLE := [
+	Vector2(2,21),Vector2(31,18),Vector2(38,14),Vector2(47,14),Vector2(47,11),
+	Vector2(52,11),Vector2(52,14),Vector2(86,14),Vector2(86,17),Vector2(103,17),
+	Vector2(103,13),Vector2(106,13),Vector2(106,17),Vector2(114,17),Vector2(114,21),
+	Vector2(87,21),Vector2(87,23),Vector2(58,23),Vector2(58,26),Vector2(47,26),
+	Vector2(47,23),Vector2(36,23),Vector2(4,33),Vector2(2,21)]
+const SMG := [
+	Vector2(2,12),Vector2(7,12),Vector2(7,14),Vector2(35,11),Vector2(35,9),
+	Vector2(40,9),Vector2(40,6),Vector2(44,6),Vector2(44,9),Vector2(79,9),
+	Vector2(79,12),Vector2(102,12),Vector2(102,8),Vector2(106,8),Vector2(106,12),
+	Vector2(113,12),Vector2(113,17),Vector2(79,17),Vector2(79,21),Vector2(73,21),
+	Vector2(75,39),Vector2(67,39),Vector2(65,21),Vector2(49,21),Vector2(44,34),
+	Vector2(33,34),Vector2(38,20),Vector2(34,20),Vector2(34,16),Vector2(7,18),
+	Vector2(7,23),Vector2(2,23),Vector2(2,12)]
+
 var game
 var face := SystemFont.new()
 var heavy := SystemFont.new()
@@ -21,110 +38,245 @@ func _ready() -> void:
 	narrow.font_weight = 700
 
 func _label(x: float, y: float, title: String, pixels: int, color := LIGHT, font: Font = null, w := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	draw_string(face if not font else font, Vector2(x, y), title, align, w, pixels, color)
+	var chosen := font if font else face
+	draw_string(chosen, Vector2(x, y+2), title, align, w, pixels, SHADOW)
+	draw_string(chosen, Vector2(x, y), title, align, w, pixels, color)
 
-func _card(x: float, y: float, w: float, h: float, tone := PANEL) -> void:
-	draw_rect(Rect2(x + 2, y + 4, w, h), Color(0,0,0,0.14))
-	draw_rect(Rect2(x, y, w, h), tone)
+func _card(x: float, y: float, w: float, h: float) -> void:
+	draw_rect(Rect2(x+2, y+4, w, h), Color(0,0,0,0.14))
+	draw_rect(Rect2(x, y, w, h), PANEL)
 
 func _draw() -> void:
 	if not game or not game.is_node_ready():
 		return
-	var w := size.x
-	var h := size.y
-	var done: bool = game.hits == game.props.plates.size()
-	if not done and not game.paused:
-		_reticle()
-	_card(26, 24, 264, 83)
-	draw_rect(Rect2(26, 24, 5, 83), GOLD)
-	_label(48, 50, "ESCAPE FROM WW2    /    A.01", 16, GOLD, narrow)
-	_label(46, 86, "波蘭    /    野外靶場", 26, LIGHT, heavy)
-	var x := w - 302
-	_card(x, 24, 276, 83)
-	_label(x+18, 52, "移動靶" if game.moving_targets else "固定靶", 20, LIGHT, heavy)
-	_label(x+113, 52, "%d / 5" % game.hits, 22, GOLD, narrow)
-	_label(x+175, 52, "%05.1f" % game.elapsed + " s", 20, LIGHT, narrow, 84, HORIZONTAL_ALIGNMENT_RIGHT)
-	for i in 5:
-		draw_rect(Rect2(x + 18 + i * 49, 72, 44, 12), MINT if i < game.hits else Color("435550"))
-	# Equipment and stance. The magazine indicators double as a reload bar.
-	var y := h - 124
-	_card(26, y, 324, 98)
-	var mode := game.weapon as int
-	var rounds := game.ammo[mode] as int
-	var full := game.MAG[mode] as int
-	_label(44, y + 32, "MP 40" if mode else "KAR 98K", 25, LIGHT, narrow)
-	_label(165, y + 31, "衝鋒槍" if mode else "步槍", 17, MUTED)
-	draw_rect(Rect2(261,y+11,71,28), GOLD if game.crouching else Color("30473d"))
-	_label(261, y + 31, "蹲低" if game.crouching else "站立", 16, PANEL if game.crouching else LIGHT, heavy, 71, HORIZONTAL_ALIGNMENT_CENTER)
-	_label(43, y + 80, "%02d" % rounds, 40, GOLD if rounds <= 2 else LIGHT, narrow)
-	if game.reload_time > 0:
-		_label(106, y + 65, "裝填中", 16, GOLD, heavy)
-		draw_rect(Rect2(106, y+74, 225, 5), Color("52605a"))
-		draw_rect(Rect2(106, y+74, 225 * (1 - game.reload_time / game.RELOAD[mode]), 5), GOLD)
+	var f = game.field
+	var done: bool = not f and game.hits == game.props.plates.size()
+	if game.paused or done:
+		_overlay()
+		return
+	if f:
+		_identifiers(f)
+	if not f or f.me.condition == "ready":
+		if f and f.equipped:
+			_item_cursor(f)
+		else:
+			_reticle()
+	# A continuous feathered strip preserves the world behind the single HUD row.
+	var y := size.y
+	var points := PackedVector2Array([Vector2(0,y-110), Vector2(size.x,y-110), Vector2(size.x,y), Vector2(0,y)])
+	var clear := Color(SHADOW, 0)
+	draw_polygon(points, PackedColorArray([clear, clear, Color("09140efc"), Color("09140efc")]))
+	var title: String = "實戰訓練    ·    "+LEVELS[f.difficulty] if f else ("移動靶" if game.moving_targets else "固定靶")
+	var top := title+"     /     F1  操作     F2  "+("靶場" if f else "實戰訓練")
+	var span := heavy.get_string_size(top, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	_card(26, 22, span+38, 40)
+	draw_rect(Rect2(26,22,4,40), GOLD)
+	_label(46,49,top,18,LIGHT,heavy)
+	_ammo(y-39, f and f.equipped)
+	if f:
+		_field_status(f)
 	else:
-		var step := 225.0 / full
-		for i in full:
-			draw_rect(Rect2(106 + i * step, y + 58, step - 2.5, 16), GOLD if i < rounds else Color("465652"))
-	_card(w - 443, h - 104, 417, 78)
-	_label(w-424, h-74, "WASD  移動       左鍵  射擊       Ctrl  蹲低", 18, LIGHT, heavy)
-	_label(w-424, h-45, "1 / 2  換槍       R  裝填       空白鍵  換靶       F1  說明", 16, MUTED)
-	if game.shots == 0 and not game.paused:
-		_center_note("擊倒 5 個鋼靶    ·    第一槍開始計時", h - 67, GOLD)
-	elif game.blocked and not done and not game.paused:
-		_center_note("射線受阻", h - 67, DANGER)
-	if done or game.paused:
-		_overlay(done)
+		_label(size.x-332, y-32, "%d / 5" % game.hits, 30, MINT, narrow)
+		_label(size.x-230, y-32, "%05.1f s" % game.elapsed, 28, LIGHT, narrow, 190, HORIZONTAL_ALIGNMENT_RIGHT)
+		var msg := "擊倒 5 個鋼靶    ·    第一槍開始計時" if not game.shots else "空白鍵  換靶     T  重試"
+		_label(0, y-33, msg, 21, LIGHT, heavy, size.x, HORIZONTAL_ALIGNMENT_CENTER)
 
-func _center_note(s: String, y: float, ink: Color) -> void:
-	var span := heavy.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 36
-	_card((size.x - span)/2, y - 27, span, 42)
-	_label(0, y + 1, s, 18, ink, heavy, size.x, HORIZONTAL_ALIGNMENT_CENTER)
+func _ammo(y: float, stowed: bool) -> void:
+	var slot: int = game.weapon
+	var rounds: int = game.ammo[slot]
+	var spare: int = game.reserve[slot]
+	var tint := MUTED if stowed else LIGHT
+	draw_set_transform(Vector2(38,y-21))
+	var outline := PackedVector2Array(SMG if slot else RIFLE)
+	draw_polyline(outline, SHADOW, 5, true)
+	draw_polyline(outline, tint, 2.5, true)
+	if slot:
+		draw_polyline(PackedVector2Array([Vector2(47,27),Vector2(56,27),Vector2(59,21)]), tint, 2, true)
+	else:
+		draw_polyline(PackedVector2Array([Vector2(37,23),Vector2(41,29),Vector2(47,26)]), tint, 2, true)
+	draw_set_transform(Vector2.ZERO)
+	_label(161, y+13, str(rounds), 40, GOLD if rounds == 0 else tint, narrow, 52, HORIZONTAL_ALIGNMENT_RIGHT)
+	_label(221, y+12, "/  %d" % spare, 26, tint, narrow)
+	if game.reload_time > 0:
+		draw_rect(Rect2(38,y+25,250,4),Color("606e68"))
+		draw_rect(Rect2(38,y+25,250*(1-game.reload_time/game.RELOAD[slot]),4),GOLD)
+	elif rounds == 0 and not stowed:
+		_card(36,y-69,138,36)
+		_label(36,y-44,"R  換彈" if spare else "彈藥用盡",18,GOLD,heavy,138,HORIZONTAL_ALIGNMENT_CENTER)
+
+func _field_status(f) -> void:
+	var y := size.y-32
+	var x := size.x*0.273
+	var ink := GOLD if f.equipped else LIGHT
+	draw_rect(Rect2(x,y-22,29,27),ink,false,1.5)
+	_label(x,y-1,"3",20,ink,narrow,29,HORIZONTAL_ALIGNMENT_CENTER)
+	_label(x+41,y, "%s  × %d" % [ITEMS[f.kit],f.stock[f.kit]],22,ink,heavy)
+	_label(x+190,y-1,"Q  切換",17,MUTED,heavy)
+	var me = f.me
+	x = size.x*0.54
+	_label(x,y,"生命",20,LIGHT,heavy)
+	_label(x+52,y+1,str(maxi(0, ceili(me.hp))),28,MINT if me.hp>40 else DANGER,narrow)
+	_label(x+135,y,"盔  %d     甲  %d" % [me.helmet,me.vest],21,LIGHT,heavy)
+	_label(size.x-349,y,"EXP  %d      RP  %d" % [f.exp,f.rp],25,GOLD,narrow,309,HORIZONTAL_ALIGNMENT_RIGHT)
+	match me.condition:
+		"dead":
+			_center_note("陣亡    ·    按 T 重試", DANGER)
+		"down":
+			if f.medic_time > 0:
+				_center_note("救護兵急救中    ·    保持原位", MINT)
+				draw_rect(Rect2(size.x/2-100,size.y-84,100*f.medic_time,4),MINT)
+			else:
+				_center_note("重傷    %d s    ·    WASD 爬向救護兵    ·    T 重試" % ceili(me.time_left), DANGER)
+		"stun":
+			_center_note("暈眩    %.1f s" % me.time_left, GOLD)
+		_:
+			if f.equipped and f.kit == "medkit" and not f.patients.is_empty() and f.stock.medkit > 0:
+				var hostile: bool = f.patients.any(func(unit): return unit.team == "enemy")
+				var hint := "救援中" if f.progress > 0 else "按住左鍵"
+				hint += "    ·    1 包救 %d 人" % f.patients.size()
+				if hostile:
+					hint += "    ·    包括敵兵，會反擊"
+				_center_note(hint, DANGER if hostile else MINT)
+				if f.progress > 0:
+					draw_rect(Rect2(size.x/2-100,size.y-84,200*f.progress,4),MINT)
+			elif f.notice != "":
+				_center_note(f.notice, LIGHT)
+			else:
+				_nearby_hint(f)
+
+func _nearby_hint(f) -> void:
+	for unit in f.units:
+		var dist: float = game.player.position.distance_to(unit.position)
+		if unit.team == "enemy" and unit.condition == "ready" and dist <= 1.95 and not f.equipped:
+			_center_note("瞄準近身敵兵    ·    V  近戰", GOLD)
+			return
+	if f.patients.is_empty() or f.stock.medkit <= 0:
+		return
+	var hint := "3  急救包" if f.kit == "medkit" else "Q  轉到急救包"
+	if f.patients.any(func(unit): return unit.team == "enemy"):
+		_center_note(hint+"    ·    敵兵獲救後會反擊", DANGER)
+	else:
+		_center_note(hint+"    ·    救援友軍 × %d" % f.patients.size(), MINT)
+
+func _center_note(s: String, ink: Color) -> void:
+	var span := heavy.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 40
+	_card((size.x-span)/2, size.y-125, span, 43)
+	_label(0,size.y-96,s,19,ink,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
+
+func _cross(at: Vector2, tint: Color, length: float) -> void:
+	for axis in [Vector2.RIGHT,Vector2.UP]:
+		draw_line(at-axis*length,at+axis*length,tint,4,true)
+
+func _identifiers(f) -> void:
+	var cam: Camera3D = game.camera
+	for unit in f.units:
+		if unit.condition == "dead":
+			continue
+		var prone: bool = unit.condition != "ready"
+		var p := cam.unproject_position(unit.position+Vector3.UP*(0.8 if prone else 2.05)) - Vector2(0,18)
+		var enemy: bool = unit.team == "enemy"
+		var ink := DANGER if enemy else MINT
+		if f.me.condition == "down" and unit == f.medic and not prone:
+			p = p.clamp(Vector2(55,100), size-Vector2(55,160))
+			_card(p.x-46,p.y-17,92,34)
+			_label(p.x-46,p.y+6,"救護兵",18,MINT,heavy,92,HORIZONTAL_ALIGNMENT_CENTER)
+			continue
+		if prone or unit.team == "medic" or (enemy and unit.alert):
+			draw_circle(p,13,SHADOW,true,-1,true)
+			if unit.condition == "stun":
+				_label(p.x-14,p.y+5,"···",18,GOLD,narrow,28,HORIZONTAL_ALIGNMENT_CENTER)
+			elif unit.condition == "down":
+				_cross(p,ink,6)
+				draw_arc(p,13,-PI/2,-PI/2+TAU*clampf(unit.time_left/30.0,0,1),36,ink,2,true)
+			elif enemy:
+				_label(p.x-14,p.y+7,"!",19,DANGER,narrow,28,HORIZONTAL_ALIGNMENT_CENTER)
+			else:
+				draw_circle(p,12,MINT,true,-1,true)
+				_cross(p,PANEL,7)
+		else:
+			var sign_y := 1.0 if enemy else -1.0
+			var chevron := PackedVector2Array([p+Vector2(-8,-3*sign_y),p+Vector2(0,3*sign_y),p+Vector2(8,-3*sign_y)])
+			draw_polyline(chevron,SHADOW,7,true)
+			draw_polyline(chevron,ink,3.5,true)
+
+func _item_cursor(f) -> void:
+	var pos: Vector2 = game.mouse
+	if f.kit == "medkit":
+		var cam: Camera3D = game.camera
+		var edge := PackedVector2Array()
+		for i in 65:
+			var offset := Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 64.0)
+			edge.append(cam.unproject_position(game.player.position + offset * f.AID_RADIUS))
+		draw_polyline(edge, SHADOW, 3.5, true)
+		draw_polyline(edge, MINT, 1.8, true)
+		for unit in f.patients:
+			var at := cam.unproject_position(unit.position + Vector3.UP * 0.8) - Vector2(0,18)
+			draw_arc(at,18,0,TAU,36,DANGER if unit.team == "enemy" else MINT,2,true)
+		draw_circle(pos,14,SHADOW,true,-1,true)
+		_cross(pos, MINT, 8)
+	else:
+		var landing: Vector2 = game.camera.unproject_position(f.target_point)
+		draw_arc(landing,18,0,TAU,36,SHADOW,5,true)
+		draw_arc(landing,18,0,TAU,36,GOLD,2,true)
+		draw_circle(pos,4,SHADOW)
+		draw_circle(pos,2.5,LIGHT)
 
 func _reticle() -> void:
 	var cam: Camera3D = game.camera
 	var mouse: Vector2 = game.mouse
 	var from := cam.unproject_position(game.avatar.muzzle_position())
-	var tip := cam.unproject_position(game.endpoint)
 	var near := cam.unproject_position(game.origin)
-	var color := DANGER if game.blocked else (MINT if game.on_target else LIGHT)
-	var impact := tip if game.blocked or game.on_target else mouse
+	var impact := cam.unproject_position(game.endpoint) if game.blocked or game.on_target else mouse
 	if from.distance_to(near) < impact.distance_to(near) and game.reload_time <= 0:
-		draw_line(from, impact, Color(0.04,0.12,0.1,0.43), 3, true)
-		draw_line(from, impact, Color(color,0.9), 1.5, true)
+		draw_line(from, impact, Color(0.08,0.09,0.08,0.28), 3, true)
+		draw_line(from, impact, Color(0.87,0.87,0.85,0.5), 1.5, true)
 		if game.flash_time > 0:
 			draw_circle(from, 10.0, Color(1,0.72,0.29,0.7))
 			draw_circle(from, 6.0, LIGHT)
-	if game.on_target or game.blocked:
-		draw_circle(impact, 6.4, SHADOW)
-		draw_circle(impact, 4.7, color)
-	var extent := clampf(mouse.distance_to(near) * tan(game.spread), 6.0, 75.0)
-	for dir in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-		var a: Vector2 = mouse + dir * extent
-		var b: Vector2 = a + dir * 10
+	if game.blocked or game.on_target:
+		draw_circle(impact,5.4,SHADOW)
+		draw_circle(impact,3.5,Color("d9d9d2"))
+	var extent := clampf(mouse.distance_to(near)*tan(game.spread),6.0,75.0)
+	for dir in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
+		var a: Vector2 = mouse+dir*extent
+		var b: Vector2 = a+dir*10
 		draw_line(a,b,SHADOW,4,true)
 		draw_line(a,b,LIGHT,2,true)
 		if game.hit_time > 0:
-			var hit_dir: Vector2 = dir.rotated(PI / 4)
-			draw_line(mouse + hit_dir*10, mouse + hit_dir*20, GOLD, 4, true)
-	draw_circle(mouse, 1.9, LIGHT)
+			var hit_dir: Vector2 = dir.rotated(PI/4)
+			draw_line(mouse+hit_dir*10,mouse+hit_dir*20,GOLD,4,true)
+	draw_circle(mouse,1.9,LIGHT)
 
-func _overlay(done: bool) -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.025,0.06,0.055,0.48))
-	var center := size / 2
-	var height := 276 if done and not game.paused else 340
-	var x := center.x - 260
-	var y := center.y - height / 2.0
-	_card(x, y, 520, height, Color("132721fc"))
-	draw_rect(Rect2(x,y,520,5), GOLD)
-	_label(x+32, y+43, "ESCAPE FROM WW2     /     ALPHA 01", 17, GOLD, narrow)
+func _overlay() -> void:
+	draw_rect(Rect2(Vector2.ZERO,size),Color(0.025,0.06,0.055,0.48))
+	var height := 480 if game.paused else 272
+	var x := size.x/2-322
+	var y := (size.y-height)/2
+	_card(x,y,644,height)
+	draw_rect(Rect2(x,y,644,5),GOLD)
+	_label(x+32,y+43,"ESCAPE FROM WW2     /     ALPHA 01.2",17,GOLD,narrow)
 	if game.paused:
-		_label(x+31,y+93,"訓練暫停",35,LIGHT,heavy)
-		var lines := ["WASD  移動       Ctrl  蹲低       滾輪  縮放", "左鍵  射擊       1 / 2  換槍       R  裝填", "T  重試       空白鍵  切換固定靶／移動靶", "橙點表示槍線受阻。連射時準星會擴散。"]
+		_label(x+31,y+92,"訓練暫停",35,LIGHT,heavy)
+		var lines := [
+			["WASD    Ctrl    滾輪","移動、蹲低潛行、縮放"],
+			["1 / 2    左鍵    R","換槍、射擊、手動換彈"],
+			["T    F2","重試、切換靶場與實戰訓練"]]
+		if game.field:
+			lines.append_array([
+				["V","瞄準近身敵人，無聲近戰"],
+				["3    Q","裝備副手、切換急救包或投擲物"],
+				["左鍵","按住救起圈內傷兵，或點一下投擲"],
+				["B    F3","更換護甲、切換難度，兩者均會重開訓練"]])
+		else:
+			lines.append(["空白鍵","切換固定靶與移動靶"])
 		for i in lines.size():
-			_label(x+32,y+135+i*36,lines[i],19, LIGHT if i < 3 else MUTED)
-		_label(x+32,y+303,"Esc  繼續       F11  全螢幕       Alt + F4  離開",18,GOLD,heavy)
+			_label(x+33,y+133+i*36,lines[i][0],19,GOLD,heavy)
+			_label(x+226,y+133+i*36,lines[i][1],19,LIGHT,face)
+		var hint := "擊殺 EXP 只喺敵軍死亡時派發。救友軍可獲 EXP 同軍費。" if game.field else "蹲低可躲喺沙包後面。灰點代表子彈最先碰到嘅位置。"
+		_label(x+32,y+396,hint,18,MUTED)
+		_label(x+32,y+449,"Esc  繼續          F11  全螢幕          Alt + F4  離開",18,GOLD,heavy)
 	else:
 		_label(x+31,y+93,"五靶全中",35,LIGHT,heavy)
-		_label(x+32,y+138,"用時 %.2f 秒    ·    %d 發    ·    命中率 %d%%" % [game.elapsed,game.shots,roundi(500.0 / game.shots)],21,MINT,heavy)
+		_label(x+32,y+138,"用時 %.2f 秒    ·    %d 發    ·    命中率 %d%%" % [game.elapsed,game.shots,roundi(500.0/game.shots)],21,MINT,heavy)
 		_label(x+32,y+177,"今次最佳時間   %.2f 秒" % game.best[int(game.moving_targets)],18,MUTED)
-		_label(x+32,y+239,"T  再試一次          空白鍵  " + ("轉固定靶" if game.moving_targets else "挑戰移動靶"),20,GOLD,heavy)
+		_label(x+32,y+239,"T  再試一次          空白鍵  "+("轉固定靶" if game.moving_targets else "挑戰移動靶"),20,GOLD,heavy)

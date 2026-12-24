@@ -45,10 +45,14 @@ var mouse := Vector2.ZERO
 var pointer_seen := false
 var rng := RandomNumberGenerator.new()
 var impacts: Array[MeshInstance3D] = []
+var start_in_field := true
+var field
+var armor_level := 1
+var difficulty := 1
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	DisplayServer.window_set_title("ESCAPE FROM WW2   /   靶場   •   ALPHA 01")
+	DisplayServer.window_set_title("ESCAPE FROM WW2   /   ALPHA 01.2")
 	_lighting()
 	add_child(preload("res://scenery.gd").new())
 	add_child(props)
@@ -80,6 +84,8 @@ func _ready() -> void:
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 	rng.randomize()
+	if start_in_field:
+		switch_mode(true)
 
 func _lighting() -> void:
 	var sky := WorldEnvironment.new()
@@ -133,11 +139,35 @@ func _input(e: InputEvent) -> void:
 		if paused:
 			return
 		match e.keycode:
+			KEY_F2:
+				switch_mode(field == null)
+				return
+			KEY_T:
+				switch_mode(field != null)
+				return
+			KEY_B, KEY_F3:
+				if field:
+					if e.keycode == KEY_B:
+						armor_level = (armor_level + 1) % 3
+					else:
+						difficulty = (difficulty + 1) % 3
+					switch_mode(true)
+				return
+			KEY_SPACE:
+				if not field:
+					restart(not moving_targets)
+				return
+		if field and field.me.condition != "ready":
+			return
+		match e.keycode:
 			KEY_1: select_weapon(0)
 			KEY_2: select_weapon(1)
-			KEY_R: reload()
-			KEY_T: restart(moving_targets)
-			KEY_SPACE: restart(not moving_targets)
+			KEY_R:
+				if not field or not field.equipped:
+					reload()
+			_:
+				if field:
+					field.key_pressed(e.keycode)
 	if e is InputEventMouseButton and not paused:
 		pointer_seen = true
 		mouse = e.position
@@ -157,6 +187,9 @@ func _notification(what: int) -> void:
 
 func _pause(value: bool) -> void:
 	paused = value
+	if field:
+		field.cancel_treatment()
+		field.melee_pending = false
 	trigger = false
 	tapped = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_HIDDEN
@@ -164,6 +197,9 @@ func _pause(value: bool) -> void:
 	hud.queue_redraw()
 
 func select_weapon(slot: int) -> void:
+	if field and field.equipped:
+		field.equip(false)
+		cooldown = maxf(cooldown, 0.18)
 	if slot == weapon:
 		return
 	weapon = slot
@@ -175,6 +211,28 @@ func select_weapon(slot: int) -> void:
 func reload() -> void:
 	if reload_time <= 0 and ammo[weapon] < MAG[weapon] and reserve[weapon] > 0:
 		reload_time = RELOAD[weapon]
+
+func switch_mode(active: bool) -> void:
+	if field:
+		remove_child(field)
+		field.queue_free()
+		field = null
+	avatar.condition = "ready"
+	avatar.item = ""
+	avatar.treating = false
+	avatar.swing = 0
+	avatar.toss = 0
+	avatar.set_gear("player", 1, 0)
+	restart(moving_targets)
+	props.enable_targets(not active)
+	player.collision_mask = 1 | 4
+	if active:
+		player.collision_mask |= 16
+		field = preload("res://field.gd").new()
+		add_child(field)
+		field.setup(self, armor_level, difficulty)
+		zoom = 23.5
+		_move_camera(1.0)
 
 func restart(moving: bool) -> void:
 	moving_targets = moving
@@ -205,16 +263,21 @@ func restart(moving: bool) -> void:
 func _physics_process(dt: float) -> void:
 	if paused:
 		return
-	var finished := hits == props.plates.size()
+	var finished: bool = not field and hits == props.plates.size()
 	var direction := Vector3(
 		float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)), 0,
 		float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))).normalized()
-	crouching = Input.is_key_pressed(KEY_CTRL)
-	player.velocity = direction * (2.1 if crouching else 4.55)
+	if field:
+		field.advance(dt, direction != Vector3.ZERO)
+	crouching = Input.is_key_pressed(KEY_CTRL) and (not field or field.me.condition == "ready")
+	var speed := 2.1 if crouching else 4.55
+	if field and field.me.condition != "ready":
+		speed = 1.15 if field.me.condition == "down" else 0.0
+	player.velocity = direction * speed
 	player.move_and_slide()
 	player.position.y = 0.0
 	_move_camera(dt)
-	if not finished:
+	if not finished and not field:
 		if shots > 0:
 			elapsed += dt
 		if moving_targets:
@@ -234,9 +297,14 @@ func _physics_process(dt: float) -> void:
 	if not pointer_seen:
 		mouse = camera.unproject_position(Vector3(0, 1.29, -3.6))
 	_aim_at_cursor(dt)
-	if not finished and (tapped or trigger) and cooldown <= 0 and reload_time <= 0:
+	if field:
+		field.interact(dt)
+	var armed: bool = not field or (field.me.condition == "ready" and not field.equipped)
+	if armed and not finished and (tapped or trigger) and cooldown <= 0 and reload_time <= 0:
 		if ammo[weapon] > 0:
 			fire()
+	if field:
+		field.act(dt)
 	tapped = false
 	hud.queue_redraw()
 
@@ -247,14 +315,17 @@ func _aim_at_cursor(dt: float) -> void:
 	aim = start + ray * ((y - start.y) / ray.y)
 	# A crouching shooter can still point upwards at a visible plate. Picking
 	# the plate does not override the following muzzle obstruction check.
-	var pick := PhysicsRayQueryParameters3D.create(start, start + ray * camera.far, 2)
+	var pick := PhysicsRayQueryParameters3D.create(start, start + ray * camera.far, (1 | field.HIT_MASK) if field else 2)
 	var contact := get_world_3d().direct_space_state.intersect_ray(pick)
-	if not contact.is_empty():
+	if not contact.is_empty() and contact.collider.collision_layer != 1:
 		aim = contact.position
 	# Match the centre of the bore despite the small shoulder offset.
 	var flat := aim - player.position
 	flat.y = 0
-	if flat.length() > 0.2:
+	if field and field.me.condition != "ready":
+		if player.velocity.length_squared() > 0.01:
+			avatar.rotation.y = atan2(-player.velocity.x, -player.velocity.z)
+	elif flat.length() > 0.2:
 		avatar.rotation.y = atan2(-flat.x, -flat.z) + asin(0.13 / flat.length())
 	avatar.update_pose(dt, avatar.basis.inverse() * player.velocity, crouching,
 		weapon == 1, kick, reload_time > 0)
@@ -265,16 +336,20 @@ func _aim_at_cursor(dt: float) -> void:
 	var trace := shot_trace(0)
 	endpoint = trace.position
 	blocked = trace.collider != null and trace.collider.collision_layer == 1
-	on_target = trace.collider != null and trace.collider.collision_layer == 2
+	on_target = trace.collider != null and not blocked
 	spread = (0.005 + heat * 0.038) if weapon == 0 else (0.016 + heat * 0.108)
 	spread += player.velocity.length() * 0.005
 	if crouching:
 		spread *= 0.76
+	if field and field.difficulty == 0:
+		spread *= 0.7
 
-func shot_trace(angle: float) -> Dictionary:
+func shot_trace(angle: float, elevation := 0.0) -> Dictionary:
 	var dir := aim_dir.rotated(Vector3.UP, angle)
+	if elevation != 0:
+		dir = dir.rotated(avatar.basis.x, elevation)
 	var end := origin + dir * MAX_RANGE
-	var query := PhysicsRayQueryParameters3D.create(origin, end, 3)
+	var query := PhysicsRayQueryParameters3D.create(origin, end, (1 | field.HIT_MASK) if field else 3)
 	query.hit_from_inside = true
 	var result := get_world_3d().direct_space_state.intersect_ray(query)
 	return {"position": end, "collider": null} if result.is_empty() else result
@@ -286,7 +361,7 @@ func fire() -> void:
 	kick = 1
 	flash_time = 0.065
 	heat = minf(1.0, heat + (0.29 if weapon == 0 else 0.215))
-	var actual := shot_trace(rng.randf_range(-spread, spread))
+	var actual := shot_trace(rng.randf_range(-spread, spread), rng.randf_range(-spread, spread) if field else 0.0)
 	var end: Vector3 = actual.position
 	var start := avatar.muzzle_position()
 	if origin.distance_to(end) > origin.distance_to(start):
@@ -295,7 +370,9 @@ func fire() -> void:
 		_sparks(end, actual.collider.collision_layer == 2)
 		if actual.collider.collision_layer == 1:
 			_impact(end)
-	if actual.collider in props.plates:
+	if field:
+		field.gunshot(actual)
+	elif actual.collider in props.plates:
 		props.knock(actual.collider)
 		hit_time = 0.21
 		hits += 1
