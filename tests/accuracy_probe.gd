@@ -34,7 +34,7 @@ var failures := 0
 func _initialize() -> void:
 	run.call_deferred()
 
-func run() -> void:
+func prepare() -> void:
 	game.start_in_field = false
 	root.add_child(game)
 	game.set_physics_process(false)
@@ -51,6 +51,9 @@ func run() -> void:
 	guard.setup("enemy", 1)
 	guard.alert = true
 	field.units.append(guard)
+
+func run() -> void:
+	prepare()
 	print("scenario,shooter,aim,shots,contacts,heads")
 	for distance in [4, 8, 12, -4, -8, -12, 0]:
 		var label := "right_%dm" % distance

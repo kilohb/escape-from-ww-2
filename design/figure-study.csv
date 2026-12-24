@@ -1,0 +1,13 @@
+variant,direction,aim,shots,contacts,heads
+A,up,center,1000,1000,1000
+A,up,disk,1000,648,499
+A,right,center,1000,499,499
+A,right,disk,1000,658,503
+B,up,center,1000,1000,1000
+B,up,disk,1000,583,364
+B,right,center,1000,498,498
+B,right,disk,1000,581,361
+C,up,center,1000,1000,1000
+C,up,disk,1000,537,269
+C,right,center,1000,492,492
+C,right,disk,1000,506,256
