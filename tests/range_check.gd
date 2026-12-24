@@ -1,0 +1,120 @@
+extends SceneTree
+
+# Run with --headless --script res://tests/range_check.gd inside this project.
+var game
+var problems: Array[String] = []
+var count := 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func expect(ok: bool, why: String) -> void:
+	count += 1
+	if not ok:
+		push_error(why)
+		problems.append(why)
+
+func frames(n: int) -> void:
+	for i in n:
+		await physics_frame
+
+func key(code: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+func tap(code: Key) -> void:
+	key(code, true)
+	key(code, false)
+
+func point(p: Vector3) -> void:
+	var event := InputEventMouseMotion.new()
+	event.position = root.get_final_transform() * game.camera.unproject_position(p)
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+func shoot(held: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = root.get_final_transform() * game.mouse
+	event.pressed = held
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+func run() -> void:
+	game = preload("res://range.tscn").instantiate()
+	root.add_child(game)
+	game.rng.seed = 1309
+	await frames(4)
+	var middle: Vector3 = game.props.plates[2].global_position
+	point(middle)
+	await frames(2)
+	expect(game.on_target, "Initial aim should hit the centre steel plate")
+	for i in 10:
+		key(KEY_CTRL, true)
+		await frames(8)
+		expect(game.crouching and game.blocked and not game.on_target, "Half wall must block a crouching shot")
+		key(KEY_CTRL, false)
+		await frames(8)
+		expect(game.on_target and not game.blocked, "Standing should clear the sandbags")
+	key(KEY_CTRL, true)
+	point(game.props.plates[4].global_position)
+	await frames(2)
+	expect(game.shot_trace(0).collider == game.props.plates[4], "Crouched clear side shot should land where pointed")
+	point(middle)
+	await frames(2)
+	expect(game.blocked, "Aimed plate cannot bypass sandbags")
+	shoot(true)
+	shoot(false)
+	await frames(3)
+	expect(game.shots == 1 and game.hits == 0 and game.ammo[0] == 4, "Shot blocked by sandbags")
+	key(KEY_W, true)
+	await frames(80)
+	key(KEY_W, false)
+	expect(game.player.position.z >= 2.04 and game.player.position.z < 2.2, "Player stops at sandbags")
+	expect(game.blocked and game.origin.distance_to(game.endpoint) < 1.2, "Muzzle cannot shoot through wall from point blank")
+	key(KEY_CTRL, false)
+	tap(KEY_T)
+	await frames(3)
+	for plate in game.props.plates:
+		point(plate.global_position)
+		await frames(2)
+		expect(game.shot_trace(0).collider == plate, "Preview over target " + str(plate.global_position))
+		shoot(true)
+		shoot(false)
+		await frames(37)
+	expect(game.hits == 5 and game.shots == 5 and game.best[0] > 0, "Five steel targets and time recorded")
+	tap(KEY_SPACE)
+	await frames(2)
+	expect(game.moving_targets and game.hits == 0 and game.shots == 0, "Moving target reset")
+	expect(game.props.rails[0].visible and is_equal_approx(game.props.rails[0].get_parent().get_child(0).shape.size.x, 3.6), "Moving rails have a fixed footprint")
+	tap(KEY_2)
+	await frames(13)
+	var target_x: float = game.props.plates[0].global_position.x
+	var spread_before: float = game.spread
+	point(Vector3(10,1,5))
+	shoot(true)
+	await frames(60)
+	shoot(false)
+	expect(game.weapon == 1 and game.ammo[1] < 25 and game.spread > spread_before, "Automatic fire and increasing spread")
+	expect(abs(game.props.plates[0].global_position.x - target_x) > 0.1, "Moving targets traverse")
+	tap(KEY_R)
+	await frames(3)
+	expect(game.reload_time > 0, "Reload starts")
+	tap(KEY_ESCAPE)
+	await frames(2)
+	var paused_time: float = game.elapsed
+	await frames(5)
+	expect(game.paused and game.elapsed == paused_time, "Pause freezes drill timer")
+	tap(KEY_ESCAPE)
+	await frames(108)
+	expect(not game.paused and game.ammo[1] == 30 and game.heat == 0, "Resume, reload and spread recovery")
+	tap(KEY_SPACE)
+	await frames(2)
+	point(Vector3(-7.6, 1.32, 3.3))
+	await frames(2)
+	expect(game.blocked, "Tank stops bullets")
+	print("RANGE CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
+	quit(0 if problems.is_empty() else 1)
