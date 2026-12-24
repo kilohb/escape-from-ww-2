@@ -31,7 +31,7 @@ func run() -> void:
 		expect(game.player.position == game.SPAWN and enemy.position == spawn, "No actor moves")
 		var hit: Dictionary = game.shot_trace(0)
 		expect(is_equal_approx(enemy._head.shape.radius, radius) and hit.get("collider") == enemy and hit.shape == 0, "Same head and clear shot")
-		expect(game.sight_range() == 13.0 and not game.field.units[8].visible, "No additional spotting range")
+		expect(game.field.units[11].visible and not game.field.units[8].visible, "F7 preserves open sight and concealment")
 		print("View ", "ABC"[i], " screen scale ", span / base_scale, " camera width ", game.camera.size)
 		if DisplayServer.get_name() != "headless":
 			await process_frame
@@ -73,5 +73,58 @@ func run() -> void:
 	tap(KEY_F2)
 	await frames(5)
 	expect(game.zoom == 29.0, "Original field width restored")
+	for i in 20:
+		var scroll := InputEventMouseButton.new()
+		scroll.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		scroll.pressed = true
+		scroll.position = root.get_final_transform() * root.get_visible_rect().size * 0.5
+		Input.parse_input_event(scroll)
+		Input.flush_buffered_events()
+	await frames(55)
+	var far = game.field.units[11]
+	var concealed = game.field.units[8]
+	aim_screen(root.get_visible_rect().size * Vector2(0.5,0.25))
+	await frames(4)
+	expect(game.zoom == game.MAX_VIEW and not game.observing and game.sight_angle() == 120, "120 degree view at full zoom out without aiming")
+	expect(far.visible and root.get_visible_rect().has_point(game.camera.unproject_position(far.avatar.head_center())), "30 m exposed silhouette on screen without aiming")
+	expect(not concealed.visible, "Grass conceals from ordinary view")
+	var beside = game.field.units[2]
+	expect(not beside.visible and not game.field.units[1].visible, "No proximity reveal to the side or behind")
+	expect(not game.field.units[10].visible, "No far rear contacts")
+	await picture("wide_open")
+	point(beside.avatar.body_center())
+	await frames(4)
+	expect(beside.visible and not far.visible, "Turning reveals the side sentry and loses the forward one")
+	point(far.avatar.body_center())
+	await frames(4)
+	expect(not beside.visible and far.visible, "Turn back hides the close side sentry again")
+	var hits := [0, 0]
+	for slot in 2:
+		tap(KEY_2 if slot else KEY_1)
+		point(far.avatar.body_center())
+		await frames(4)
+		expect(not game.observing and far.visible and game.shot_trace(0).collider == far, "Unaimed 30 m line of fire")
+		observe(true)
+		await frames(30)
+		await track(far.avatar.body_center())
+		expect(game.shot_trace(0).collider == far, "30 m aimed line of fire")
+		game.rng.seed = 1939
+		var s: float = game.spread
+		for n in 1000:
+			var ray: Dictionary = game.shot_trace(game.rng.randf_range(-s,s), game.rng.randf_range(-s,s))
+			hits[slot] += int(ray.collider == far)
+		observe(false)
+		await frames(20)
+	print("30 m first rounds ADS: rifle ", hits[0], "/1000, SMG ", hits[1], "/1000")
+	expect(hits[0] > hits[1] * 2 and hits[1] > 0, "SMG can reach 30 m but is less accurate")
+	# Same distance as the camouflaged guard, a clear spot to the side.
+	concealed.position.x += 3
+	await frames(4)
+	expect(concealed.visible, "No fixed spotting distance on exposed ground")
+	concealed.position = game.field.BRUSH
+	game.player.position = game.field.BRUSH + Vector3.BACK * 9
+	aim_screen(root.get_visible_rect().size * Vector2(0.5,0.12))
+	await frames(6)
+	expect(concealed.visible, "Can detect a nearby sentry in grass without optics")
 	print("VIEW CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()

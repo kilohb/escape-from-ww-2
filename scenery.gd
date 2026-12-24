@@ -2,6 +2,7 @@ extends Node3D
 
 ## The field and steel range share this baked landscape and its static cover.
 const Props := preload("res://range_props.gd")
+const BRUSH := Vector3(2.8, 0, -32)
 
 const PADS := [
 	Vector2(-8.8, -5.5), Vector2(-3.4, -6.5), Vector2(0, -3.6),
@@ -35,16 +36,28 @@ func _ready() -> void:
 	_fields()
 	_bake("RangeFenceAndHouses", true)
 	_woodland()
+	# A short practice rail within sight of the starting sandbags.
+	_fence(Vector3(7,0,6), 4.0, PI * 0.5)
+	# Tall grass conceals at range without becoming a solid bullet blocker.
+	for i in 215:
+		var radial := Vector3.RIGHT.rotated(Vector3.UP, _r(0, TAU))
+		var radius := sqrt(_r(0.0, 1.0))
+		var p := BRUSH + radial * Vector3(1.85,0,1.45) * radius
+		for j in 3:
+			var height := _r(0.55,1.05) * (1.0 - 0.55 * smoothstep(0.68,1.0,radius))
+			var tip := p + Vector3(_r(-0.35,0.35),height,_r(-0.36,0.12))
+			var base := Vector3(_r(0.03,0.09),0,_r(-0.09,0.09))
+			_tri(p-base,tip,p+base,_shade(GRASS[(i+j) % 4], _r(0.77,1.15)))
 	_bake("Woodland", true)
 
 
-func _solid(p: Vector3, size: Vector3, rot := Basis.IDENTITY) -> void:
+func _solid(p: Vector3, size: Vector3, rot := Basis.IDENTITY, parent: StaticBody3D = null) -> void:
 	var body := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size
 	body.shape = shape
 	body.transform = Transform3D(rot, p)
-	cover.add_child(body)
+	(parent if parent else cover).add_child(body)
 
 
 func _bake(label: String, shadows: bool) -> void:
@@ -206,15 +219,23 @@ func _fence(origin: Vector3, length: float, yaw: float, boundary := false) -> vo
 	var count := roundi(length / 1.85)
 	var spacing := length / count
 	if not boundary:
-		_solid(origin + rot.x * (length * 0.5) + Vector3.UP * 0.39, Vector3(length,0.78,0.2),rot)
+		var rail := StaticBody3D.new()
+		add_child(rail)
+		rail.transform = Transform3D(rot, origin + rot.x * (length * 0.5))
+		rail.add_to_group("vault_fence")
+		_solid(Vector3.UP * 0.56, Vector3(length,1.12,0.2), Basis.IDENTITY, rail)
 	for i in count + 1:
 		var p := origin + rot.x * (i * spacing)
 		var h := _r(0.84, 1.06)
+		if not boundary:
+			h = 1.16
 		_box(p + Vector3.UP * h * 0.5, Vector3(0.135,h,0.135), _shade(TIMBER, _r(0.78, 1.05)),rot)
 		_box(p + Vector3.UP * h, Vector3(0.14,0.035,0.14), Color("ba9f75"),rot)
 		if i == count:
 			continue
 		var mid := p + rot.x * spacing * 0.5
+		if not boundary:
+			_box(mid + Vector3.UP*1.04 + rot.z*0.084, Vector3(spacing,0.15,0.072), Color("987553"), rot)
 		for y in [0.35, 0.69]:
 			_box(mid + Vector3.UP*y + rot.z*0.084, Vector3(spacing,0.123,0.072), _shade(Color("987553"), _r(0.89,1.1)), rot)
 		if i % 4 == 1:

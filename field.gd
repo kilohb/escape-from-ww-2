@@ -11,7 +11,7 @@ var me: Soldier
 var units: Array[Soldier] = []
 var unseen: Array[RID] = []
 var show_hitboxes := false
-const NEAR_SIGHT := 3.8
+const BRUSH := preload("res://scenery.gd").BRUSH
 var medic: Soldier
 var exp := 0
 var rp := 0
@@ -30,6 +30,17 @@ var melee_pending := false
 var started := false
 var swing_left := 0.0
 var toss_left := 0.0
+const VAULT_SECONDS := 0.5
+const VAULT_HEIGHT := 1.24
+const PEEK_REACH := 2.6
+var vault_hint := ""
+var vault_pending := false
+var vaulting := false
+var vault_phase := 0.0
+var _takeoff := Vector3.ZERO
+var _landing := Vector3.ZERO
+var _passage := PhysicsShapeQueryParameters3D.new()
+var _clearance := BoxShape3D.new()
 
 func setup(controller, armor: int, mode: int) -> void:
 	game = controller
@@ -41,7 +52,7 @@ func setup(controller, armor: int, mode: int) -> void:
 	me = Soldier.new()
 	add_child(me)
 	me.position = game.player.position
-	me.setup("player", level, game.avatar)
+	me.setup("player", level, game.avatar, game.no_hp)
 	# Each training station is reachable without firing a shot.
 	_spawn("ally", Vector3(1.60, 0, 4.15), 0, -0.95, true)
 	_spawn("enemy", Vector3(5.25, 0, 4.15), 0, 0.5, true)
@@ -51,18 +62,20 @@ func setup(controller, armor: int, mode: int) -> void:
 	medic = _spawn("medic", Vector3(-4.55, 0, 6.10), 1, -0.65)
 	medic.avatar.item = "medkit"
 	_spawn("ally", Vector3(1.50, 0, 2.45), 0, -1.25, true)
-	# The northern patrol can be spotted from spawn with the two rifle sights.
+	# Open terrain and a patch of tall grass on the northern approach.
 	_spawn("enemy", Vector3(-3.8, 0, -14), 0, PI)
-	_spawn("enemy", Vector3(2.8, 0, -32), 1, PI)
+	_spawn("enemy", BRUSH, 1, PI)
 	_spawn("enemy", Vector3(-18.5, 0, -7.5), 0, -PI/2)
 	_spawn("enemy", Vector3(19, 0, 9), 0, PI/2)
+	# An exposed 30 m sentry for comparing both weapons on the same sightline.
+	_spawn("enemy", Vector3(-1.5, 0, -26.31), 0, PI)
 	me.sync_pose()
 
 func _spawn(team: String, pos: Vector3, tier: int, yaw: float, injured := false) -> Soldier:
 	var unit := Soldier.new()
 	add_child(unit)
 	unit.position = pos
-	unit.setup(team, tier)
+	unit.setup(team, tier, null, game.no_hp)
 	unit.avatar.rotation.y = yaw
 	units.append(unit)
 	unit.died.connect(_on_death.bind(unit))
@@ -98,9 +111,11 @@ func equip(value: bool) -> void:
 	game.tapped = false
 
 func key_pressed(key: Key) -> void:
-	if me.condition != "ready":
+	if me.condition != "ready" or vaulting:
 		return
 	match key:
+		KEY_SPACE:
+			vault_pending = true
 		KEY_3:
 			equip(true)
 		KEY_Q:
@@ -108,6 +123,69 @@ func key_pressed(key: Key) -> void:
 			equip(true)
 		KEY_V:
 			melee_pending = true
+
+func _find_vault(direction: Vector3) -> bool:
+	if direction.is_zero_approx():
+		direction = -game.avatar.basis.z
+	var feet: Vector3 = game.player.position
+	var ray := feet + Vector3.UP * 0.5
+	var hit := get_world_3d().direct_space_state.intersect_ray(
+		PhysicsRayQueryParameters3D.create(ray, ray + direction * 1.25, 1))
+	if not hit or not hit.collider.is_in_group("vault_fence"):
+		return false
+	var rail: StaticBody3D = hit.collider
+	# Only cross a long face, never jump along a fence from its end.
+	if absf(hit.normal.dot(rail.basis.z)) < 0.95 or hit.normal.dot(direction) > -0.45:
+		return false
+	var panel := rail.get_child(0).shape as BoxShape3D
+	var player: CharacterBody3D = game.player
+	var hull := player.shape_owner_get_shape(player.get_shape_owners()[0], 0) as CylinderShape3D
+	_takeoff = feet
+	var depth := panel.size.z + hull.radius + 0.20
+	_landing = feet - hit.normal * (depth + (feet - hit.position).dot(hit.normal))
+	_landing.y = 0
+	# Flat training ground. Check the whole corridor, including prone casualties,
+	# the landing and clearance overhead. Only this one rail can be crossed.
+	_clearance.size = Vector3(hull.radius * 2, hull.height + VAULT_HEIGHT, feet.distance_to(_landing) + hull.radius * 2)
+	_passage.shape = _clearance
+	_passage.transform = Transform3D(rail.basis, feet.lerp(_landing, 0.5) + Vector3.UP * _clearance.size.y * 0.5)
+	_passage.collision_mask = player.collision_mask | Soldier.PRONE
+	_passage.exclude = [rail.get_rid()]
+	return true
+
+func move_vault(dt: float, direction: Vector3) -> bool:
+	var pressed := vault_pending
+	vault_pending = false
+	vault_hint = ""
+	var player: CharacterBody3D = game.player
+	if not vaulting:
+		if me.condition != "ready" or swing_left > 0 or toss_left > 0 or not _find_vault(direction):
+			return false
+	var blocked := not get_world_3d().direct_space_state.intersect_shape(_passage, 1).is_empty()
+	if not vaulting:
+		vault_hint = "落腳位受阻" if blocked else "Space"
+		if not pressed or blocked:
+			return false
+		vault_hint = ""
+		vaulting = true
+		vault_phase = 0
+		started = true
+		melee_pending = false
+		equip(equipped)
+	if blocked or me.condition != "ready":
+		player.position = _takeoff if blocked or vault_phase < 0.5 else _landing
+		player.velocity = Vector3.ZERO
+		vaulting = false
+		return true
+	vault_phase = minf(1, vault_phase + dt / VAULT_SECONDS)
+	player.velocity = (_landing - _takeoff) / VAULT_SECONDS
+	player.position = _takeoff.lerp(_landing, smoothstep(0.08, 0.92, vault_phase))
+	player.position.y = VAULT_HEIGHT * minf(1, sin(PI * vault_phase) * 1.2)
+	if vault_phase >= 1:
+		player.position = _landing
+		player.velocity = Vector3.ZERO
+		vaulting = false
+	return true
 
 func advance(dt: float, moving: bool) -> void:
 	notice_left = maxf(0, notice_left - dt)
@@ -130,7 +208,7 @@ func interact(dt: float) -> void:
 	me.position = game.player.position
 	me.sync_pose()
 	patients.clear()
-	if me.condition != "ready":
+	if me.condition != "ready" or vaulting:
 		return
 	for unit in units:
 		if unit.condition == "down" and _reachable(unit, AID_RADIUS):
@@ -167,10 +245,17 @@ func _ground_aim() -> Vector3:
 	var dir: Vector3 = game.camera.project_ray_normal(game.mouse)
 	return start - dir * (start.y / dir.y)
 
-func _clear(a: Vector3, b: Vector3) -> bool:
+func _clear(a: Vector3, b: Vector3, peek := false) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(a, b, 1)
 	ray.hit_from_inside = true
-	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+	var space := get_world_3d().direct_space_state
+	var hit := space.intersect_ray(ray)
+	if peek and hit and hit.collider.is_in_group("vault_fence") and a.distance_to(hit.position) <= PEEK_REACH:
+		# The player can watch over one nearby rail. Shots, AI, grenades and
+		# treatment still check solid cover, as does any wall behind this rail.
+		ray.exclude = [hit.collider.get_rid()]
+		return space.intersect_ray(ray).is_empty()
+	return hit.is_empty()
 
 func update_sight() -> void:
 	# Hide enemy models and markers together. Blind fire still uses physical
@@ -178,15 +263,21 @@ func update_sight() -> void:
 	var forward: Vector3 = game.sight_direction()
 	var boundary := cos(deg_to_rad(game.sight_angle() * 0.5))
 	var eye: Vector3 = game.avatar.head_center()
+	var peek: bool = game.crouching and me.condition == "ready"
+	var screen := get_viewport().get_visible_rect().size
 	unseen.clear()
 	for unit in units:
 		if unit.team != "enemy":
 			continue
 		var delta: Vector3 = unit.position - game.player.position
+		# No rear proximity reveal. A longer view never widens the cone.
+		delta.y = 0.0
 		var distance := delta.length()
-		var in_view: bool = distance <= NEAR_SIGHT or (
-			distance <= game.sight_range() and delta.dot(forward) >= distance * boundary)
-		unit.visible = in_view and (_clear(eye, unit.avatar.head_center()) or _clear(eye, unit.avatar.body_center()))
+		var in_view: bool = delta.dot(forward) >= distance * boundary
+		if in_view and distance > 12.0 and unit.position.distance_squared_to(BRUSH) < 1.25 * 1.25:
+			var pixel: Vector2 = game.camera.unproject_position(unit.avatar.head_center())
+			in_view = game.lens_amount > 0.95 and pixel.distance_to(screen * 0.5) < screen.y * 0.42
+		unit.visible = in_view and (_clear(eye, unit.avatar.head_center(), peek) or _clear(eye, unit.avatar.body_center(), peek))
 		if not unit.visible:
 			unseen.append(unit.get_rid())
 
@@ -264,6 +355,50 @@ func _alert(unit: Soldier) -> void:
 		unit.alert = true
 		unit.fire_delay = [1.8, 1.3, 0.9][difficulty]
 
+# F8 only. One independent roll on a clear aim, in place of angular scatter.
+func trial_chance(distance: float, player_shot: bool) -> float:
+	var smg: bool = player_shot and game.weapon == 1
+	var optic: bool = player_shot and not smg and game.scoped and game.observing
+	# A settled rifle is 80% at 10 m, 50% at 20 m. Keep point-blank shots reliable.
+	var chance := 1.0 - 0.03 * maxf(0, distance - 10.0 / 3.0)
+	if smg:
+		chance = 1.0 - 0.052 * maxf(0, distance - 6.0)
+	elif optic:
+		chance = 1.0 - 0.012 * maxf(0, distance - 10.0)
+	if player_shot:
+		chance -= game.stance_motion * (0.10 if smg else 0.32) + game.heat * 0.34
+		if not game.observing:
+			chance -= 0.08
+		if game.crouching:
+			chance += 0.05
+		if difficulty == 0:
+			chance += 0.08
+	else:
+		chance += [-0.27, 0.0, 0.10][difficulty]
+	return clampf(chance, 0.05, 1.0)
+
+func trial_shot(contact: Dictionary, start: Vector3, player_shot: bool) -> Dictionary:
+	var target := contact.get("collider") as Soldier
+	if not target:
+		return contact
+	var delta: Vector3 = target.position - (game.player.position if player_shot else start)
+	delta.y = 0
+	var chance := trial_chance(delta.length(), player_shot)
+	var roll: float = game.rng.randf()
+	if roll < chance or chance >= 1.0:
+		return contact
+	# Miss to one side, tracing the new path against terrain and other soldiers.
+	var side := delta.cross(Vector3.UP).normalized()
+	var offset := 1.0 if target.condition == "ready" else 2.25
+	var miss := target.position + side * (offset if roll > (1 + chance) * 0.5 else -offset)
+	miss.y = contact.position.y
+	var end: Vector3 = start + start.direction_to(miss) * game.MAX_RANGE
+	var mask := 1 | (HIT_MASK if player_shot else Soldier.PLAYER)
+	var ray := PhysicsRayQueryParameters3D.create(start, end, mask)
+	ray.hit_from_inside = true
+	var result := get_world_3d().direct_space_state.intersect_ray(ray)
+	return {"position": end, "collider": null} if result.is_empty() else result
+
 func gunshot(actual: Dictionary) -> void:
 	if actual.collider is Soldier:
 		var head: bool = actual.shape == 0
@@ -332,13 +467,16 @@ func _guard(unit: Soldier) -> void:
 	unit.muzzle_kick = 1
 	var start: Vector3 = unit.position + Vector3.UP * unit.avatar.STANDING_BORE
 	var aim: Vector3 = face if game.rng.randf() < 0.12 else me.avatar.body_center()
-	var error: float = [0.105, 0.065, 0.045][difficulty] * distance
-	aim += Vector3(game.rng.randf_range(-error, error), game.rng.randf_range(-error, error),
-		game.rng.randf_range(-error, error))
+	if not game.no_hp:
+		var error: float = [0.105, 0.065, 0.045][difficulty] * distance
+		aim += Vector3(game.rng.randf_range(-error, error), game.rng.randf_range(-error, error),
+			game.rng.randf_range(-error, error))
 	var end := start + start.direction_to(aim) * (distance + 1.5)
 	var query := PhysicsRayQueryParameters3D.create(start, end, 1 | Soldier.PLAYER)
 	query.hit_from_inside = true
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if game.no_hp:
+		hit = trial_shot(hit, start, false)
 	var impact: Vector3 = hit.get("position", end)
 	game.sounds.enemy_fire(start)
 	game._tracer(start if unit.visible else impact.move_toward(start, 2.0), impact)

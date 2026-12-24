@@ -14,7 +14,7 @@ class Target extends "res://field_unit.gd":
 class RangeProbe extends "res://range.gd":
 	var traces := 0
 
-	func _tracer(_start: Vector3, _end: Vector3) -> void:
+	func _tracer(_start: Vector3, _end: Vector3, _has_tail := true) -> void:
 		traces += 1
 
 	func _sparks(_point: Vector3, _scored: bool) -> void:

@@ -140,8 +140,9 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 			0.047 * kick - 0.045 * _stance)
 	_head.rotation = Vector3(-0.07 * _stance + 0.08 * kick, 0.07 * stride * cos(_phase), 0)
 	_head.scale.y = HEAD_SCALE * (1.0 - 0.21 * _stance)
-	_arms.position = Vector3(0, lerpf(STANDING_BORE, 0.78, _stance), 0.109 * kick - 0.085 * _stance)
-	_arms.rotation = Vector3(0.087 * kick - 0.38 * _lower, 0, -0.44 * _lower)
+	var recoil := kick * kick * (0.68 if smg else 1.0)
+	_arms.position = Vector3(0, lerpf(STANDING_BORE, 0.78, _stance), 0.24 * recoil - 0.085 * _stance)
+	_arms.rotation = Vector3(0.27 * recoil - 0.38 * _lower, 0, -0.44 * _lower)
 
 	# Wind up, then sweep the stock quickly through the front of the pose.
 	if swing > 0.0:

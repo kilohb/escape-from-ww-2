@@ -11,6 +11,8 @@ signal died
 var avatar
 var team: String
 var condition := "ready"
+var no_hp := false
+var vest_hits_left := 0
 var hp := 100.0
 var vest := 0
 var helmet := 0
@@ -25,12 +27,17 @@ var can_down := false
 var _head := CollisionShape3D.new()
 var _body := CollisionShape3D.new()
 
-func setup(side: String, tier: int, model = null) -> void:
+func setup(side: String, tier: int, model = null, trial := false) -> void:
 	team = side
 	helmet = tier
 	vest = tier
-	protection = tier * 100.0
-	can_down = tier > 0
+	no_hp = trial
+	if no_hp:
+		hp = 0
+		vest_hits_left = 3 if tier == 2 else 0
+	else:
+		protection = tier * 100.0
+		can_down = tier > 0
 	avatar = model
 	if not avatar:
 		avatar = preload("res://art_motion.gd").new()
@@ -113,7 +120,8 @@ func _die() -> void:
 func revive() -> bool:
 	if condition != "down":
 		return false
-	hp = 60
+	if not no_hp:
+		hp = 60
 	grace = 0
 	player_credit = false
 	alert = team == "enemy"
@@ -137,6 +145,21 @@ func hit(amount: float, head: bool, credit: bool, silent_kill := false) -> Strin
 			return "頭盔受損　暈眩"
 		down(credit)
 		return "爆頭　重傷"
+	if no_hp:
+		# The shot already hit. Only equipment on that body part can save us.
+		if head or vest == 0:
+			_die()
+			return "爆頭擊殺" if head else "擊殺"
+		if vest_hits_left > 0:
+			vest_hits_left -= 1
+			if vest_hits_left == 0:
+				vest = 1
+				avatar.set_gear(team, helmet, vest)
+			return "護甲抵擋"
+		vest = 0
+		avatar.set_gear(team, helmet, vest)
+		down(credit)
+		return "重傷"
 	if not head and protection > 0:
 		var stopped := minf(protection, amount)
 		protection -= stopped

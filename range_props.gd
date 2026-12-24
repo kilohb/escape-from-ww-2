@@ -81,6 +81,7 @@ func _box(parent: Node3D, size: Vector3, p: Vector3, tint: Color) -> MeshInstanc
 
 func _parapet(p: Vector3, width: float, bags: bool) -> void:
 	var wall := _body(p)
+	wall.add_to_group("vault_fence")
 	_box_collision(wall, Vector3(width, 1.13, 0.65), Vector3(0, 0.565, 0))
 	var tint := Color("a99365") if bags else Color("837b67")
 	_box(wall, Vector3(width - 0.18, 1.025, 0.31 if bags else 0.54), Vector3(0, 0.517, 0), tint.darkened(0.31))

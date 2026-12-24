@@ -13,7 +13,7 @@ func run() -> void:
 	root.add_child(game)
 	await frames(5)
 	var f = game.field
-	expect(f.units.size() == 11 and not game.props.plates[0].is_visible_in_tree(), "Drill launches with extended sentries and no steel targets")
+	expect(f.units.size() == 12 and not game.props.plates[0].is_visible_in_tree(), "Drill launches with extended sentries and no steel targets")
 	expect(f.units[0].time_left == 30 and f.exp == 0 and f.rp == 0, "No penalty during first look")
 	var ally = f.units[0]
 	point(ally.avatar.body_center())

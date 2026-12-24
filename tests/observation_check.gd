@@ -52,7 +52,7 @@ func run() -> void:
 	var distant = game.field.units[8]
 	aim_screen(screen * Vector2(0.5,0.16))
 	await frames(3)
-	expect(not middle.visible and not distant.visible, "Long sentries start hidden")
+	expect(middle.visible and not distant.visible, "Ordinary view sees open ground, with a sentry hidden in grass")
 	tap(KEY_F6)
 	await frames(2)
 	expect(game.field.show_hitboxes and not distant.visible, "Debug outlines only on visible subjects")
@@ -75,8 +75,12 @@ func run() -> void:
 	aim_screen(screen*Vector2(0.5,0.16))
 	observe(true)
 	await frames(44)
-	expect(home.z - game.camera.position.z < 4 and not middle.visible, "Shorter SMG view")
+	expect(game.camera.position.distance_to(focus) < 0.02 and middle.visible, "SMG uses the same lookout as the rifle")
+	await track(game.field.units[11].avatar.body_center())
+	expect(game.field.units[11].visible and game.shot_trace(0).collider == game.field.units[11], "SMG reaches exposed 30 m sentry")
 	await picture("smg_ads")
+	aim_screen(screen * Vector2(0.5,0.16))
+	await frames(23)
 	tap(KEY_F5)
 	await frames(2)
 	expect(game.weapon == 0 and game.scoped and not game.observing, "Scope goes in slot one")
@@ -90,7 +94,7 @@ func run() -> void:
 	await frames(15)
 	var midway := home.distance_to(game.camera.position)
 	print("Scope raise from ",home.distance_to(raise_start)," m, first step ", first, " m, midway ", midway, " m")
-	expect(midway > 13 and midway < 21 and game.lens.visible, "Halfway through the raise")
+	expect(midway > home.distance_to(raise_start) and midway < 33.5 and game.lens.visible, "Halfway through the raise")
 	var glass_uv: Variant = game.glass.get_shader_parameter("aim_uv")
 	expect(glass_uv is Vector2 and game.camera.unproject_position(game.aim).distance_to(glass_uv * screen) < 0.1, "Shot and optic coincide while raising")
 	observe(false)
@@ -148,12 +152,13 @@ func run() -> void:
 	# A hidden enemy must not shorten the grey preview or snap its height.
 	# It's still possible to hit a target with unaimed fire.
 	var guard = game.field.units[7]
-	guard.position = game.SPAWN + Vector3(0,0,-14)
+	guard.position = game.field.BRUSH + Vector3(-0.95,0,0)
 	await frames(3)
 	point(guard.avatar.head_center())
 	await frames(3)
 	expect(not guard.visible and not game.on_target, "Hidden guard has no aiming hint")
 	expect(game.aim.distance_to(guard.avatar.head_center()) > 0.15, "No hidden depth assist")
+	guard.position = game.SPAWN + Vector3(0,0,-14)
 	var front = game.field.units[2]
 	front.position = game.SPAWN + Vector3(0,0,-6)
 	await frames(3)
@@ -247,12 +252,14 @@ func run() -> void:
 	tap(KEY_T)
 	await frames(4)
 	var alert = game.field.units[3]
+	point(alert.avatar.body_center())
+	await frames(3)
 	game.field.started = true
 	game.field._alert(alert)
 	await frames(27)
 	key(KEY_CTRL,true)
 	await frames(64)
-	expect(alert.fire_delay == 0 and not alert.visible and game.field.me.vest == 1, "Reach low cover before first shot")
+	expect(alert.fire_delay == 0 and alert.visible and game.field.me.vest == 1, "Crouch behind sandbags, spot the guard and stay protected")
 	key(KEY_CTRL,false)
 	print("OBSERVATION CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()
