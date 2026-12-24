@@ -4,6 +4,7 @@ const Soldier := preload("res://field_unit.gd")
 const KITS := ["medkit", "grenade", "flash"]
 const HIT_MASK := Soldier.NPC | Soldier.PRONE
 const AID_RADIUS := 2.2
+const NEAR_SIGHT := 3.8
 var game
 var level := 1
 var difficulty := 1
@@ -30,7 +31,7 @@ var melee_pending := false
 var started := false
 var swing_left := 0.0
 var toss_left := 0.0
-const VAULT_SECONDS := 0.5
+const VAULT_SECONDS := 0.90
 const VAULT_HEIGHT := 1.24
 const PEEK_REACH := 2.6
 var vault_hint := ""
@@ -39,6 +40,7 @@ var vaulting := false
 var vault_phase := 0.0
 var _takeoff := Vector3.ZERO
 var _landing := Vector3.ZERO
+var _grip := Vector3.ZERO
 var _passage := PhysicsShapeQueryParameters3D.new()
 var _clearance := BoxShape3D.new()
 
@@ -144,6 +146,9 @@ func _find_vault(direction: Vector3) -> bool:
 	var depth := panel.size.z + hull.radius + 0.20
 	_landing = feet - hit.normal * (depth + (feet - hit.position).dot(hit.normal))
 	_landing.y = 0
+	# Plant the gloves on the top edge. The wooden rail sits just off its posts.
+	var along := clampf(rail.to_local(feet).x, -panel.size.x * 0.5 + 0.42, panel.size.x * 0.5 - 0.42)
+	_grip = rail.to_global(Vector3(along, panel.size.y, 0.084 if panel.size.z < 0.3 else 0.0))
 	# Flat training ground. Check the whole corridor, including prone casualties,
 	# the landing and clearance overhead. Only this one rail can be crossed.
 	_clearance.size = Vector3(hull.radius * 2, hull.height + VAULT_HEIGHT, feet.distance_to(_landing) + hull.radius * 2)
@@ -168,22 +173,32 @@ func move_vault(dt: float, direction: Vector3) -> bool:
 			return false
 		vault_hint = ""
 		vaulting = true
+		game.avatar.crawling = false
 		vault_phase = 0
+		game.avatar.vault_grip = _grip
 		started = true
 		melee_pending = false
 		equip(equipped)
 	if blocked or me.condition != "ready":
 		player.position = _takeoff if blocked or vault_phase < 0.5 else _landing
 		player.velocity = Vector3.ZERO
+		game.avatar.vault_phase = 0.0
 		vaulting = false
 		return true
 	vault_phase = minf(1, vault_phase + dt / VAULT_SECONDS)
 	player.velocity = (_landing - _takeoff) / VAULT_SECONDS
-	player.position = _takeoff.lerp(_landing, smoothstep(0.08, 0.92, vault_phase))
-	player.position.y = VAULT_HEIGHT * minf(1, sin(PI * vault_phase) * 1.2)
+	# Step in first so the reach stays the same even from the edge of the prompt.
+	var forward := player.velocity.normalized()
+	var centre := _takeoff + forward * (_grip - _takeoff).dot(forward)
+	var plant := centre - forward * minf(_takeoff.distance_to(centre), 0.84)
+	var push := _takeoff.lerp(plant, smoothstep(0.0, 0.24, vault_phase))
+	player.position = push.lerp(_landing, smoothstep(0.34, 0.82, vault_phase))
+	player.position.y = VAULT_HEIGHT * smoothstep(0.18, 0.44, vault_phase) * (1.0 - smoothstep(0.70, 0.90, vault_phase))
+	game.avatar.vault_phase = vault_phase
 	if vault_phase >= 1:
 		player.position = _landing
 		player.velocity = Vector3.ZERO
+		game.avatar.vault_phase = 0.0
 		vaulting = false
 	return true
 
@@ -263,6 +278,9 @@ func update_sight() -> void:
 	var forward: Vector3 = game.sight_direction()
 	var boundary := cos(deg_to_rad(game.sight_angle() * 0.5))
 	var eye: Vector3 = game.avatar.head_center()
+	if game.avatar.crawling:
+		# The prone head can reach past the thin rail at the edge of the walk collider.
+		eye = Vector3(game.player.position.x, eye.y, game.player.position.z)
 	var peek: bool = game.crouching and me.condition == "ready"
 	var screen := get_viewport().get_visible_rect().size
 	unseen.clear()
@@ -270,10 +288,10 @@ func update_sight() -> void:
 		if unit.team != "enemy":
 			continue
 		var delta: Vector3 = unit.position - game.player.position
-		# No rear proximity reveal. A longer view never widens the cone.
 		delta.y = 0.0
 		var distance := delta.length()
-		var in_view: bool = delta.dot(forward) >= distance * boundary
+		# Local awareness relaxes direction only. Solid cover still wins.
+		var in_view: bool = distance <= NEAR_SIGHT or delta.dot(forward) >= distance * boundary
 		if in_view and distance > 12.0 and unit.position.distance_squared_to(BRUSH) < 1.25 * 1.25:
 			var pixel: Vector2 = game.camera.unproject_position(unit.avatar.head_center())
 			in_view = game.lens_amount > 0.95 and pixel.distance_to(screen * 0.5) < screen.y * 0.42
@@ -375,6 +393,8 @@ func trial_chance(distance: float, player_shot: bool) -> float:
 			chance += 0.08
 	else:
 		chance += [-0.27, 0.0, 0.10][difficulty]
+		if game.avatar.low_profile():
+			chance *= 0.75
 	return clampf(chance, 0.05, 1.0)
 
 func trial_shot(contact: Dictionary, start: Vector3, player_shot: bool) -> Dictionary:
@@ -389,7 +409,7 @@ func trial_shot(contact: Dictionary, start: Vector3, player_shot: bool) -> Dicti
 		return contact
 	# Miss to one side, tracing the new path against terrain and other soldiers.
 	var side := delta.cross(Vector3.UP).normalized()
-	var offset := 1.0 if target.condition == "ready" else 2.25
+	var offset := 1.0 if target.condition == "ready" and not target.avatar.crawling else 2.25
 	var miss := target.position + side * (offset if roll > (1 + chance) * 0.5 else -offset)
 	miss.y = contact.position.y
 	var end: Vector3 = start + start.direction_to(miss) * game.MAX_RANGE
@@ -453,12 +473,12 @@ func _guard(unit: Soldier) -> void:
 	var face: Vector3 = me.avatar.head_center()
 	if not unit.alert:
 		var facing: Vector3 = -unit.avatar.basis.z
-		if distance > (4.0 if game.crouching else 7.0) or facing.dot(delta.normalized()) < 0.48:
+		if distance > (4.0 if game.crouching or game.avatar.crawling else 7.0) or facing.dot(delta.normalized()) < 0.48:
 			return
 		if not _clear(eye, face):
 			return
 		_alert(unit)
-	if not _clear(eye, face):
+	if not _clear(eye, face) or (game.avatar.crawling and not _clear(eye, me.avatar.body_center())):
 		return
 	unit.avatar.rotation.y = atan2(-delta.x, -delta.z)
 	if unit.fire_delay > 0:
@@ -466,9 +486,11 @@ func _guard(unit: Soldier) -> void:
 	unit.fire_delay = [2.5, 2.1, 1.7][difficulty]
 	unit.muzzle_kick = 1
 	var start: Vector3 = unit.position + Vector3.UP * unit.avatar.STANDING_BORE
-	var aim: Vector3 = face if game.rng.randf() < 0.12 else me.avatar.body_center()
+	var aim := face if game.rng.randf() < 0.12 else me.torso_aim_from(start)
 	if not game.no_hp:
 		var error: float = [0.105, 0.065, 0.045][difficulty] * distance
+		if game.avatar.low_profile():
+			error *= 1.35
 		aim += Vector3(game.rng.randf_range(-error, error), game.rng.randf_range(-error, error),
 			game.rng.randf_range(-error, error))
 	var end := start + start.direction_to(aim) * (distance + 1.5)

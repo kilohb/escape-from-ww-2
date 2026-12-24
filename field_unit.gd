@@ -6,6 +6,7 @@ const PLAYER := 32
 const PRONE := 64
 # Gameplay volumes are independent of cap brims, armour, packs and weapons.
 const HEAD_RADIUS := 0.3036
+const PRONE_HEAD_RADIUS := 0.22
 const BODY_RADIUS := 0.3162
 signal died
 var avatar
@@ -58,6 +59,10 @@ func setup(side: String, tier: int, model = null, trial := false) -> void:
 
 func sync_pose() -> void:
 	_head.position = to_local(avatar.head_center())
+	# Only the fully lowered combat pose tucks the chin behind the stock.
+	var radius := PRONE_HEAD_RADIUS if avatar.low_profile() else HEAD_RADIUS
+	if not is_equal_approx(_head.shape.radius, radius):
+		_head.shape.radius = radius
 	# Follow the rendered fall / recovery instead of snapping horizontal on hit.
 	var heel := to_local(avatar.lower_body_end())
 	var axis := _head.position - heel
@@ -68,6 +73,16 @@ func sync_pose() -> void:
 	var up := axis.normalized()
 	_body.position = heel + up * (height * 0.5)
 	_body.quaternion = Quaternion(Vector3.UP, up)
+
+func torso_aim_from(start: Vector3) -> Vector3:
+	if not avatar.low_profile():
+		return avatar.body_center()
+	# In a head-on crawl the helmet can cover the whole chest centre.
+	# Pick the exposed side of the capsule. The actual ray still decides.
+	var aim := _body.global_position - Vector3.UP * 0.18
+	var side := Vector3.UP.cross(global_position - start).normalized()
+	var offset := (aim - _head.global_position).dot(side)
+	return aim + side * (1.0 if offset >= 0.0 else -1.0) * clampf(0.35 - absf(offset), 0.0, 0.24)
 
 func aim_depth(contact: Dictionary, ray: Vector3) -> Vector3:
 	# Project onto the local sphere inside the actual hit volume. This also

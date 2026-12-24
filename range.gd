@@ -14,12 +14,13 @@ const VIEW_WIDTHS := [29.0, 35.0, 42.0]
 const MAX_VIEW := 88.0
 
 var player := CharacterBody3D.new()
+var marker := Node3D.new()
 var avatar := preload("res://art_motion.gd").new()
 var props := preload("res://range_props.gd").new()
 var camera := Camera3D.new()
 var sounds := preload("res://weapon_audio.gd").new()
 var listener := AudioListener3D.new()
-var veil := ColorRect.new()
+var veil := MeshInstance3D.new()
 var shade := ShaderMaterial.new()
 var lens := ColorRect.new()
 var glass := ShaderMaterial.new()
@@ -80,7 +81,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	DisplayServer.window_set_title("ESCAPE FROM WW2   /   " + VERSION)
 	_lighting()
-	add_child(preload("res://scenery.gd").new())
+	var scenery := preload("res://scenery.gd").new()
+	add_child(scenery)
 	add_child(props)
 	add_child(player)
 	add_child(sounds)
@@ -100,6 +102,21 @@ func _ready() -> void:
 	player.add_child(hit)
 	hit.position.y = shape.height / 2
 	player.add_child(avatar)
+	# A thin rim stays legible on pale dirt. Both rings sit below the boots.
+	add_child(marker)
+	for rim in [true, false]:
+		var ring := MeshInstance3D.new()
+		var band := TorusMesh.new()
+		band.inner_radius = 0.52 if rim else 0.55
+		band.outer_radius = 0.65 if rim else 0.62
+		band.rings = 56
+		band.ring_segments = 6
+		band.material = _glow(Color("143235") if rim else Color("70fff0"))
+		ring.mesh = band
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.scale.y = 0.08
+		ring.position.y = 0.025 if rim else 0.038
+		marker.add_child(ring)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.near = 0.5
 	camera.far = 70
@@ -110,11 +127,18 @@ func _ready() -> void:
 	_move_camera(1.0)
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Read scene depth before drawing the lens or HUD so the mask follows roofs
+	# and the ground independently, even with the camera tilted and panned.
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
+	veil.mesh = quad
+	veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	veil.position.z = -1
 	shade.shader = preload("res://sight.gdshader")
-	veil.material = shade
-	layer.add_child(veil)
-	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.set_shader_parameter("houses", scenery.houses)
+	shade.set_shader_parameter("half_size", Vector2(scenery.BARN_SIZE.x, scenery.BARN_SIZE.z) * 0.5)
+	veil.material_override = shade
+	camera.add_child(veil)
 	veil.hide()
 	lens.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	glass.shader = preload("res://scope.gdshader")
@@ -203,6 +227,8 @@ func _move_camera(dt: float) -> void:
 		lens_amount = glass_start * ease_out
 	# Switching weapons also releases observation. Finish the same eased return.
 	camera.size = lerpf(view_width, scope_width, lens_amount) * aspect_scale
+	marker.position = Vector3(player.position.x, 0, player.position.z)
+	marker.scale = Vector3.ONE * maxf(1.0, 20.0 * camera.size / size.x)
 	camera.position = Vector3(player.position.x, avatar.STANDING_BORE, player.position.z) + camera.basis.z * 32.0 + pan
 	lens.visible = lens_amount > 0.0
 	if lens.visible:
@@ -218,7 +244,8 @@ func reticle() -> Vector2:
 	return point
 
 func sight_direction() -> Vector3:
-	var offset := reticle() - camera.unproject_position(player.position + Vector3.UP * avatar.STANDING_BORE)
+	var height := avatar.bore_height(false)
+	var offset := reticle() - camera.unproject_position(player.position + Vector3.UP * height)
 	if offset.length() < 1.0:
 		return -avatar.basis.z
 	return Vector3(offset.x, 0, offset.y / sin(deg_to_rad(PITCH))).normalized()
@@ -227,10 +254,9 @@ func score_index() -> int:
 	return int(moving_targets) + 2 * int(long_range)
 
 func _shade_terrain() -> void:
-	var size := get_viewport().get_visible_rect().size
 	var direction := sight_direction()
-	shade.set_shader_parameter("feet", camera.unproject_position(Vector3(player.position.x, 0, player.position.z)) / size)
-	shade.set_shader_parameter("metres", Vector2(camera.size, camera.size / size.aspect() / sin(deg_to_rad(PITCH))))
+	shade.set_shader_parameter("feet", Vector2(player.position.x, player.position.z))
+	shade.set_shader_parameter("nearby", field.NEAR_SIGHT)
 	shade.set_shader_parameter("facing", Vector2(direction.x, direction.z))
 	shade.set_shader_parameter("edge", cos(deg_to_rad(sight_angle() * 0.5)))
 
@@ -295,6 +321,10 @@ func _input(e: InputEvent) -> void:
 		if field and (field.me.condition != "ready" or field.vaulting):
 			return
 		match e.keycode:
+			KEY_X:
+				avatar.crawling = not avatar.crawling
+			KEY_CTRL:
+				avatar.crawling = false
 			KEY_1: select_weapon(0)
 			KEY_2: select_weapon(1)
 			KEY_F5:
@@ -384,6 +414,8 @@ func switch_mode(active: bool) -> void:
 	avatar.treating = false
 	avatar.swing = 0
 	avatar.toss = 0
+	avatar.vault_phase = 0.0
+	avatar.crawling = false
 	avatar.set_gear("player", 1, 0)
 	props.set_long_range(long_range)
 	restart(moving_targets)
@@ -437,8 +469,14 @@ func _physics_process(dt: float) -> void:
 		float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))).normalized()
 	if field:
 		field.advance(dt, direction != Vector3.ZERO)
-	crouching = Input.is_key_pressed(KEY_CTRL) and (not field or field.me.condition == "ready")
-	var speed := 2.1 if crouching else 4.55
+	if field and field.me.condition != "ready":
+		avatar.crawling = false
+	crouching = Input.is_key_pressed(KEY_CTRL) and not avatar.crawling and (not field or field.me.condition == "ready")
+	var speed := 2.55 if Input.is_key_pressed(KEY_SHIFT) else 4.55
+	if crouching:
+		speed = 2.1
+	elif avatar.crawling:
+		speed = 1.05
 	if observing:
 		speed *= 0.87 if weapon == 1 else (0.38 if scoped else 0.66)
 	if kick > 0:
@@ -493,7 +531,7 @@ func _aim_at_cursor(dt: float) -> void:
 	var pixel := reticle()
 	var ray := camera.project_ray_normal(pixel)
 	var start := camera.project_ray_origin(pixel)
-	var y := 0.78 if crouching else avatar.STANDING_BORE
+	var y := avatar.bore_height(crouching)
 	aim = start + ray * ((y - start.y) / ray.y)
 	# A crouching shooter can still point upwards at a visible plate. Picking
 	# the plate does not override the following muzzle obstruction check.
@@ -508,12 +546,12 @@ func _aim_at_cursor(dt: float) -> void:
 	# Match the centre of the bore despite the small shoulder offset.
 	var flat := aim - player.position
 	flat.y = 0
-	if field and field.me.condition != "ready":
+	if field and (field.vaulting or field.me.condition != "ready"):
 		if player.velocity.length_squared() > 0.01:
 			avatar.rotation.y = atan2(-player.velocity.x, -player.velocity.z)
 	elif flat.length() > 0.2:
 		avatar.rotation.y = atan2(-flat.x, -flat.z) + asin(0.13 / flat.length())
-	avatar.update_pose(dt, avatar.basis.inverse() * player.velocity, crouching or (field and field.vaulting),
+	avatar.update_pose(dt, avatar.basis.inverse() * player.velocity, crouching,
 		weapon == 1, kick, reload_time > 0)
 	# Gameplay ray stays stable while the visible gun kicks. Include the section
 	# from the shoulder to the muzzle, so a barrel can't shoot through cover.

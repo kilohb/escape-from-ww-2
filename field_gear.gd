@@ -141,6 +141,33 @@ static func armor(body: Node3D, head: Node3D, team: String, helmet: int, vest: i
 		_box(plate, Vector3(0, 0.305 + 0.092 * i, 0.472), Vector3(0.17, 0.054, 0.018), Color("ffcd7e"))
 
 
+# The imported Arms mesh has both hands fixed on the gun. These two hinged
+# sleeves let the player put a palm on either side of the same railing.
+static func vault_arm(parent: Node3D, side: float) -> Node3D:
+	var arm := Node3D.new()
+	parent.add_child(arm)
+	for j in 2:
+		var sleeve := MeshInstance3D.new()
+		var tube := CylinderMesh.new()
+		tube.radial_segments = 8
+		tube.rings = 0
+		tube.top_radius = 0.119 if j == 0 else 0.102
+		tube.bottom_radius = 0.102 if j == 0 else 0.09
+		tube.height = 1.0
+		var cloth := StandardMaterial3D.new()
+		cloth.albedo_color = Color("4f6973") if j == 0 else Color("69848a")
+		tube.material = cloth
+		sleeve.mesh = tube
+		arm.add_child(sleeve)
+	_box(arm.get_child(0), Vector3(0,0.34,0), Vector3(0.208,0.077,0.21), Color("2de8cc"))
+	_box(arm.get_child(1), Vector3(0,-0.28,0), Vector3(0.185,0.19,0.184), Color("344b54"))
+	var palm := Node3D.new()
+	arm.add_child(palm)
+	_box(palm, Vector3.ZERO, Vector3(0.152,0.115,0.21), Color("81472d"))
+	_box(palm, Vector3(-0.078*side,0.01,0.01), Vector3(0.06,0.078,0.13), Color("b66f3b"))
+	return arm
+
+
 static func hand_item(arms: Node3D, id: String) -> Node3D:
 	var held := Node3D.new()
 	arms.add_child(held)

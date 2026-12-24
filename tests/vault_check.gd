@@ -1,4 +1,4 @@
-extends "res://tests/range_check.gd"
+extends "res://tests/observation_check.gd"
 
 func stand(at: Vector3, facing: Vector3) -> void:
 	game.player.position = at
@@ -6,9 +6,33 @@ func stand(at: Vector3, facing: Vector3) -> void:
 	point(at + facing * 4 + Vector3.UP)
 	await frames(5)
 
+func vault_preview() -> void:
+	tap(KEY_T)
+	await frames(4)
+	game.zoom = 12.0
+	await frames(42)
+	await stand(Vector3(23,0,7.46), Vector3.BACK)
+	expect(game.field.vault_hint == "Space", "Preview starts beside an unoccupied fence")
+	var tile := Vector2i(406, 422)
+	var sheet := Image.create_empty(tile.x * 3, tile.y * 2, false, Image.FORMAT_RGB8)
+	var phases := [0, 12, 20, 28, 39, 57]
+	for i in phases.size():
+		if i == 1:
+			tap(KEY_SPACE)
+		await frames(phases[i] - (phases[i-1] if i else 0))
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var screen := root.get_texture().get_image()
+		screen.convert(sheet.get_format())
+		var pivot := Vector2i(root.get_final_transform() * game.camera.unproject_position(Vector3(23,0.96,8.45)))
+		sheet.blit_rect(screen, Rect2i(pivot - tile/2, tile), Vector2i(i%3,i/3) * tile)
+	sheet.save_png("res://.godot/vault_sequence.png")
+
 func run() -> void:
 	game = preload("res://range.tscn").instantiate()
+	game.pause_on_focus_loss = false
 	root.add_child(game)
+	root.add_child(TestPointer.new())
 	game.rng.seed = 42
 	await frames(5)
 	var f = game.field
@@ -31,8 +55,12 @@ func run() -> void:
 	expect(not f._clear(Vector3(0,0.7,0.35), Vector3(0,0.7,12.9), true), "A barn behind the sandbags still blocks sight")
 	expect(not f._clear(Vector3(0,0.7,5.2), Vector3(0,0.7,-4.4), true), "No remote peeking")
 	tap(KEY_SPACE)
-	await frames(13)
+	await frames(26)
 	expect(f.vaulting and game.player.position.y > 1.13 and f.vault_hint == "", "Player clears wall with collision shape")
+	expect(not game.avatar._arms.visible and not game.avatar._rifle.visible, "Hide firearm during vault")
+	for arm in game.avatar._vault_arms:
+		var palm: Vector3 = arm.get_child(2).global_position
+		expect(arm.visible and absf(palm.y - 1.185) < 0.015 and absf(palm.z - 1.3) < 0.02, "Palm stays on top of sandbag")
 	tap(KEY_SPACE)
 	tap(KEY_V)
 	shoot(true)
@@ -42,8 +70,9 @@ func run() -> void:
 	await frames(4)
 	expect(game.player.position == frozen, "Pause freezes vault")
 	tap(KEY_ESCAPE)
-	await frames(21)
+	await frames(28)
 	shoot(false)
+	expect(game.avatar._arms.visible and game.avatar._rifle.visible, "Rifle restored after vault")
 	expect(not f.vaulting and game.player.position.z < 0.5 and is_zero_approx(game.player.position.y), "Land north of sandbags once")
 	expect(game.shots == 0 and f.swing_left == 0 and game.ammo[0] == 5, "No shooting or melee while crossing")
 	key(KEY_CTRL,false)
@@ -59,8 +88,10 @@ func run() -> void:
 	key(KEY_S,false)
 	expect(f.vaulting, "Movement overrides aim to vault back")
 	shoot(true)
-	await frames(30)
+	expect(not game.avatar._held.visible, "Grenade hidden during return")
+	await frames(53)
 	shoot(false)
+	expect(game.avatar._held.visible, "Grenade restored on landing")
 	expect(not f.vaulting and game.player.position.z > 2.05 and f.stock.grenade == 1, "Return safely without throwing again")
 	tap(KEY_T)
 	await frames(5)
@@ -95,7 +126,7 @@ func run() -> void:
 	guard.position = Vector3(10,0,4)
 	await frames(3)
 	tap(KEY_SPACE)
-	await frames(32)
+	await frames(56)
 	expect(game.player.position.x > 7.5 and not f.vaulting, "Cross wooden rail")
 	point(Vector3(4,1,4))
 	await frames(5)
@@ -112,11 +143,11 @@ func run() -> void:
 	await frames(4)
 	await stand(Vector3(5,0,-1.2), Vector3.FORWARD)
 	tap(KEY_SPACE)
-	await frames(32)
+	await frames(56)
 	expect(not game.field.vaulting and game.player.position.z < -2.8, "Vault a low stone wall")
 	await stand(Vector3(23,0,9.2),Vector3.FORWARD)
 	tap(KEY_SPACE)
-	await frames(32)
+	await frames(56)
 	expect(not game.field.vaulting and game.player.position.z < 8.0, "Vault a rotated wooden fence")
 	await stand(Vector3(17.6,0,-2.4), Vector3.FORWARD)
 	tap(KEY_SPACE)
@@ -133,5 +164,8 @@ func run() -> void:
 	tap(KEY_SPACE)
 	await frames(3)
 	expect(game.field == null and game.moving_targets != moving, "Space still changes steel targets")
+	if DisplayServer.get_name() != "headless":
+		tap(KEY_F2)
+		await vault_preview()
 	print("VAULT CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()

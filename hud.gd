@@ -111,7 +111,7 @@ func _key_hint(anchor: Vector2, text: String, at_feet := false) -> void:
 	var font := narrow if text in ["R", "Space"] else heavy
 	var pixels := 19 if text == "R" else 16
 	var width := ceilf(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x) + 14.0
-	var offset := Vector2(-width * 0.5, 14) if at_feet else Vector2(22, 21)
+	var offset := Vector2(-width * 0.5, maxf(16, size.x * 0.54 / game.camera.size + 4)) if at_feet else Vector2(22, 21)
 	var pos := anchor + offset
 	if pos.x + width + 5 > size.x:
 		pos.x = anchor.x - offset.x - width
@@ -377,9 +377,9 @@ func _overlay() -> void:
 			return
 		_label(x+31,y+92,"訓練暫停",35,LIGHT,heavy)
 		var lines := [
-			["WASD    Ctrl    滾輪","移動、蹲低潛行、縮放"],
+			["WASD  Shift  Ctrl  X","跑步、按住慢行、按住蹲低、切換匍匐"],
 			["1 / 2    左鍵    R","換槍、步槍逐發／衝鋒槍連射、手動換彈"],
-			["右鍵    F7","按住望遠，放手回位。F7 切換三種視角"],
+			["右鍵    滾輪    F7","按住望遠、縮放、切換三種視角"],
 			["F4    F5","長短靶場切換、步槍加裝／拆除瞄準鏡"],
 			["T    F2","重試、切換靶場與實戰訓練"]]
 		if game.field:

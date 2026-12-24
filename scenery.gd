@@ -3,6 +3,8 @@ extends Node3D
 ## The field and steel range share this baked landscape and its static cover.
 const Props := preload("res://range_props.gd")
 const BRUSH := Vector3(2.8, 0, -32)
+const BARN_SIZE := Vector3(5.9,2.42,3.94)
+var houses := PackedVector4Array()
 
 const PADS := [
 	Vector2(-8.8, -5.5), Vector2(-3.4, -6.5), Vector2(0, -3.6),
@@ -282,7 +284,9 @@ func _range_dressing() -> void:
 
 func _barn(p: Vector3, yaw: float, plaster: Color) -> void:
 	var rot := Basis(Vector3.UP,yaw)
-	_solid(p + Vector3.UP * 1.21, Vector3(5.9,2.42,3.94),rot)
+	# The sight mask uses the same centre, local X axis and size as the solid wall.
+	houses.append(Vector4(p.x, p.z, rot.x.x, rot.x.z))
+	_solid(p + Vector3.UP * BARN_SIZE.y * 0.5, BARN_SIZE, rot)
 	_solid(p + Vector3.UP * 3.17, Vector3(6.2,1.5,1.93),rot)
 	var roof := Color("a04c36")
 	var dark := Color("403931")

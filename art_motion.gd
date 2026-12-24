@@ -6,13 +6,18 @@ const HEAD_SCALE := 0.88
 const WIDTH := 0.93
 const RISE := (1.0 - HEAD_SCALE) * 0.615
 const STANDING_BORE := 1.32 + RISE
+const PRONE_BORE := 0.41
 const LEG_LENGTH := 0.708 + RISE
 
 var condition := "ready"
 var item := ""
 var treating := false
+var crawling := false
 var swing := 0.0
 var toss := 0.0
+var vault_phase := 0.0
+var vault_grip := Vector3.ZERO
+var _vault_arms: Array[Node3D]
 
 # The Blender pivots keep both hands on the selected weapon. Feet follow
 # travel direction independently so the upper body can stay aimed.
@@ -96,12 +101,22 @@ func body_center() -> Vector3:
 
 
 func lower_body_end() -> Vector3:
+	if vault_phase > 0.0:
+		return (_legs[0].get_child(0).get_child(0).global_position + _legs[1].get_child(0).get_child(0).global_position) * 0.5
 	# Stable between the ankles, independent of alternating foot lifts.
 	return to_global(Vector3(0, 0.05, 0).lerp(Vector3(0, 0.30, 0.90), _fallen))
 
 
 func muzzle_position() -> Vector3:
 	return _smg_tip.global_position if _smg.visible else _rifle_tip.global_position
+
+
+func bore_height(crouched: bool) -> float:
+	return lerpf(0.78 if crouched else STANDING_BORE, PRONE_BORE, _fallen)
+
+
+func low_profile() -> bool:
+	return crawling and condition == "ready" and _fallen >= 0.95
 
 
 func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
@@ -113,17 +128,22 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 			_held.queue_free()
 		_equipped = held_item
 		_held = Gear.hand_item(_arms, held_item) if held_item != "" else null
+	var vaulting := vault_phase > 0.0 and not prone
+	_arms.visible = not vaulting
+	for arm in _vault_arms:
+		arm.visible = vaulting
 	if _held:
-		_held.visible = not prone and toss <= 0.0
-	_rifle.visible = not prone and held_item.is_empty() and not smg
-	_smg.visible = not prone and held_item.is_empty() and smg
+		_held.visible = not prone and not vaulting and toss <= 0.0
+	_rifle.visible = not prone and not vaulting and held_item.is_empty() and not smg
+	_smg.visible = not prone and not vaulting and held_item.is_empty() and smg
 	_time += delta
-	_fallen = move_toward(_fallen, float(prone), delta * 6.5)
+	_fallen = move_toward(_fallen, float(prone or crawling), delta * (6.5 if prone or vaulting else 4.0))
 	_aid = move_toward(_aid, float(treating), delta * 6.0)
 	_stance = move_toward(_stance, float(crouched or treating), delta * 9.0)
 	_lower = move_toward(_lower, float(reloading), delta * 6.0)
-	var speed := Vector2(local_velocity.x, local_velocity.z).length()
-	var stride := minf(speed / 3.0, 1.0)
+	var speed := 0.0 if vaulting else Vector2(local_velocity.x, local_velocity.z).length()
+	var run := smoothstep(3.0, 4.5, speed)
+	var stride := minf(speed / 3.6, 1.0)
 	var backwards := local_velocity.z > 0.0
 	_phase += delta * minf(speed * 3.8, 17.0) * (-1.0 if backwards else 1.0)
 	var facing := -local_velocity if backwards else local_velocity
@@ -134,10 +154,10 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 	var breath := 0.009 * sin(2.9 * _time)
 	var hips := lerpf(0.745 + RISE, 0.26, _stance) + step_up
 	_body.position = Vector3(0.0, hips + breath, 0.17 * _stance)
-	_body.rotation = Vector3(-0.44 * _stance + 0.09 * kick, 0.05 * stride * cos(_phase), 0)
+	_body.rotation = Vector3(-0.44 * _stance - 0.14 * run + 0.09 * kick, 0.05 * stride * cos(_phase), 0)
 	_body.scale.y = 1.0 - 0.21 * _stance
 	_head.position = Vector3(-0.045 * _stance, lerpf(1.38 + RISE, 0.61, _stance) + step_up + breath,
-			0.047 * kick - 0.045 * _stance)
+			0.047 * kick - 0.045 * _stance - 0.08 * run)
 	_head.rotation = Vector3(-0.07 * _stance + 0.08 * kick, 0.07 * stride * cos(_phase), 0)
 	_head.scale.y = HEAD_SCALE * (1.0 - 0.21 * _stance)
 	var recoil := kick * kick * (0.68 if smg else 1.0)
@@ -186,20 +206,79 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 		boot.rotation.x = 2.0 * bend - pitch
 	if _fallen > 0.0:
 		_prone_pose(speed)
+	if vaulting:
+		_vault_pose()
+
+
+func _vault_pose() -> void:
+	if _vault_arms.is_empty():
+		_vault_arms = [Gear.vault_arm(self, -1), Gear.vault_arm(self, 1)]
+	var t := vault_phase
+	var brace := smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(0.71, 1.0, t))
+	var tuck := smoothstep(0.20, 0.49, t) * (1.0 - smoothstep(0.66, 0.89, t))
+	var land := smoothstep(0.75, 0.88, t) * (1.0 - smoothstep(0.88, 1.0, t))
+	# Shoulder leads, hips swing right over the hands, knees absorb the landing.
+	_body.position = _body.position.lerp(Vector3(0.50 * tuck, 0.73 - 0.37 * tuck, 0), brace)
+	_body.position.y -= 0.14 * land
+	_body.rotation = _body.rotation.lerp(Vector3(-0.46 - 0.77 * tuck, 0.28 * tuck, 0.84 * tuck), brace)
+	_body.scale.y = lerpf(_body.scale.y, 1.0, brace)
+	_head.position = _head.position.lerp(_body.transform * Vector3(0, 0.625, 0), brace)
+	_head.rotation = _head.rotation.lerp(Vector3(-0.29, 0.0, 0.72 * tuck), brace)
+	_head.scale.y = lerpf(_head.scale.y, HEAD_SCALE, brace)
+	for j in 2:
+		var side := float(2 * j - 1)
+		var thigh := _legs[j]
+		var shin := thigh.get_child(0) as Node3D
+		var boot := shin.get_child(0) as Node3D
+		var fold := smoothstep(0.18 + 0.055 * side, 0.48, t) * (1.0 - smoothstep(0.62, 0.88 + 0.035 * side, t))
+		var bend := 0.40 + 0.69 * fold + 0.33 * land
+		var pitch := bend + fold * (0.20 - 0.44 * side) - smoothstep(0.1, 0.31, t) * (1.0 - smoothstep(0.40, 0.56, t)) * 0.67
+		var hip := _body.transform * Vector3(0.15 * side, 0, 0)
+		var swing_out := Basis(Vector3.BACK, 1.22 * tuck)
+		thigh.position = thigh.position.lerp(hip, brace)
+		thigh.quaternion = thigh.quaternion.slerp((swing_out * Basis(Vector3.RIGHT, pitch)).get_rotation_quaternion(), brace)
+		shin.rotation.x = lerpf(shin.rotation.x, -2.0 * bend, brace)
+		boot.rotation.x = lerpf(boot.rotation.x, 2.0 * bend - pitch - 0.42 * tuck, brace)
+		# The gloves stop moving in world space during the supporting phase.
+		var shoulder := _body.transform * Vector3(0.30 * side, 0.51, 0)
+		var grip := to_local(vault_grip) + Vector3(0.37 * side, 0.055, 0)
+		var reach := smoothstep(0.0, 0.20, t) * (1.0 - smoothstep(0.57 - 0.09 * j, 0.76, t))
+		var hand := shoulder + Vector3(0.06 * side, -0.24, -0.41)
+		_place_arm(_vault_arms[j], side, shoulder, hand.lerp(grip, reach))
+
+
+func _place_arm(arm: Node3D, side: float, shoulder: Vector3, hand: Vector3) -> void:
+	var axis := shoulder.direction_to(hand)
+	var bend := Vector3(side, -0.35, 0.8).slide(axis).normalized()
+	var elbow := shoulder.lerp(hand, 0.5) + bend * sqrt(maxf(0.0, 0.39 * 0.39 - 0.25 * shoulder.distance_squared_to(hand)))
+	for i in 2:
+		var a := shoulder if i == 0 else elbow
+		var b := elbow if i == 0 else hand
+		var link := arm.get_child(i) as Node3D
+		link.position = a.lerp(b, 0.5)
+		link.basis = Basis(Quaternion(Vector3.UP, b.direction_to(a))).scaled_local(Vector3(1, a.distance_to(b) + 0.09, 1))
+	arm.get_child(2).position = hand
 
 
 func _prone_pose(speed: float) -> void:
-	var crawling := minf(speed, 1.0) if condition == "down" else 0.0
-	var draw_knee := crawling * sin(_phase * 1.6)
+	var combat := condition == "ready"
+	var draw_knee := minf(speed, 1.0) * sin(_phase * 1.6) if combat or condition == "down" else 0.0
 	var lift := absf(draw_knee) * 0.05
 	var bob := sin(4.0 * _time) * 0.016 if condition != "dead" else -0.06
 	var tilt := -0.17 if condition == "dead" else 0.0
 	_body.position = _body.position.lerp(Vector3(0, 0.3 + lift, 0.24), _fallen)
 	_body.rotation = _body.rotation.lerp(Vector3(-1.55, 0.11 * draw_knee, tilt), _fallen)
-	_head.position = _head.position.lerp(Vector3(0, 0.33 + bob + lift, -0.46), _fallen)
-	_head.rotation = _head.rotation.lerp(Vector3(-1.18 - bob, 0.14, 0.42 + tilt), _fallen)
-	_arms.position = _arms.position.lerp(Vector3(0, 0.329 + lift, -0.21 - 0.08 * draw_knee), _fallen)
-	_arms.rotation = _arms.rotation.lerp(Vector3(-0.19, -0.52 + 0.32 * draw_knee, -0.05), _fallen)
+	if combat:
+		# Chin up and stock in the shoulder. Keep the armed crawl distinct from injury.
+		_head.position = _head.position.lerp(Vector3(-0.06, 0.365 + bob + lift, -0.32), _fallen)
+		_head.rotation = _head.rotation.lerp(Vector3(-0.59 - bob, 0.05 * draw_knee, -0.13), _fallen)
+		_arms.position += Vector3(0, PRONE_BORE - lerpf(STANDING_BORE, 0.78, _stance) + 0.5 * lift, -0.33 - 0.06 * draw_knee) * _fallen
+		_arms.rotation.z += 0.08 * draw_knee * _fallen
+	else:
+		_head.position = _head.position.lerp(Vector3(0, 0.33 + bob + lift, -0.46), _fallen)
+		_head.rotation = _head.rotation.lerp(Vector3(-1.18 - bob, 0.14, 0.42 + tilt), _fallen)
+		_arms.position = _arms.position.lerp(Vector3(0, 0.329 + lift, -0.21 - 0.08 * draw_knee), _fallen)
+		_arms.rotation = _arms.rotation.lerp(Vector3(-0.19, -0.52 + 0.32 * draw_knee, -0.05), _fallen)
 	for j in 2:
 		var side := 2.0 * j - 1.0
 		var thigh := _legs[j]

@@ -89,7 +89,7 @@ func run() -> void:
 	expect(far.visible and root.get_visible_rect().has_point(game.camera.unproject_position(far.avatar.head_center())), "30 m exposed silhouette on screen without aiming")
 	expect(not concealed.visible, "Grass conceals from ordinary view")
 	var beside = game.field.units[2]
-	expect(not beside.visible and not game.field.units[1].visible, "No proximity reveal to the side or behind")
+	expect(beside.visible and not game.field.units[1].visible, "Only the close side contact is inside the local circle")
 	expect(not game.field.units[10].visible, "No far rear contacts")
 	await picture("wide_open")
 	point(beside.avatar.body_center())
@@ -97,7 +97,7 @@ func run() -> void:
 	expect(beside.visible and not far.visible, "Turning reveals the side sentry and loses the forward one")
 	point(far.avatar.body_center())
 	await frames(4)
-	expect(not beside.visible and far.visible, "Turn back hides the close side sentry again")
+	expect(beside.visible and far.visible, "Turning back keeps the near contact and restores the distant one")
 	var hits := [0, 0]
 	for slot in 2:
 		tap(KEY_2 if slot else KEY_1)
