@@ -67,11 +67,22 @@ func _draw() -> void:
 	var clear := Color(SHADOW, 0)
 	draw_polygon(points, PackedColorArray([clear, clear, Color("09140efc"), Color("09140efc")]))
 	var title: String = "實戰訓練    ·    "+LEVELS[f.difficulty] if f else ("移動靶" if game.moving_targets else "固定靶")
+	if game.long_range:
+		title = "長距離    ·    " + title
 	var top := title+"     /     F1  操作     F2  "+("靶場" if f else "實戰訓練")
 	var span := heavy.get_string_size(top, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	_card(26, 22, span+38, 40)
 	draw_rect(Rect2(26,22,4,40), GOLD)
 	_label(46,49,top,18,LIGHT,heavy)
+	var tips := "右鍵  觀察     F4  %s     F5  %s" % [
+		"短靶" if game.long_range else "長靶", "普通步槍" if game.scoped else "狙擊鏡"]
+	if game.observing:
+		tips = "%s    ·    觀察  %d m" % [_gun_name(), int(game.sight_range())]
+	elif f and f.show_hitboxes:
+		tips = "F6  命中範圍     金色  頭     青色  身"
+	var width := heavy.get_string_size(tips, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 36
+	_card(size.x-width-26,22,width,40)
+	_label(size.x-width-8,48,tips,17,GOLD if game.observing else LIGHT,heavy)
 	_ammo(y-39, f and f.equipped)
 	if f:
 		_field_status(f)
@@ -79,7 +90,12 @@ func _draw() -> void:
 		_label(size.x-332, y-32, "%d / 5" % game.hits, 30, MINT, narrow)
 		_label(size.x-230, y-32, "%05.1f s" % game.elapsed, 28, LIGHT, narrow, 190, HORIZONTAL_ALIGNMENT_RIGHT)
 		var msg := "擊倒 5 個鋼靶    ·    第一槍開始計時" if not game.shots else "空白鍵  換靶     T  重試"
+		if game.long_range and not game.shots:
+			msg = "10 – 35 m    ·    按住右鍵往前望"
 		_label(0, y-33, msg, 21, LIGHT, heavy, size.x, HORIZONTAL_ALIGNMENT_CENTER)
+
+func _gun_name() -> String:
+	return "MP 40" if game.weapon else ("Kar 98k  瞄準鏡" if game.scoped else "Kar 98k")
 
 func _ammo(y: float, stowed: bool) -> void:
 	var slot: int = game.weapon
@@ -94,6 +110,11 @@ func _ammo(y: float, stowed: bool) -> void:
 		draw_polyline(PackedVector2Array([Vector2(47,27),Vector2(56,27),Vector2(59,21)]), tint, 2, true)
 	else:
 		draw_polyline(PackedVector2Array([Vector2(37,23),Vector2(41,29),Vector2(47,26)]), tint, 2, true)
+		if game.scoped:
+			draw_line(Vector2(33,5),Vector2(74,5),tint,5,true)
+			draw_line(Vector2(74,1),Vector2(74,9),tint,5,true)
+			draw_line(Vector2(40,6),Vector2(40,14),tint,3,true)
+			draw_line(Vector2(61,6),Vector2(61,14),tint,3,true)
 	draw_set_transform(Vector2.ZERO)
 	_label(161, y+13, str(rounds), 40, GOLD if rounds == 0 else tint, narrow, 52, HORIZONTAL_ALIGNMENT_RIGHT)
 	_label(221, y+12, "/  %d" % spare, 26, tint, narrow)
@@ -141,13 +162,13 @@ func _field_status(f) -> void:
 					draw_rect(Rect2(size.x/2-100,size.y-84,200*f.progress,4),MINT)
 			elif f.notice != "":
 				_center_note(f.notice, LIGHT)
-			else:
+			elif not game.observing:
 				_nearby_hint(f)
 
 func _nearby_hint(f) -> void:
 	for unit in f.units:
 		var dist: float = game.player.position.distance_to(unit.position)
-		if unit.team == "enemy" and unit.condition == "ready" and dist <= 1.95 and not f.equipped:
+		if unit.visible and unit.team == "enemy" and unit.condition == "ready" and dist <= 1.95 and not f.equipped:
 			_center_note("瞄準近身敵兵    ·    V  近戰", GOLD)
 			return
 	if f.patients.is_empty() or f.stock.medkit <= 0:
@@ -169,9 +190,13 @@ func _cross(at: Vector2, tint: Color, length: float) -> void:
 
 func _identifiers(f) -> void:
 	var cam: Camera3D = game.camera
+	if f.show_hitboxes and f.me.condition != "dead":
+		_hitboxes(f.me,cam)
 	for unit in f.units:
-		if unit.condition == "dead":
+		if unit.condition == "dead" or not unit.visible:
 			continue
+		if f.show_hitboxes:
+			_hitboxes(unit,cam)
 		var prone: bool = unit.condition != "ready"
 		var p := cam.unproject_position(unit.position+Vector3.UP*(0.8 if prone else 2.05)) - Vector2(0,18)
 		var enemy: bool = unit.team == "enemy"
@@ -198,6 +223,25 @@ func _identifiers(f) -> void:
 			var chevron := PackedVector2Array([p+Vector2(-8,-3*sign_y),p+Vector2(0,3*sign_y),p+Vector2(8,-3*sign_y)])
 			draw_polyline(chevron,SHADOW,7,true)
 			draw_polyline(chevron,ink,3.5,true)
+
+func _hitboxes(unit, cam: Camera3D) -> void:
+	# Orthographic projection of the two collision shapes (not the render mesh).
+	var scale_px := size.x / cam.size
+	var body: CollisionShape3D = unit._body
+	var radius: float = body.shape.radius
+	var half_axis: Vector3 = body.global_basis.y * (body.shape.height * 0.5 - radius)
+	var a := cam.unproject_position(body.global_position + half_axis)
+	var b := cam.unproject_position(body.global_position - half_axis)
+	var r := scale_px * radius
+	var angle := (a-b).angle() - PI * 0.5
+	var side := Vector2.from_angle(angle) * r
+	var cyan := Color("75f7ec")
+	draw_arc(a,r,angle,angle+PI,24,cyan,2,true)
+	draw_arc(b,r,angle+PI,angle+TAU,24,cyan,2,true)
+	draw_line(a+side,b+side,cyan,2,true)
+	draw_line(a-side,b-side,cyan,2,true)
+	var head := cam.unproject_position(unit._head.global_position)
+	draw_circle(head,unit._head.shape.radius * scale_px, GOLD, false, 2.2, true)
 
 func _item_cursor(f) -> void:
 	var pos: Vector2 = game.mouse
@@ -246,37 +290,52 @@ func _reticle() -> void:
 			var hit_dir: Vector2 = dir.rotated(PI/4)
 			draw_line(mouse+hit_dir*10,mouse+hit_dir*20,GOLD,4,true)
 	draw_circle(mouse,1.9,LIGHT)
+	if game.observing:
+		var relative: Vector3 = game.aim - game.player.position
+		var dist := Vector2(relative.x, relative.z).length()
+		var side := 1.0 if mouse.x < size.x-155 else -1.0
+		var label := mouse + Vector2(side * maxf(87,extent+57), 6)
+		_label(label.x-40,label.y,"%.1f m" % dist,17,LIGHT,narrow,80,HORIZONTAL_ALIGNMENT_CENTER)
+		if not Rect2(Vector2.ZERO,size).has_point(near):
+			var edge := near.clamp(Vector2(36,92),size-Vector2(36,148))
+			var axis := edge.direction_to(near)
+			draw_circle(edge,13,SHADOW,true,-1,true)
+			draw_colored_polygon(PackedVector2Array([edge + axis*9,edge - axis*5 + axis.orthogonal()*6,
+				edge - axis*5 - axis.orthogonal()*6]),MINT)
 
 func _overlay() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color(0.025,0.06,0.055,0.48))
-	var height := 480 if game.paused else 272
+	var height := 572 if game.paused else 272
 	var x := size.x/2-322
 	var y := (size.y-height)/2
 	_card(x,y,644,height)
 	draw_rect(Rect2(x,y,644,5),GOLD)
-	_label(x+32,y+43,"ESCAPE FROM WW2     /     ALPHA 01.2",17,GOLD,narrow)
+	_label(x+32,y+43,"ESCAPE FROM WW2     /     " + game.VERSION,17,GOLD,narrow)
 	if game.paused:
 		_label(x+31,y+92,"訓練暫停",35,LIGHT,heavy)
 		var lines := [
 			["WASD    Ctrl    滾輪","移動、蹲低潛行、縮放"],
-			["1 / 2    左鍵    R","換槍、射擊、手動換彈"],
+			["1 / 2    左鍵    R","換槍、步槍逐發／衝鋒槍連射、手動換彈"],
+			["按住右鍵","鏡頭跟準星向前移，放手回到角色"],
+			["F4    F5","長短靶場切換、步槍加裝／拆除瞄準鏡"],
 			["T    F2","重試、切換靶場與實戰訓練"]]
 		if game.field:
 			lines.append_array([
 				["V","瞄準近身敵人，無聲近戰"],
 				["3    Q","裝備副手、切換急救包或投擲物"],
 				["左鍵","按住救起圈內傷兵，或點一下投擲"],
-				["B    F3","更換護甲、切換難度，兩者均會重開訓練"]])
+				["B    F3","更換護甲、切換難度，兩者均會重開訓練"],
+				["F6","顯示頭部同身體嘅命中範圍"]])
 		else:
 			lines.append(["空白鍵","切換固定靶與移動靶"])
 		for i in lines.size():
 			_label(x+33,y+133+i*36,lines[i][0],19,GOLD,heavy)
 			_label(x+226,y+133+i*36,lines[i][1],19,LIGHT,face)
 		var hint := "擊殺 EXP 只喺敵軍死亡時派發。救友軍可獲 EXP 同軍費。" if game.field else "蹲低可躲喺沙包後面。灰點代表子彈最先碰到嘅位置。"
-		_label(x+32,y+396,hint,18,MUTED)
-		_label(x+32,y+449,"Esc  繼續          F11  全螢幕          Alt + F4  離開",18,GOLD,heavy)
+		_label(x+32,y+495,hint,18,MUTED)
+		_label(x+32,y+544,"Esc  繼續          F11  全螢幕          Alt + F4  離開",18,GOLD,heavy)
 	else:
 		_label(x+31,y+93,"五靶全中",35,LIGHT,heavy)
 		_label(x+32,y+138,"用時 %.2f 秒    ·    %d 發    ·    命中率 %d%%" % [game.elapsed,game.shots,roundi(500.0/game.shots)],21,MINT,heavy)
-		_label(x+32,y+177,"今次最佳時間   %.2f 秒" % game.best[int(game.moving_targets)],18,MUTED)
+		_label(x+32,y+177,"今次最佳時間   %.2f 秒" % game.best[game.score_index()],18,MUTED)
 		_label(x+32,y+239,"T  再試一次          空白鍵  "+("轉固定靶" if game.moving_targets else "挑戰移動靶"),20,GOLD,heavy)

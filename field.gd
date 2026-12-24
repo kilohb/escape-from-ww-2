@@ -9,6 +9,9 @@ var level := 1
 var difficulty := 1
 var me: Soldier
 var units: Array[Soldier] = []
+var unseen: Array[RID] = []
+var show_hitboxes := false
+const NEAR_SIGHT := 3.8
 var medic: Soldier
 var exp := 0
 var rp := 0
@@ -48,6 +51,11 @@ func setup(controller, armor: int, mode: int) -> void:
 	medic = _spawn("medic", Vector3(-4.55, 0, 6.10), 1, -0.65)
 	medic.avatar.item = "medkit"
 	_spawn("ally", Vector3(1.50, 0, 2.45), 0, -1.25, true)
+	# The northern patrol can be spotted from spawn with the two rifle sights.
+	_spawn("enemy", Vector3(-3.8, 0, -14), 0, PI)
+	_spawn("enemy", Vector3(2.8, 0, -32), 1, PI)
+	_spawn("enemy", Vector3(-18.5, 0, -7.5), 0, -PI/2)
+	_spawn("enemy", Vector3(19, 0, 9), 0, PI/2)
 	me.sync_pose()
 
 func _spawn(team: String, pos: Vector3, tier: int, yaw: float, injured := false) -> Soldier:
@@ -81,6 +89,7 @@ func cancel_treatment() -> void:
 func equip(value: bool) -> void:
 	cancel_treatment()
 	equipped = value
+	game.observing = false
 	game.avatar.item = kit if value else ""
 	game.reload_time = 0
 	game.trigger = false
@@ -160,6 +169,24 @@ func _clear(a: Vector3, b: Vector3) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(a, b, 1)
 	ray.hit_from_inside = true
 	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+func update_sight() -> void:
+	# Hide enemy models and markers together. Blind fire still uses physical
+	# colliders, while aiming feedback ignores anything the player cannot see.
+	var forward: Vector3 = game.sight_direction()
+	var boundary := cos(deg_to_rad(game.sight_angle() * 0.5))
+	var eye: Vector3 = game.avatar.head_center()
+	unseen.clear()
+	for unit in units:
+		if unit.team != "enemy":
+			continue
+		var delta: Vector3 = unit.position - game.player.position
+		var distance := delta.length()
+		var in_view: bool = distance <= NEAR_SIGHT or (
+			distance <= game.sight_range() and delta.dot(forward) >= distance * boundary)
+		unit.visible = in_view and (_clear(eye, unit.avatar.head_center()) or _clear(eye, unit.avatar.body_center()))
+		if not unit.visible:
+			unseen.append(unit.get_rid())
 
 func _reachable(unit: Soldier, reach: float) -> bool:
 	return me.position.distance_to(unit.position) <= reach and _clear(
@@ -301,7 +328,7 @@ func _guard(unit: Soldier) -> void:
 		return
 	unit.fire_delay = [2.5, 2.1, 1.7][difficulty]
 	unit.muzzle_kick = 1
-	var start := unit.position + Vector3.UP * 1.32
+	var start: Vector3 = unit.position + Vector3.UP * unit.avatar.STANDING_BORE
 	var aim: Vector3 = face if game.rng.randf() < 0.12 else me.avatar.body_center()
 	var error: float = [0.105, 0.065, 0.045][difficulty] * distance
 	aim += Vector3(game.rng.randf_range(-error, error), game.rng.randf_range(-error, error),
@@ -310,7 +337,8 @@ func _guard(unit: Soldier) -> void:
 	var query := PhysicsRayQueryParameters3D.create(start, end, 1 | Soldier.PLAYER)
 	query.hit_from_inside = true
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	game._tracer(start, hit.get("position", end))
+	var impact: Vector3 = hit.get("position", end)
+	game._tracer(start if unit.visible else impact.move_toward(start, 2.0), impact)
 	if hit.get("collider") == me:
 		var head: bool = hit.shape == 0
 		var result := me.hit((150 if head else 100) * _incoming(), head, false)
