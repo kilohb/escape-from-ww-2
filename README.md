@@ -1,5 +1,7 @@
 # Escape from WW2 · Alpha 01.2
 
+[工作報告、下一版計劃同 AI 交接 SOP](PROGRESS.md)　·　[戰役玩法方向](design/Direction.md)
+
 雙擊 **Play Escape from WW2.cmd** 進入實戰訓練。啟動檔使用 D 槽現有嘅 Godot 4.7.2，首次匯入需要幾秒。搬去其他電腦時，用 Godot 4.7 匯入 project.godot，再按 F5。
 
 ## 60 秒試玩
