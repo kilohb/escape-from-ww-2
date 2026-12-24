@@ -206,4 +206,4 @@ func run() -> void:
 	await frames(230)
 	expect(f.me.condition == "ready" and f.me.hp == 60, "Brief chance to escape medic after revival")
 	print("FIELD CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
-	quit(0 if problems.is_empty() else 1)
+	await finish_checks()

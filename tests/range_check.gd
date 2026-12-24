@@ -4,6 +4,7 @@ extends SceneTree
 var game
 var problems: Array[String] = []
 var count := 0
+const TEST_MOUSE := 73
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -18,6 +19,15 @@ func frames(n: int) -> void:
 	for i in n:
 		await physics_frame
 
+func finish_checks() -> void:
+	# Fixed-FPS runs can finish before the real-time audio thread drains.
+	game.set_physics_process(false)
+	game.sounds.reset()
+	await process_frame
+	OS.delay_msec(85)
+	await process_frame
+	quit(int(not problems.is_empty()))
+
 func key(code: Key, pressed: bool) -> void:
 	var event := InputEventKey.new()
 	event.keycode = code
@@ -31,6 +41,7 @@ func tap(code: Key) -> void:
 
 func point(p: Vector3) -> void:
 	var event := InputEventMouseMotion.new()
+	event.device = TEST_MOUSE
 	event.position = root.get_final_transform() * game.camera.unproject_position(p)
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
@@ -138,4 +149,4 @@ func run() -> void:
 	await frames(2)
 	expect(game.blocked, "Tank stops bullets")
 	print("RANGE CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
-	quit(0 if problems.is_empty() else 1)
+	await finish_checks()

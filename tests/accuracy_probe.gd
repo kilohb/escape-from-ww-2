@@ -38,6 +38,7 @@ func prepare() -> void:
 	game.start_in_field = false
 	root.add_child(game)
 	game.set_physics_process(false)
+	game.sounds.process_mode = Node.PROCESS_MODE_DISABLED
 	game.set_process_input(false)
 	game.props.enable_targets(false)
 	game.add_child(field)
@@ -122,12 +123,15 @@ func _sample_player(label: String, gun: String, aim: String, point: Vector3, hea
 
 func _reset_counts(subject: Target) -> void:
 	game.rng.seed = SEED
+	game.shots = 0
 	game.traces = 0
 	subject.contacts = 0
 	subject.heads = 0
 
 func _report(label: String, shooter: String, aim: String, subject: Target) -> void:
-	print("%s,%s,%s,%d,%d,%d" % [label, shooter, aim, game.traces, subject.contacts, subject.heads])
-	if game.traces != N or subject.heads > subject.contacts or subject.contacts > N or subject.contacts == 0:
+	# MP 40 only shows a tracer every third round. Count rounds fired.
+	var rounds: int = game.traces if subject == player else game.shots
+	print("%s,%s,%s,%d,%d,%d" % [label, shooter, aim, rounds, subject.contacts, subject.heads])
+	if rounds != N or subject.heads > subject.contacts or subject.contacts > N or subject.contacts == 0:
 		push_error("Invalid sample " + label + "/" + shooter + "/" + aim)
 		failures += 1

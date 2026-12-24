@@ -1,0 +1,40 @@
+Escape from WW2 · 音效鳴謝
+
+多謝以下 Freesound 創作者分享音效。每項來源頁均標明 CC0 1.0 Universal。
+https://creativecommons.org/publicdomain/zero/1.0/
+
+遊戲使用 Freesound 公開嘅高音質 MP3 預覽，轉成 44.1 kHz、16-bit 單聲道 WAV。
+各段按遊戲操作剪短、淡入淡出同調整音量。換匣同槍機聲縮短咗中間嘅停頓。
+槍聲同機械聲按遊戲手感配搭，部分係創作者設計嘅音效，部分係其他型號嘅錄音。
+
+rifle.wav  ·  Gunshot.wav  —  Cloud-10
+https://freesound.org/people/Cloud-10/sounds/632821/
+https://cdn.freesound.org/previews/632/632821_10403690-hq.mp3
+
+smg.wav  ·  Single Gunshot 3.wav  —  morganpurkis
+https://freesound.org/people/morganpurkis/sounds/371041/
+https://cdn.freesound.org/previews/371/371041_5937039-hq.mp3
+
+enemy.wav  ·  carbine single.wav  —  cognito perceptu
+https://freesound.org/people/cognito%20perceptu/sounds/46655/
+https://cdn.freesound.org/previews/46/46655_57789-hq.mp3
+
+empty.wav  ·  A rifle being dry fired once  —  serøutōnin--deprivəd
+https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/725402/
+https://cdn.freesound.org/previews/725/725402_7157894-hq.mp3
+
+reload.wav  ·  Assault Rifle Reload  —  qubodup
+https://freesound.org/people/qubodup/sounds/815879/
+https://cdn.freesound.org/previews/815/815879_71257-hq.mp3
+
+rifle_reload.wav  ·  22 bolt action rifle cycle  —  Metrolynn
+https://freesound.org/people/Metrolynn/sounds/620928/
+https://cdn.freesound.org/previews/620/620928_6493174-hq.mp3
+
+metal.wav  ·  Metal Plate Hit 1  —  loganzsound
+https://freesound.org/people/loganzsound/sounds/784152/
+https://cdn.freesound.org/previews/784/784152_16682330-hq.mp3
+
+bolt.wav  ·  22 Bolt.wav  —  Danwardvs
+https://freesound.org/people/Danwardvs/sounds/204204/
+https://cdn.freesound.org/previews/204/204204_3310361-hq.mp3

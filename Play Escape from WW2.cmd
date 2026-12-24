@@ -9,12 +9,13 @@ if not exist "%GODOT%" (
 pushd "%~dp0"
 if not exist ".godot\imported\soldier.glb-*.scn" goto import
 if not exist ".godot\imported\tank.glb-*.scn" goto import
+for %%F in (assets\sfx\*.wav) do if not exist ".godot\imported\%%~nxF-*.sample" goto import
 goto play
 :import
-echo Importing range models...
+echo Importing models and sound effects...
 start "" /wait "%GODOT%" --headless --path . --import
 if errorlevel 1 (
-  echo Model import failed. Open project.godot in the Godot editor.
+  echo Asset import failed. Open project.godot in the Godot editor.
   pause
   popd
   exit /b 1

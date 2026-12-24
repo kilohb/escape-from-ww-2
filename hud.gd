@@ -25,6 +25,7 @@ const SMG := [
 	Vector2(7,23),Vector2(2,23),Vector2(2,12)]
 
 var game
+var credits := false
 var face := SystemFont.new()
 var heavy := SystemFont.new()
 var narrow := SystemFont.new()
@@ -74,12 +75,14 @@ func _draw() -> void:
 	_card(26, 22, span+38, 40)
 	draw_rect(Rect2(26,22,4,40), GOLD)
 	_label(46,49,top,18,LIGHT,heavy)
-	var tips := "右鍵  觀察     F4  %s     F5  %s" % [
+	var tips := "右鍵  觀察     F4  %s     F5  %s     F7  視角" % [
 		"短靶" if game.long_range else "長靶", "普通步槍" if game.scoped else "狙擊鏡"]
 	if game.observing:
 		tips = "%s    ·    觀察  %d m" % [_gun_name(), int(game.sight_range())]
 	elif f and f.show_hitboxes:
 		tips = "F6  命中範圍     金色  頭     青色  身"
+	if game.view_notice > 0:
+		tips = "F7   視角 %s    ·    %s" % ["ABC"[game.view_preset], ["原有", "較闊", "最闊"][game.view_preset]]
 	var width := heavy.get_string_size(tips, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 36
 	_card(size.x-width-26,22,width,40)
 	_label(size.x-width-8,48,tips,17,GOLD if game.observing else LIGHT,heavy)
@@ -190,10 +193,16 @@ func _cross(at: Vector2, tint: Color, length: float) -> void:
 
 func _identifiers(f) -> void:
 	var cam: Camera3D = game.camera
-	if f.show_hitboxes and f.me.condition != "dead":
+	if f.show_hitboxes and f.me.condition != "dead" and not game.lens.visible:
 		_hitboxes(f.me,cam)
 	for unit in f.units:
 		if unit.condition == "dead" or not unit.visible:
+			continue
+		if game.lens.visible:
+			# No sharp markers on top of the blurred periphery.
+			var center := cam.unproject_position(unit.avatar.body_center())
+			if f.show_hitboxes and center.distance_to(size * 0.5) + size.x / cam.size * 1.5 < size.y * 0.42:
+				_hitboxes(unit,cam)
 			continue
 		if f.show_hitboxes:
 			_hitboxes(unit,cam)
@@ -267,13 +276,17 @@ func _item_cursor(f) -> void:
 
 func _reticle() -> void:
 	var cam: Camera3D = game.camera
-	var mouse: Vector2 = game.mouse
+	var mouse: Vector2 = game.reticle()
 	var from := cam.unproject_position(game.avatar.muzzle_position())
 	var near := cam.unproject_position(game.origin)
+	if game.lens.visible:
+		_scope_info(mouse, near)
+		return
 	var impact := cam.unproject_position(game.endpoint) if game.blocked or game.on_target else mouse
 	if from.distance_to(near) < impact.distance_to(near) and game.reload_time <= 0:
-		draw_line(from, impact, Color(0.08,0.09,0.08,0.28), 3, true)
-		draw_line(from, impact, Color(0.87,0.87,0.85,0.5), 1.5, true)
+		var opacity := 0.28 if game.trigger or game.flash_time > 0 else 0.5
+		draw_line(from, impact, Color(0.08,0.09,0.08, opacity * 0.55), 3, true)
+		draw_line(from, impact, Color(0.87,0.87,0.85,opacity), 1.5, true)
 		if game.flash_time > 0:
 			draw_circle(from, 10.0, Color(1,0.72,0.29,0.7))
 			draw_circle(from, 6.0, LIGHT)
@@ -296,12 +309,33 @@ func _reticle() -> void:
 		var side := 1.0 if mouse.x < size.x-155 else -1.0
 		var label := mouse + Vector2(side * maxf(87,extent+57), 6)
 		_label(label.x-40,label.y,"%.1f m" % dist,17,LIGHT,narrow,80,HORIZONTAL_ALIGNMENT_CENTER)
-		if not Rect2(Vector2.ZERO,size).has_point(near):
-			var edge := near.clamp(Vector2(36,92),size-Vector2(36,148))
-			var axis := edge.direction_to(near)
-			draw_circle(edge,13,SHADOW,true,-1,true)
-			draw_colored_polygon(PackedVector2Array([edge + axis*9,edge - axis*5 + axis.orthogonal()*6,
-				edge - axis*5 - axis.orthogonal()*6]),MINT)
+		_player_arrow(near)
+
+func _scope_info(pixel: Vector2, near: Vector2) -> void:
+	if game.lens_amount < 0.99:
+		draw_circle(pixel, 3, SHADOW)
+		draw_circle(pixel, 1.8, LIGHT)
+		return
+	var delta: Vector3 = game.aim - game.player.position
+	var metres := Vector2(delta.x, delta.z).length()
+	var wall: bool = game.blocked and game.origin.distance_to(game.endpoint) < game.origin.distance_to(game.aim)
+	var text := "掩體阻擋" if wall else "%.1f m" % metres
+	_label(pixel.x + 16, pixel.y + size.y * 0.31, text, 17, GOLD if wall else LIGHT, heavy if wall else narrow)
+	if game.hit_time > 0:
+		for dir in [Vector2.ONE, -Vector2.ONE, Vector2(1,-1), Vector2(-1,1)]:
+			draw_line(pixel + dir * 8, pixel + dir * 15, GOLD, 3, true)
+	_player_arrow(near)
+
+func _player_arrow(near: Vector2) -> void:
+	if not Rect2(Vector2.ZERO,size).has_point(near):
+		var edge := near.clamp(Vector2(36,92),size-Vector2(36,148))
+		var axis := edge.direction_to(near)
+		if game.lens.visible:
+			axis = (size * 0.5).direction_to(near)
+			edge = size * 0.5 + axis * minf(size.x,size.y) * 0.38
+		draw_circle(edge,13,SHADOW,true,-1,true)
+		draw_colored_polygon(PackedVector2Array([edge + axis*9,edge - axis*5 + axis.orthogonal()*6,
+			edge - axis*5 - axis.orthogonal()*6]),MINT)
 
 func _overlay() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color(0.025,0.06,0.055,0.48))
@@ -312,11 +346,14 @@ func _overlay() -> void:
 	draw_rect(Rect2(x,y,644,5),GOLD)
 	_label(x+32,y+43,"ESCAPE FROM WW2     /     " + game.VERSION,17,GOLD,narrow)
 	if game.paused:
+		if credits:
+			_credits(x, y)
+			return
 		_label(x+31,y+92,"訓練暫停",35,LIGHT,heavy)
 		var lines := [
 			["WASD    Ctrl    滾輪","移動、蹲低潛行、縮放"],
 			["1 / 2    左鍵    R","換槍、步槍逐發／衝鋒槍連射、手動換彈"],
-			["按住右鍵","鏡頭跟準星向前移，放手回到角色"],
+			["右鍵    F7","按住望遠，放手回位。F7 切換三種視角"],
 			["F4    F5","長短靶場切換、步槍加裝／拆除瞄準鏡"],
 			["T    F2","重試、切換靶場與實戰訓練"]]
 		if game.field:
@@ -333,9 +370,24 @@ func _overlay() -> void:
 			_label(x+226,y+133+i*36,lines[i][1],19,LIGHT,face)
 		var hint := "擊殺 EXP 只喺敵軍死亡時派發。救友軍可獲 EXP 同軍費。" if game.field else "蹲低可躲喺沙包後面。灰點代表子彈最先碰到嘅位置。"
 		_label(x+32,y+495,hint,18,MUTED)
-		_label(x+32,y+544,"Esc  繼續          F11  全螢幕          Alt + F4  離開",18,GOLD,heavy)
+		_label(x+32,y+544,"Esc  繼續       C  鳴謝       F11  全螢幕       Alt + F4  離開",18,GOLD,heavy)
 	else:
 		_label(x+31,y+93,"五靶全中",35,LIGHT,heavy)
 		_label(x+32,y+138,"用時 %.2f 秒    ·    %d 發    ·    命中率 %d%%" % [game.elapsed,game.shots,roundi(500.0/game.shots)],21,MINT,heavy)
 		_label(x+32,y+177,"今次最佳時間   %.2f 秒" % game.best[game.score_index()],18,MUTED)
 		_label(x+32,y+239,"T  再試一次          空白鍵  "+("轉固定靶" if game.moving_targets else "挑戰移動靶"),20,GOLD,heavy)
+
+func _credits(x: float, y: float) -> void:
+	_label(x+31,y+92,"鳴謝",35,LIGHT,heavy)
+	_label(x+32,y+133,"Freesound    /    CC0 1.0",20,MINT,heavy)
+	var people := [
+		["步槍", "Cloud-10"], ["衝鋒槍", "morganpurkis"],
+		["敵軍槍聲", "cognito perceptu"], ["空匣", "serøutōnin--deprivəd"],
+		["步槍裝填", "Metrolynn"], ["衝鋒槍換匣", "qubodup"],
+		["拉栓", "Danwardvs"], ["鋼靶", "loganzsound"]]
+	for i in people.size():
+		_label(x+33,y+172+i*31,people[i][0],18,GOLD,heavy)
+		_label(x+215,y+172+i*31,people[i][1],19,LIGHT,face)
+	_label(x+32,y+446,"設計參考    /    The FOG    ·    Zakharii Furmanets",19,MINT,heavy)
+	_label(x+32,y+481,"參考戰利品掉落表，現版未使用該作程式或素材。",18,LIGHT)
+	_label(x+32,y+544,"C  返回操作說明       Esc  繼續",18,GOLD,heavy)

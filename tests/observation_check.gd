@@ -1,9 +1,16 @@
 extends "res://tests/range_check.gd"
 
+# Filter unrelated desktop motion inside this offscreen test window only.
+class TestPointer extends Node:
+	func _input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion and event.device != TEST_MOUSE:
+			get_viewport().set_input_as_handled()
+
 # Use actual screen input. Aiming at a world position changes the camera too,
 # so track the visible target with small corrections the way a player does.
 func aim_screen(pos: Vector2) -> void:
 	var motion := InputEventMouseMotion.new()
+	motion.device = TEST_MOUSE
 	motion.position = root.get_final_transform() * pos
 	Input.parse_input_event(motion)
 	Input.flush_buffered_events()
@@ -19,9 +26,9 @@ func observe(held: bool) -> void:
 func track(pos: Vector3) -> void:
 	for step in 70:
 		var target: Vector2 = game.camera.unproject_position(pos)
-		aim_screen(game.mouse.lerp(target, 0.16))
+		aim_screen(game.mouse + (target - game.reticle()) * 0.12)
 		await physics_frame
-	expect(game.mouse.distance_to(game.camera.unproject_position(pos)) < 2.0, "Can settle reticle on %s" % pos)
+	expect(game.reticle().distance_to(game.camera.unproject_position(pos)) < 2.0, "Can settle reticle on %s" % pos)
 	expect(root.get_visible_rect().has_point(game.mouse), "Target reachable inside viewport")
 
 func picture(file: String) -> void:
@@ -32,7 +39,10 @@ func picture(file: String) -> void:
 
 func run() -> void:
 	game = preload("res://range.tscn").instantiate()
+	# Offscreen GPU runs must not pause when another desktop window gains focus.
+	game.pause_on_focus_loss = false
 	root.add_child(game)
+	root.add_child(TestPointer.new())
 	await frames(6)
 	game._pause(false)
 	game.rng.seed = 127
@@ -48,6 +58,7 @@ func run() -> void:
 	expect(game.field.show_hitboxes and not distant.visible, "Debug outlines only on visible subjects")
 	await picture("hitboxes")
 	tap(KEY_F6)
+	aim_screen(screen * Vector2(0.5,0.16))
 	observe(true)
 	await frames(47)
 	expect(game.observing and middle.visible and not distant.visible, "Only mid-range sentry visible to basic rifle")
@@ -69,23 +80,58 @@ func run() -> void:
 	tap(KEY_F5)
 	await frames(2)
 	expect(game.weapon == 0 and game.scoped and not game.observing, "Scope goes in slot one")
+	# Check the actual camera displacement, not just an animation variable.
+	var raise_start: Vector3 = game.camera.position
+	expect(not game.lens.visible, "Attaching a scope mid-return does not raise it")
 	observe(true)
-	await frames(45)
+	await frames(1)
+	var first := raise_start.distance_to(game.camera.position)
+	expect(first > 0 and first < 0.2, "Gentle first scope step (was over 5 m)")
+	await frames(15)
+	var midway := home.distance_to(game.camera.position)
+	print("Scope raise from ",home.distance_to(raise_start)," m, first step ", first, " m, midway ", midway, " m")
+	expect(midway > 13 and midway < 21 and game.lens.visible, "Halfway through the raise")
+	var glass_uv: Variant = game.glass.get_shader_parameter("aim_uv")
+	expect(glass_uv is Vector2 and game.camera.unproject_position(game.aim).distance_to(glass_uv * screen) < 0.1, "Shot and optic coincide while raising")
+	observe(false)
+	await frames(2)
+	expect(home.distance_to(game.camera.position) < midway, "Early release reverses immediately")
+	await frames(15)
+	expect(home.distance_to(game.camera.position) < 0.02 and not game.lens.visible, "Early release resets the lens")
+	observe(true)
+	await frames(32)
+	var last := game.camera.position as Vector3
+	await frames(3)
+	expect(last.distance_to(game.camera.position) < 0.7, "Ease into the final position")
+	expect(game.lens.visible and game.reticle().distance_to(screen * 0.5) < 0.01, "Glass and aiming ray centred")
+	focus = game.camera.position
+	await frames(24)
+	expect(game.camera.position.distance_to(focus) < 0.01, "Scoped view stable with held mouse")
 	expect(home.z - game.camera.position.z > 28 and distant.visible, "35m sentry becomes visible")
 	await track(distant.avatar.head_center())
 	expect(game.shot_trace(0).collider == distant, "Scoped head visible and reachable from spawn")
 	await picture("scope_ads")
 	observe(false)
-	await frames(48)
+	await frames(17)
+	expect(not game.lens.visible and game.reticle() == game.mouse, "Unscoped aim returns to cursor")
 	expect(not distant.visible and home.distance_to(game.camera.position) < 0.01, "Release recentres")
 	for sign_x in [-1,1]:
 		aim_screen(screen * Vector2(0.5 + sign_x * 0.34,0.5))
 		observe(true)
-		await frames(48)
+		var before: Vector3 = game.camera.position
+		await frames(2)
+		expect(before.distance_to(game.camera.position) < 4, "Bound abrupt reversal speed")
+		await frames(46)
 		expect((game.camera.position.x - home.x) * sign_x > 26, "Sideways pan towards mouse")
 	observe(false)
 	observe(true)
 	tap(KEY_ESCAPE)
+	tap(KEY_C)
+	await frames(2)
+	expect(game.paused and game.hud.credits, "Credits accessible while paused")
+	await picture("credits")
+	tap(KEY_C)
+	expect(game.paused and not game.hud.credits, "Credits return to control guide")
 	tap(KEY_ESCAPE)
 	expect(not game.observing, "Pause clears scope")
 	observe(true)
@@ -136,6 +182,7 @@ func run() -> void:
 		await track(plate)
 		expect(game.shot_trace(0).collider == game.props.plates[i], "Long range target %d reachable" % i)
 	await picture("plate35")
+	expect(game.lens.visible and not game.veil.visible, "Steel lane also has optics without field fog")
 	shoot(true)
 	await frames(76)
 	shoot(false)
@@ -145,6 +192,7 @@ func run() -> void:
 	tap(KEY_T)
 	await frames(4)
 	expect(game.long_range and game.hits == 0, "T preserves lane")
+	expect(not game.lens.visible and game.look_phase == 0, "Restart clears the optical transition")
 	tap(KEY_SPACE)
 	await frames(4)
 	expect(game.long_range and game.moving_targets, "Long moving targets")
@@ -207,4 +255,4 @@ func run() -> void:
 	expect(alert.fire_delay == 0 and not alert.visible and game.field.me.vest == 1, "Reach low cover before first shot")
 	key(KEY_CTRL,false)
 	print("OBSERVATION CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
-	quit(int(not problems.is_empty()))
+	await finish_checks()

@@ -87,6 +87,8 @@ func cancel_treatment() -> void:
 	game.avatar.treating = false
 
 func equip(value: bool) -> void:
+	if value or game.reload_time > 0 or game.sounds.cycle.time_left > 0:
+		game.sounds.cancel_handling()
 	cancel_treatment()
 	equipped = value
 	game.observing = false
@@ -338,7 +340,10 @@ func _guard(unit: Soldier) -> void:
 	query.hit_from_inside = true
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	var impact: Vector3 = hit.get("position", end)
+	game.sounds.enemy_fire(start)
 	game._tracer(start if unit.visible else impact.move_toward(start, 2.0), impact)
+	if hit.get("collider") and hit.collider.collision_layer == 1:
+		game._sparks(impact, false)
 	if hit.get("collider") == me:
 		var head: bool = hit.shape == 0
 		var result := me.hit((150 if head else 100) * _incoming(), head, false)
