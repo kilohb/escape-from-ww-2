@@ -1,6 +1,6 @@
 # Escape from WW2｜進度、計劃同交接
 
-**2026-12-24 更新　·　可玩 Alpha 01.3 試玩版（`71455da`）　·　120° 視野、Space 翻欄、F8 無 HP，下一步 02A 一村交火**
+**2026-12-24 更新　·　可玩 Alpha 01.3（`bfbb716`）　·　近身視野、屋後陰影、雙手翻欄、慢行同匍匐。02A 未開工。**
 
 [啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[接手必讀及 skills](README.md)　·　[角色、武器及視野比較](design/WeaponStudy.md)　·　[玩法決定](design/Direction.md)
 
@@ -9,20 +9,11 @@
 | 你想知 | 目前情況 |
 | --- | --- |
 | 玩到邊？ | [啟動](Play%20Escape%20from%20WW2.cmd) 入實戰訓練，12 名 NPC，兩把槍同可裝拆瞄準鏡。F4 轉去長靶。保留 72 × 72 米場地。 |
-| 今輪做咗咩？ | [120° 前方視野](art/Forward120.png)，滾輪拉遠毋須瞄準已望到 30 米。縮窄後無近身側後透視。草叢隱蔽、[Space 翻低掩體](art/Peek.png)、飛行子彈、後座力、準星旁嘅 [R](art/Reload.png)。F8 重開切換[原版 HP 同無 HP](#命中率同無血量試法)。 |
-| 實測 | **655/655**。鋼靶 44、實戰 47、姿勢 290、觀察 86、畫幅 55、聲畫 39、翻越 29、無 HP 26、試射 21、角度 18。三個舊量度程式共 136 組，當中 124 組準度同原有兩份 CSV 逐行一致。啟動檔無畫面試跑正常。 |
-| 仲有咩未驗？ | 真人試玩 120° 盲區、兩套傷害嘅交火節奏、瞄頭難度、密集槍聲。高草只做咗一處示範。未有獨立望遠鏡、AI 翻欄、木欄穿透、樓層、商店或戰役存檔。敵人仍係固定哨兵，13 米外唔還火。 |
-| 下一步 | **02A** 一名步兵繞牆 → 兩兵自主交火 → 一村 5 對 5。02B 奪點、02C 前線重生。F8 兩套規則保留，之後比較。見[新對話接手提示](#新對話接手提示)。 |
-
-## 新對話接手提示
-
-```text
-請接手 Escape from WW2，繁體廣東話溝通。直接打開 D:\App\AI stuff\escape from ww2\escape-from-ww-2，呢層先係 Git 同 project.godot 所在位置。
-先讀 README.md、AGENTS.md、PROGRESS.md 頂部同「每輪交接 SOP」、design/Direction.md，按 README 查本機 skills，缺少就讀連結。核對 git status -sb 同 git log -3 --oneline，保留現有改動。最新玩法基準 71455da，唔好回退到舊 alpha-01.3 標籤。
-保留 Godot 4.7.2、GDScript、3D 正交斜俯視、原有訓練同鋼靶。120° 普通視野無固定前方距離上限，F7 只改畫幅。玩家可 Space 翻欄，空匣準星旁提示 R，F8 無 HP 可切返原版。保留群救同死亡先計擊殺 EXP。
-下一步先做 Alpha 02A，一條波蘭村。先驗單兵繞牆，再試敵我一對 AI 自主選敵、推進、失去視線同交火，最後擴至玩家＋4 友軍對 5 敵軍。玩家企定唔開槍或倒地，雙方照打。交換出生點檢查卡路同穿牆。先用 Godot 導航同簡單 GDScript，暫緩奪點、背囊、載具同機器學習。
-分段測試及本機 Git 提交，每輪更新 README.md、PROGRESS.md 同有關設計。交付附啟動、工作報告連結，寫清已驗、未驗、下一步。唔複製工程、唔打 ZIP、唔推送。
-```
+| 今輪做咗咩？ | [3.8 米近身圓圈＋前方 120°](art/Forward120.png)、[屋後陰影](art/HouseShadow.png)、玩家青色腳圈、[雙手撐欄](art/Vault.png)、按住 Shift 慢行、X [持槍匍匐](art/Crawl.png)。F1 有新操作。 |
+| 已驗證 | **691/691**。鋼靶 44、實戰 47、姿勢 290、觀察 86、畫幅 55、聲畫 39、翻越 35、無 HP 26、試射 21、視野 24、步法 24。124 組舊準度同原有兩份 CSV 逐行一致。另做 [32 組守衛試射](#匍匐同守衛命中)。 |
+| 仲有咩未驗？ | 趴低減少中彈，原版 HP 貼面迎敵仍然容易中頭。要真人試走位、槍口高度、翻欄節奏同兩套傷害。高草只做一處。敵人仍係固定哨兵，13 米外唔還火。未有 AI 翻欄、木欄穿透、樓層、獨立望遠鏡、商店或戰役存檔。 |
+| 其他資料 | [素材同工具評估](#開源資源取捨)已整合 PSX WW2 同 RTS Advanced Lite。核對過上游同現有工程，未下載、匯入或實測新候選。 |
+| 下一步 | 先試本輪動作同遮蔽。**02A** 一兵繞牆 → 兩兵自主交火 → 四友軍過窄門後散開 → 一村 5 對 5。02B 奪點、02C 前線重生。保留 F8 同原有訓練。 |
 
 Git 已核對，Windows 隱藏 `.git`，上層 `escape from ww2` 冇 Git。內層用 `main`，未設定遠端。舊標籤 `alpha-01.3` 指向 `7144979`，唔包含後續試玩改動。
 
@@ -39,6 +30,7 @@ Git 已核對，Windows 隱藏 `.git`，上層 `escape from ww2` 冇 Git。內�
 | Alpha 01.3 · `80de64a` → `99f0c7d` → `394758d` | B 身形、72 米見方訓練區、右鍵前移、八向瞄準、F4 長靶、F5 裝鏡、F6 命中範圍。 | [操作同檔案](README.md) · [全景](art/TrainingGround.png) · [判定](art/Hitboxes.png) · [望遠](art/Scoped.png) |
 | 01.3 手感修正版 · `713fa73` | 三檔視角、平滑圓鏡、短曳光、槍械同鋼靶音效、鳴謝 | F7 試畫幅，再按 F4、F5、右鍵試遠靶。按 2 長射至清匣，放手再撳聽空匣聲，按 R 換彈。[靶場錄音](art/RangeAudio.wav) |
 | 01.3 試玩版 · `71455da` | 120° 視野、草叢、Space、彈頭同回彈、黑底白字提示、F8 兩套傷害 | [睇遠處](art/Forward120.png) · [蹲低](art/Peek.png) · [翻越](art/Vault.png) · [射擊](art/Bullet.png) · [鏡內 R](art/Reload.png) |
+| 01.3 動作同遮蔽 · `bfbb716` | 3.8 米近身圈、農舍遮蔽、青色腳圈、跑行蹲爬、雙手撐欄 | [屋前](art/HouseShadow.png) · [屋側](art/HouseSide.png) · [匍匐](art/Crawl.png) · [翻欄六格](art/Vault.png) |
 
 ## Alpha 01.3 驗收
 
@@ -50,8 +42,9 @@ Git 已核對，Windows 隱藏 `.git`，上層 `escape from ww2` 冇 Git。內�
 | [實機操作](tests/observation_check.gd) | Godot 4.7.2，無畫面及 D3D12 1366 × 768、1680 × 720 均通過 86 項。包括固定游標無持續漂移、兩側轉向、放手、轉槍、暫停、倒地、前人擋彈、農舍遮擋、隱藏敵人唔出預覽提示、五個長靶可瞄、35 米實彈、雙方移動時預覽追靶。 |
 | [F7 視角](tests/view_check.gd) | 無畫面同 D3D12 1366 × 768 各 55/55。同一出生點實測角色畫面比例 100%、82.86%、69.05%。對照士兵座標、頭球半徑、近處同約 35 米零散射頭部命中、鏡內畫幅、偵測距離、換場同重開。士兵待機會呼吸，固定位置要核對腳下座標。 |
 | [音效同曳光](tests/feedback_check.gd) | 即時跑 Godot 混音，39/39。步槍、拉栓、換彈、鋼靶、空匣再撳、切槍取消、暫停、9 發 MP 40 出 3 條短尾、隱藏敵兵最後 2 米來彈提示。6 米左側槍聲左右峰值約 0.325／0.163，轉去右邊開鏡後對調，12 米右聲道降至 0.123。呢輪最高 0.502，未削波。 |
-| [視野對照](tests/cone_check.gd) | 18/18。80° 睇漏左邊約 59° 村屋路口，240° 會見到側後方。玩家比較後揀 120°。測試 80、120、140 三款，120° 可見 59°，65° 轉身先見。冇右鍵照見 30 米露天兵。另試草叢、靠近同瞄準鏡。 |
-| [雙向翻越](tests/vault_check.gd) | 29/29。蹲低、沙包、斜木欄、矮石牆、回程、落地掟手榴彈再翻返、落腳有人、空中重傷、連按、暫停、實牆同邊界。 |
+| [視野對照](tests/cone_check.gd) | 無畫面 24/24。D3D12 1366 × 768、1680 × 720 各 25/25。側後 3.75 米見人、3.85 米唔見，近身隔屋角仍遮擋。圈外 59° 見、65° 轉身先見，冇右鍵仍望到 30 米。對照[同一間屋前面](art/HouseShadow.png)同[繞到側邊](art/HouseSide.png)，同一地點畫面亮度約 0.30 → 0.69，哨兵先隱藏再出現。 |
+| [跑行蹲爬](tests/movement_check.gd) | 無畫面及 D3D12 各 24/24。Shift、Ctrl、X 轉姿勢，雙膝交替，按 X 後放開方向鍵仍可持槍射擊。石牆阻擋、轉蹲觀察、翻越接管、重傷同重開。最初角色試行時會畀哨兵打傷，步法測試移到空巷，受擊另測。 |
+| [雙向翻越](tests/vault_check.gd) | 無畫面 35/35，D3D12 36/36。測掌心落點、槍同手榴彈收起再還原、蹲低、沙包、斜木欄、矮石牆、回程、落地掟手榴彈再翻返、落腳有人、空中重傷、連按、暫停、實牆同邊界。 |
 | [無 HP](tests/no_hp_check.gd) 同 [試射](tests/trial_check.gd) | 26/26 同 21/21。切換、雙方盔甲、失救計分、救起兩個友軍、護甲唔重生、舊版傷害還原。另驗 10／20 米各千發、當發命中後回彈、普通同鏡內空匣提示。D3D12 1366 × 768 重跑試射通過。 |
 | [守衛](design/accuracy-alpha-01.3.csv) | 每秒 60 幀，警戒後首槍簡單／普通／困難各 109／78／54 幀。普通難度約 0.45 秒後蹲低，成功避過首槍。8 米向上測試三種難度，守衛每千發中人 330／545／768，其中中頭 104／128／103。原版 HP 保留原本 AI 誤差同反應時間。 |
 
@@ -74,11 +67,28 @@ Git 已核對，Windows 隱藏 `.git`，上層 `escape from ww2` 冇 Git。內�
 
 **01.3 已實裝，仍需真人試玩**
 
-- **視野**　120° 跟準星方向，左右各 60°。身邊冇自動見敵圈。冇固定米數截斷前方，射線最遠仍然 58 米，牆會遮住目標。實戰訓練北邊約 36 米高草叢會隱藏敵人，12 米內或瞄準鏡對正先見。最初 240° 連側後都見，已取消。縮窄後一次蹲低測試失敗，發現測試仍望住上一步嘅側邊靶，改成先望向目標再驗證遮擋。
+- **視野**　保留前方 120°，左右各 60°，前方冇固定距離截斷，射線最遠仍然 58 米。恢復舊版半徑 3.8 米嘅全方向近身觀察。青色小圈只標玩家位置。八間農舍按牆身碰撞尺寸同旋轉方向投下視野陰影，玩家繞過屋角就移開。圈內外都要有實際視線先見敵人。小物件照擋射線，未逐件畫盲區。北邊約 36 米高草叢會隱藏敵人，12 米內或瞄準鏡對正先見。
+- **繪圖**　[地形](scenery.gd) 建屋時記錄位置同朝向。[視野著色器](sight.gdshader) 用場景深度還原落點，避免將屋頂當地面。方法見 [Godot 深度紋理說明](https://docs.godotengine.org/en/stable/tutorials/shaders/advanced_postprocessing.html)。目前只處理訓練區八幢實心屋。導入新屋時要對齊實牆、門洞同視野，唔好用實心矩形包住可通行嘅屋。
 - **畫幅**　F7 依次選 A／B／C。16:9 下實戰訓練橫跨 29／35／42 米，滾輪可拉至 88 米。改畫幅唔改 B 身形、地圖邊界同角度。T、F2、F4 保留所選檔，重新開遊戲由 A 開始。
 - **鏡頭**　普通槍推鏡 0.40 秒，瞄準鏡 0.55 秒，收鏡 0.25 秒。鏡外壓暗模糊保留餘光。兩把普通槍都可以用右鍵望遠。30 米同一個露天敵兵，原版 HP、企定按右鍵瞄身，以相同亂數種子試 1,000 次首發，1366 × 768 步槍中 574 次、MP 40 中 73 次，無畫面測試 577／73。量度只計射線命中，唔等於連射擊殺率。
 - **開火**　略降曝光、收淡瞄線，槍口閃光時收線。射線即時判定，其後手臂同準星上彈再回穩。槍口前超過約一米先畫深邊金色彈頭，飛 90–180 毫秒。MP 40 每發有彈頭，每三發有短尾。隱藏射手只露最後最多兩米。空匣時黑底白字 R 跟準星，冇後備彈顯示「無彈」。R 手動裝填，唔會自動換彈。
 - **聲音**　[音效](weapon_audio.gd) 用 Freesound 公開 CC0 樣本剪輯，按聽感配搭，部分錄自其他槍款。[來源、作者同處理](assets/sfx/CREDITS.txt) 逐件列明。[試聽](art/RangeAudio.wav) 約 9 秒，先步槍打鋼靶、拉栓、裝填，之後連射、空匣、換匣，最後左右兩邊敵軍示範。錄自遊戲混音，未測實際揚聲器。聲音跟角色位置，AI 警戒仍用原有規則。
+
+### 匍匐同守衛命中
+
+**操作**　WASD 預設跑 4.55 米／秒，按住 Shift 慢行 2.55，按住 Ctrl 蹲行 2.1。X 切換趴低，移動 1.05 米／秒，放手仍然伏地。趴低仍可瞄準、開槍、換彈。槍口降到 0.41 米。按 Ctrl 可由趴低轉蹲姿望過近欄，趴低唔會自動探頭。重傷仍用原本救援規則。
+
+**試玩數值**　完全趴低先縮細玩家頭部命中半徑（0.3036 → 0.22 米），起身還原。原版 HP 守衛瞄準誤差乘 1.35。F8 在同一次抽取前將守衛命中機率乘 0.75。兩者都要先過實際遮擋。守衛未警戒時，蹲低同伏地共用 4 米發現距離。
+
+[守衛試射](tests/crawl_probe.gd) 用普通難度、同一空地、種子 1939。每組 1,000 發，共 3、5、8、12 米 × 正面／側面 × 兩種模式 × 企立／趴低。計命中次數，唔計護甲同生還率。
+
+| 8 米中彈 | 企立 | 趴低 |
+| --- | --- | --- |
+| 原版 HP 正面 | 531 | 180 |
+| 原版 HP 側面 | 526 | 377 |
+| F8 正面及側面各自 | 878 | 660 |
+
+第一輪 F8 正面趴低會畀頭盔遮晒心口，8 米 660 發命中全部中頭。守衛瞄身改瞄外露一側，再按真實射線判定，重測 660 發入面 79 發中頭。**限制**　原版 HP 正面貼近到 3 米，趴低中 596 發、其中 419 發中頭，企立中 1,000 發、其中 127 發中頭。貼面趴低可能更危險。未測真人移動、交叉火力或其他種子。
 
 ### 命中率同無血量試法
 
@@ -105,7 +115,7 @@ Git 已核對，Windows 隱藏 `.git`，上層 `escape from ww2` 冇 Git。內�
 
 | 次序 | 最小玩法 | 玩到點先算完成 |
 | --- | --- | --- |
-| 02A　兩隊步兵 | 一條村、兩條路、兩個出生區。先試單兵 3D 繞障，再用簡單 GDScript 狀態機試玩家加 4 友軍對 5 敵軍。兩邊共用選敵、視線、命中判定同尋路。 | 玩家唔郁唔開槍，雙方都要推進、發現對方、交火同搵掩體。交換出生點再試。遮擋後唔穿牆追蹤或射擊，塞路要識轉路。記低首次交火時間、停滯位置同復原情況。 |
+| 02A　兩隊步兵 | 一條村、兩條路、兩個出生區。先試單兵 3D 繞障、一對 AI 自主交火，再試四人過門。最後用簡單 GDScript 狀態機試玩家加 4 友軍對 5 敵軍。兩邊共用選敵、視線、命中判定同尋路。 | 玩家唔郁唔開槍，雙方都要推進、發現對方、交火同搵掩體。交換出生點再試。遮擋後唔穿牆追蹤或射擊，塞路要識轉路。記低首次交火時間、停滯位置同復原情況。 |
 | 02B　奪點 | 圈內可戰鬥人數多嗰方推進，打和暫停，重傷唔計。先試 60 秒。HUD 只見村名、進度同優勢方向。 | 測進攻、防守、打和、倒地後反轉同奪回。唔公開敵我人數，結算一次獎勵。 |
 | 02C　重生同勝負 | 佔領後開前線重生，失守後撤回基地。先用一局可以判勝負嘅短戰鬥。 | 雙方都可反攻，玩家死後有位安全重返戰線。記錄勝負、首戰時間、重生即死同 AI 停滯。 |
 
@@ -113,7 +123,7 @@ Git 已核對，Windows 隱藏 `.git`，上層 `escape from ww2` 冇 Git。內�
 
 #### 翻欄同壕溝
 
-**玩家已交付，AI 未做。** 實戰訓練向前行到出生點沙包，或去右邊短木欄，企定望向低欄或者朝住佢行。1.25 米內角色腳邊出現 Space，蹲低都可以翻。落腳受阻會有提示。翻越約 0.5 秒，期間可中彈，唔可開槍、近戰、掟彈或救人。矮石牆都得，高牆同地圖邊界唔得。鋼靶場 Space 保留換靶。蹲低可以望過 2.6 米內一段低掩體，射擊、投擲、救援同守衛視線仍用實際阻擋。
+**玩家已交付，AI 未做。** 實戰訓練向前行到出生點沙包，或去右邊短木欄，企定望向低欄或者朝住佢行。1.25 米內角色腳邊出現 Space，蹲低都可以翻。落腳受阻會有提示。[翻越約 0.9 秒](art/Vault.png)。收起武器或手上道具，雙手撐欄、側身收腿、落地恢復裝備。翻越期間可中彈，唔可開槍、近戰、掟彈或救人。矮石牆都得，高牆同地圖邊界唔得。鋼靶場 Space 保留換靶。蹲低可以望過 2.6 米內一段低掩體，射擊、投擲、救援同守衛視線仍用實際阻擋。
 
 **02A 待試**　先用一名 AI 繞牆，再用 [NavigationLink3D](https://docs.godotengine.org/en/stable/tutorials/navigation/navigation_using_navigationlinks.html) 比較繞路同翻越。試兩兵迎面翻、落腳受阻、翻到一半倒地。AI 掟彈再翻返同真正壕溝地形可後做。
 
@@ -129,17 +139,55 @@ Git 已核對，Windows 隱藏 `.git`，上層 `escape from ww2` 冇 Git。內�
 
 ### 開源資源取捨
 
-之前核對過候選版本嘅發佈資料、上游說明、GLoot 轉移同 The Fog 掉落程式碼。發佈資料顯示兩個插件有對應 Godot 4.7 嘅版本。採用前再核對發佈檔、授權、Godot 4.7.2 匯入同 Windows 匯出。未通過前唔列為工程依賴。
+**2026-12-24 只做評估。** 已核對作者頁、發佈資料、Lite 四份腳本同本作程式。新候選未下載、匯入或實測。「可直接試用」指可獨立做小測。採用前核對包內授權，試 Godot 4.7.2 匯入同 Windows 匯出。未通過就沿用現有模型同簡單地形，唔阻住 02A。
 
-| 狀態 | 資源 | 用途同採用條件 |
+#### 02A 首選一　波蘭村場景
+
+[gravyassets · PSX WW2](https://gravyassets.itch.io/psx-ww2) **要輕改**。作者 12 月 23 日更新為 **337 件**（134 建築組件、173 道具、30 載具）。揀單一 `PSX_WW2_GLB.zip`。207 件同 Part 1／2 係舊資料，舊外觀另放 `PSX_WW2_Legacy_Look.zip`。作者用 Godot 4.8 檢查，模型冇碰撞形狀。
+
+1. **先試一條街。** 從諾曼第套件揀適合波蘭嘅村屋、矮牆、沙包，按 4 米格砌出兩條路同一道窄門。用現有 B 身形、F7 三檔睇比例、屋頂遮人同敵我辨識，先統一材質，略過 PS1 畫面特效。完好／殘破牆先揀現成版本，暫緩動態破壞。
+2. **再驗遮擋同通行。** 按 [scenery.gd](scenery.gd) 加簡單碰撞。可翻矮欄沿用獨立 `StaticBody3D`、`vault_fence` 群組同首個子節點嘅盒形碰撞，對齊欄面。測雙向 Space、蹲低可望過近欄、槍口仍受阻、高牆擋視線。實牆同門洞逐段核對屋後陰影，再烘導航網格，確認兩路都行得通。
+3. **暫緩設施同載具。** 後期先挑指揮站、電台、雷達、防空炮、醫療站、軍箱、反坦克炮同迫擊炮，另接偵察、支援同互動。載具先驗一架裝甲車或坦克。新版每架一檔，活動件係獨立子節點，名稱加咗型號前綴。按實際節點逐個驗車輪、炮塔同炮管轉軸。
+
+作者披露 AI 輔助製圖。自訂授權容許個人及商業遊戲內使用，毋須署名，禁止原樣轉售或再分發模型、貼圖。修改前再讀壓縮包條款，記錄作者同出處，原檔唔放公開倉庫或獨立素材包。
+
+#### 02A 首選二　過門後散開
+
+[Godot RTS Advanced Lite](https://github.com/openclawaimac/godot-rts-advanced-lite) 係 typed GDScript 範本。[Asset Library 0.3.0](https://godotengine.org/asset-library/asset/5562) 列 4.7，作者稱測過 4.7.2。以下核對 [main 版本 86629ae](https://github.com/openclawaimac/godot-rts-advanced-lite/tree/86629ae87139cb60afa1c5b2edb13a4211dec3e5/addons/rts_advanced)。採用程式要保留 Huginhelm 版權同 [MIT 全文](https://github.com/openclawaimac/godot-rts-advanced-lite/blob/main/LICENSE)。完整 AI 對手同迷霧屬付費 Pro。
+
+| 取捨 | 資源 | 用途、限制同驗收 |
 | --- | --- | --- |
-| 已用，01.3 | [Freesound 音效及來源](assets/sfx/CREDITS.txt) | 八段 [CC0](https://creativecommons.org/publicdomain/zero/1.0/) 音效已匯入。暫停後按 C 列出作者同 The Fog 設計參考，未引入 The Fog 程式或美術。 |
-| 先用，02A | Godot [NavigationAgent3D](https://docs.godotengine.org/en/stable/classes/class_navigationagent3d.html) | 村路用導航網格，Godot 提供路線同避讓，現有角色負責行動。先試一個兵繞過一幅牆。 |
-| 有需要先對照，02A | [LimboAI](https://github.com/limbonaut/limboai) · [v1.8.1 GDExtension](https://github.com/limbonaut/limboai/releases/tag/v1.8.1) | 推進、發現、交火、搵掩體先用簡單 GDScript。當決策愈來愈難追蹤先試行為樹同視覺除錯。用同一村、兵力、出生點同種子比較交火、卡路、每幀耗時同修改決策嘅工作量。視線、選敵、搵掩體位置、命中同救援沿用本作規則。 |
-| 優先試驗，03A | [GLoot](https://github.com/peter-kish/gloot) · [v3.0.2](https://github.com/peter-kish/gloot/releases/tag/v3.0.2) | 用一個背囊同一個箱試 WeightConstraint、堆疊同兩欄 CtrlInventory。[原有 add_item](https://github.com/peter-kish/gloot/blob/v3.0.2/addons/gloot/core/inventory.gd) 先查目的地容量，成功先從來源移除。先試整疊轉移，唔自行預扣。再測拆疊、剩彈、[序列化](https://github.com/peter-kish/gloot/blob/v3.0.2/docs/inventory.md) 同還原。格仔旋轉暫緩。 |
-| 評估抽取，03B | [The Fog](https://github.com/furmonenko/the-fog) · [掉落表](https://github.com/furmonenko/the-fog/blob/main/scripts/loot/loot_table.gd) | 優先試用箱種、區域抽出物品 ID 同數量嘅部分，換成本作資料後只生成一次，交畀同一套庫存。屍體先用實際隨身裝備，唔重抽一份。唔引入第二套 InventoryGrid、2D 互動、全域依賴或受限制內容。若沿用程式碼，按 [LICENSE](https://github.com/furmonenko/the-fog/blob/main/LICENSE) 保留適用 MIT 聲明。 |
-| 只作參考 | [Quiver](https://github.com/quiver-dev/top-down-shooter-core) | 只參考俯視操作手感，沿用本作 3D 射擊。 |
-| 暫緩，按需選用 | Kenney [Game Icons](https://kenney.nl/assets/game-icons) 同 [UI Pack](https://kenney.nl/assets/ui-pack) | 有具體介面需要先選。OpenGameArt 同 Freesound 素材逐件核對 CC0，記錄作者、來源同授權後先用。 |
+| 可直接試用 | Godot [NavigationAgent3D](https://docs.godotengine.org/en/stable/classes/class_navigationagent3d.html) | 導航網格負責尋路，開啟避讓，由現有角色移動。先一兵繞牆，再試兩兵迎面過門。唔並行 Lite 嘅格仔 A* 同移動系統。 |
+| 只參考 | [官方 4.2 範例](https://godotengine.org/asset-library/asset/2743) · [NavigationLink3D](https://docs.godotengine.org/en/stable/tutorials/navigation/navigation_using_navigationlinks.html) | 參考路線設定。連線只規劃路徑，翻欄要接角色動作，落腳受阻要等或繞路。 |
+| 可直接試用 | [rts_formation.gd](https://github.com/openclawaimac/godot-rts-advanced-lite/blob/main/addons/rts_advanced/rts_formation.gd) | `box` 同 `line` 產生 XZ 站位，`line` 係橫排。四友軍過門後先散開。先篩可達位置，再由 `assign` 按輸入順序揀最近空位。冇位回傳 `-1` 要等或重排。測四人唔疊位、唔穿牆，再換邊試 5v5。 |
+| 暫緩 | [rts_teams.gd](https://github.com/openclawaimac/godot-rts-advanced-lite/blob/main/addons/rts_advanced/rts_teams.gd) | 兩軍先沿用現有判斷。加中立方先試整數隊號，未知隊伍配對預設敵對。將 `player`、`ally`、`medic` 映到同一方，驗證唔會互相選敵。 |
+| 只參考 | [rts_separation.gd](https://github.com/openclawaimac/godot-rts-advanced-lite/blob/main/addons/rts_advanced/rts_separation.gd) | 依賴 `RTSUnit`，直接改位置，兩兵同時移動會略過分離。只借停低讓路嘅做法，驗證塞門後能自行恢復。 |
+| 只參考 | [rts_resource_node.gd](https://github.com/openclawaimac/godot-rts-advanced-lite/blob/main/addons/rts_advanced/rts_resource_node.gd) | 要先設定 `owner_team`，再經 `RTSEconomy` 定時派收入。後期工廠可試轉手後停派畀舊主。02B 仍按可戰鬥人數倒數，佔領只獎一次。 |
+
+#### 後續場景同角色候選
+
+| 取捨 | 來源 | 最小驗收 |
+| --- | --- | --- |
+| 可直接試用 | [Kenney City Kit Industrial](https://kenney.nl/assets/city-kit-industrial) · [Eclair GLB](https://eclair-assets.itch.io/industrial-city-glb-pack-25-free-cc0-3d-models) | 工廠倉庫首選 Kenney 25 件 CC0。Eclair 係同一套嘅非官方整理版。揀一幢驗門闊、通路同年代感。 |
+| 可直接試用 | [Big Fat Caracal 工業道具](https://bigfatcaracal.itch.io/psx-industrial-props-vol-1) | 32 件 CC0 GLB。先試油桶、軍箱或急救包，避開現代設備。遠鏡要分得清可搜刮物同裝飾。 |
+| 要輕改 | [heyheythere 工廠免費樣本](https://heyheythere.itch.io/low-poly-industrial-facility) | 免費 16 件，7 件可互動。先試發電機、電箱或門嘅動作同碰撞同步。按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 署名、連來源及授權、註明修改。完整版另計。 |
+| 暫緩 | [Newc42 德軍坦克](https://newc-42.itch.io/german-low-poly-wwii-tanks) | 三款 CC0，作者列 Blender、FBX、Unity 包。需要替代車款先試轉 GLB，核對炮塔、炮管同車輪拆件轉軸。 |
+| 暫緩 | [Gobkit 軍人 Vol.4](https://gobkit.itch.io/gobkit-free-character-pack-vol-4) | 八款 CC0 GLB，有共用骨架同動畫。保留本作士兵。缺動作先對照制服年代、持槍姿勢同頭身命中形狀。 |
+
+逐件記錄來源同授權。[CC0](https://creativecommons.org/publicdomain/zero/1.0/) 可免署名。[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) 限非商業用途，另須署名、連結授權同標明修改。唔將免費下載一律當 CC0。
+
+#### 決策、背囊同其他工具
+
+| 取捨 | 資源 | 用途同採用條件 |
+| --- | --- | --- |
+| 暫緩，02A | [LimboAI](https://github.com/limbonaut/limboai) · [v1.8.1 GDExtension](https://github.com/limbonaut/limboai/releases/tag/v1.8.1) | 推進、發現、交火、搵掩體先用簡單 GDScript。決策難追蹤先對照行為樹。固定村、兵力、出生點同種子，比較交火、卡路、每幀耗時同修改決策嘅工作量。沿用本作視線、選敵、命中同救援。 |
+| 可直接試用，03A | [GLoot](https://github.com/peter-kish/gloot) · [v3.0.2](https://github.com/peter-kish/gloot/releases/tag/v3.0.2) | 用一個背囊同一個箱試 WeightConstraint、堆疊同兩欄 CtrlInventory。[原有 add_item](https://github.com/peter-kish/gloot/blob/v3.0.2/addons/gloot/core/inventory.gd) 先查目的地容量，成功先從來源移除。先試整疊轉移，唔自行預扣。再測拆疊、剩彈、[序列化](https://github.com/peter-kish/gloot/blob/v3.0.2/docs/inventory.md) 同還原。格仔旋轉暫緩。 |
+| 要輕改，03B | [The Fog](https://github.com/furmonenko/the-fog) · [掉落表](https://github.com/furmonenko/the-fog/blob/main/scripts/loot/loot_table.gd) | 只評估按箱種、區域抽物品 ID 同數量，換成本作資料後只生成一次，交畀同一套庫存。屍體用實際隨身裝備。唔引入第二套 InventoryGrid、2D 互動、全域依賴或受限制內容。若沿用程式碼，按 [LICENSE](https://github.com/furmonenko/the-fog/blob/main/LICENSE) 保留適用 MIT 聲明。 |
+| 只參考 | [Quiver](https://github.com/quiver-dev/top-down-shooter-core) | 只參考俯視操作手感，沿用本作 3D 射擊。 |
+| 暫緩 | [Godot RL Agents](https://github.com/edbeeching/godot_rl_agents) | 後期先考慮機器學習。作者標示 ONNX 載入屬實驗功能，先核對 .NET 依賴、離線匯出同相同場景下嘅效能。 |
+| 暫緩 | Kenney [Game Icons](https://kenney.nl/assets/game-icons) 同 [UI Pack](https://kenney.nl/assets/ui-pack) | 有具體介面需要先選，試細尺寸辨識。OpenGameArt 同 Freesound 逐件核對 CC0。 |
+
+**01.3 已用**　八段 [Freesound CC0 音效](assets/sfx/CREDITS.txt)。暫停按 C 列出作者同 The Fog 設計參考，未引入 The Fog 程式或美術。
 
 ### 戰役大方向
 
@@ -173,7 +221,7 @@ Git 已核對，Windows 隱藏 `.git`，上層 `escape from ww2` 冇 Git。內�
 ```powershell
 $godot = 'D:\App\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe'
 & $godot --headless --path . --import
-foreach ($test in 'range_check','field_check','pose_check','observation_check','view_check','cone_check','vault_check','no_hp_check','trial_check','aim_probe','accuracy_probe','figure_probe') {
+foreach ($test in 'range_check','field_check','pose_check','observation_check','view_check','cone_check','vault_check','movement_check','no_hp_check','trial_check','aim_probe','accuracy_probe','figure_probe','crawl_probe') {
     & $godot --headless --path . --fixed-fps 60 --script "res://tests/$test.gd" --quit-after 3200
     if ($LASTEXITCODE -ne 0) { throw "$test failed" }
 }
@@ -182,6 +230,6 @@ foreach ($test in 'range_check','field_check','pose_check','observation_check','
 if ($LASTEXITCODE -ne 0) { throw "feedback_check failed" }
 ```
 
-重影三款視角用 `& $godot --path . --windowed --resolution 1366x768 --fixed-fps 60 --script res://tests/view_check.gd`，會覆寫 art/ViewA.jpg、ViewB.jpg、ViewC.jpg。改用 observation_check.gd、trial_check.gd、cone_check.gd 會將鏡頭、提示同角度測試圖存入 .godot。呢幾個圖像測試視窗會忽略外來滑鼠移動同失焦，正常遊戲仍然失焦暫停。
+重影三款視角用 `& $godot --path . --windowed --resolution 1366x768 --fixed-fps 60 --script res://tests/view_check.gd`，會覆寫 art/ViewA.jpg、ViewB.jpg、ViewC.jpg。改用 observation_check.gd、trial_check.gd、cone_check.gd、vault_check.gd、movement_check.gd 會將鏡頭、提示同角度測試圖存入 .godot。呢幾個圖像測試視窗會忽略外來滑鼠移動同失焦，正常遊戲仍然失焦暫停。
 
 `failures=0` 代表準度測試有產生有效樣本。另比對 CSV 嘅 `contacts`（所有命中）同 `heads`（當中頭部命中），再判斷手感。改參數後保留舊版數據方便比較。
