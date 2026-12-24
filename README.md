@@ -12,7 +12,7 @@
 | --- | --- |
 | 移動、蹲低 | WASD、按住 Ctrl |
 | 瞄準、射擊、縮放 | 滑鼠移動、左鍵、滾輪 |
-| 步槍、衝鋒槍、換彈 | 1、2、R。打空會自動裝填，後備彈藥不限 |
+| 步槍、衝鋒槍、換彈 | 1、2、R。只限手動裝填，步槍 5 / 30，衝鋒槍 30 / 90 |
 | 重置、切換固定靶／移動靶 | T、空白鍵 |
 | 暫停或繼續、全螢幕、退出 | Esc 或 F1、F11、Alt + F4 |
 
@@ -36,4 +36,4 @@ $godot = 'D:\App\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console
 & $godot --headless --path . --fixed-fps 60 --script res://tests/range_check.gd
 ```
 
-檢查輸出尾行應該見到 `RANGE CHECK  40/40  failures []`。要重新擷取 Godot 預覽，用 `--script res://tests/preview.gd` 開啟圖像模式。
+檢查輸出尾行應該見到 `RANGE CHECK  44/44  failures []`。要重新擷取 Godot 預覽，用 `--script res://tests/preview.gd` 開啟圖像模式。

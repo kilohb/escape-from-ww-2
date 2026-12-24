@@ -3,6 +3,7 @@ extends Node3D
 const SPAWN := Vector3(0, 0, 3.65)
 const PITCH := 52.0
 const MAG := [5, 30]
+const RESERVE := [30, 90]
 const RELOAD := [1.4, 1.65]
 const RATE := [0.59, 0.095]
 const FLASH := Color("ffde82")
@@ -15,6 +16,7 @@ var camera := Camera3D.new()
 var hud := preload("res://hud.gd").new()
 var weapon := 0
 var ammo := MAG.duplicate()
+var reserve := RESERVE.duplicate()
 var crouching := false
 var moving_targets := false
 var motion_time := 0.0
@@ -171,7 +173,7 @@ func select_weapon(slot: int) -> void:
 	cooldown = maxf(cooldown, 0.18)
 
 func reload() -> void:
-	if reload_time <= 0 and ammo[weapon] < MAG[weapon]:
+	if reload_time <= 0 and ammo[weapon] < MAG[weapon] and reserve[weapon] > 0:
 		reload_time = RELOAD[weapon]
 
 func restart(moving: bool) -> void:
@@ -185,6 +187,7 @@ func restart(moving: bool) -> void:
 	player.position = SPAWN
 	player.velocity = Vector3.ZERO
 	ammo = MAG.duplicate()
+	reserve = RESERVE.duplicate()
 	elapsed = 0
 	shots = 0
 	hits = 0
@@ -225,15 +228,15 @@ func _physics_process(dt: float) -> void:
 	if reload_time > 0:
 		reload_time = maxf(0, reload_time - dt)
 		if reload_time == 0:
-			ammo[weapon] = MAG[weapon]
+			var added := mini(MAG[weapon] - ammo[weapon], reserve[weapon])
+			ammo[weapon] += added
+			reserve[weapon] -= added
 	if not pointer_seen:
 		mouse = camera.unproject_position(Vector3(0, 1.29, -3.6))
 	_aim_at_cursor(dt)
 	if not finished and (tapped or trigger) and cooldown <= 0 and reload_time <= 0:
 		if ammo[weapon] > 0:
 			fire()
-		else:
-			reload()
 	tapped = false
 	hud.queue_redraw()
 
@@ -300,8 +303,6 @@ func fire() -> void:
 			var index := int(moving_targets)
 			if best[index] == 0 or elapsed < best[index]:
 				best[index] = elapsed
-	if ammo[weapon] == 0 and hits < props.plates.size():
-		reload()
 
 func _impact(p: Vector3) -> void:
 	# A short history of marks makes it possible to compare bursts with taps.
