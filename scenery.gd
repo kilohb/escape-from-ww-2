@@ -1,7 +1,7 @@
 extends Node3D
 
-## Static dressing for the firing range. All coordinates here are in metres.
-## Physics and gameplay objects live in the range scene, separately from the art.
+## The field and steel range share this baked landscape and its static cover.
+const Props := preload("res://range_props.gd")
 
 const PADS := [
 	Vector2(-8.8, -5.5), Vector2(-3.4, -6.5), Vector2(0, -3.6),
@@ -19,10 +19,12 @@ var rng := RandomNumberGenerator.new()
 var verts := PackedVector3Array()
 var norms := PackedVector3Array()
 var tints := PackedColorArray()
+var cover := StaticBody3D.new()
 
 
 func _ready() -> void:
 	rng.seed = 193909
+	add_child(cover)
 	_ground()
 	_tracks()
 	_grass()
@@ -30,9 +32,19 @@ func _ready() -> void:
 	_fences()
 	_range_dressing()
 	_homesteads()
+	_fields()
 	_bake("RangeFenceAndHouses", true)
 	_woodland()
 	_bake("Woodland", true)
+
+
+func _solid(p: Vector3, size: Vector3, rot := Basis.IDENTITY) -> void:
+	var body := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	body.shape = shape
+	body.transform = Transform3D(rot, p)
+	cover.add_child(body)
 
 
 func _bake(label: String, shadows: bool) -> void:
@@ -100,8 +112,12 @@ func _soil(x: float, z: float) -> Color:
 	var turf := Color("748947").lerp(Color("a5ac62"), clampf(0.48 + wave * 0.24 + _r(-0.14, 0.14), 0, 1))
 	var track := absf(x + 7.6 + 0.22 * (z - 3.3))
 	var road := absf(z - 2.6 + 0.9 * sin(x * 0.4))
-	var dist := minf(track + maxf(0, 2.4-z), road + maxf(0, absf(x)-9.4))
-	dist = minf(dist, absf(x - 0.72 * sin(z)) + maxf(0, -z-5.8))
+	var dist := minf(track + maxf(0, 2.4-z), road)
+	# Crossroads and farm tracks extend well past the fence.
+	dist = minf(dist, absf(z + 22.0 + 0.68 * sin(x * 0.29)) * 0.80)
+	dist = minf(dist, absf(x + 16.0 - 1.5 * sin(z * 0.18)) * 0.86)
+	dist = minf(dist, absf(x - 10.5 + 1.2 * cos(z * 0.14)) + maxf(0, z - 2.0))
+	dist = minf(dist, absf(x - 0.72 * sin(z * 0.45)) + maxf(0, -z-33.0))
 	dist = minf(dist, absf(x - 6 - 1.05 * sin(z * 0.5)) + maxf(0, -z-6) + maxf(0, z-3))
 	dist = minf(dist, absf(x + 4 + 0.8 * sin(z * 0.6)) + maxf(0, -z-6) + maxf(0, z-3))
 	for pad: Vector2 in PADS:
@@ -113,17 +129,17 @@ func _soil(x: float, z: float) -> Color:
 func _ground() -> void:
 	# Shared vertex colours give soft patches of wear. A slight change per
 	# triangle keeps the surface faceted without requiring a ground texture.
-	const STEPS := 58
+	const STEPS := 116
 	var points := PackedVector3Array()
 	var colors := PackedColorArray()
 	for row in STEPS + 1:
 		for col in STEPS + 1:
-			var x := (col - STEPS * 0.5) * 0.72 + _r(-0.19, 0.19)
-			var z := (row - STEPS * 0.5) * 0.72 + _r(-0.19, 0.19)
-			if col == 0 or col == STEPS:
-				x = signf(x) * 54
-			if row == 0 or row == STEPS:
-				z = signf(z) * 54
+			var x := (col - STEPS * 0.5) * 0.90 + _r(-0.20, 0.20)
+			var z := (row - STEPS * 0.5) * 0.90 + _r(-0.20, 0.20)
+			# Coarser ground beyond the fence for edge-of-map look-ahead.
+			x += signf(x) * pow(maxf(0, absf(x)-38), 2) * 0.36
+			z += signf(z) * pow(maxf(0, absf(z)-38), 2) * 0.36
+			z += Props.DRILL_CENTRE.z
 			points.append(Vector3(x, 0, z))
 			colors.append(_soil(x, z))
 	for row in STEPS:
@@ -153,8 +169,8 @@ func _tracks() -> void:
 		if i % 4 == 0:
 			_box(Vector3(x, 0.009, 4.11), Vector3(0.075, 0.005, 0.39), PAINT)
 	# A few clusters of gravel around heavily trafficked areas.
-	for group in 188:
-		var centre := Vector3(_r(-12,12), 0.003, _r(-12,9))
+	for group in 575:
+		var centre := Vector3(_r(-36,36), 0.003, _r(-46,26))
 		var base := _soil(centre.x, centre.z)
 		for j in rng.randi_range(3, 11):
 			var p := centre + Vector3(_r(-0.48,0.48), _r(0,0.002), _r(-0.34,0.34))
@@ -164,11 +180,11 @@ func _tracks() -> void:
 
 
 func _grass() -> void:
-	for i in 1650:
-		var x := _r(-16,16)
-		var z := _r(-15,14)
+	for i in 6200:
+		var x := _r(-40,40)
+		var z := _r(-50,30)
 		var edge := absf(x) > 9.7 or z > 6.2 or z < -8.6
-		if not edge and (_soil(x,z).r > 0.62 or rng.randf() < 0.41):
+		if _soil(x,z).r > 0.62 or (not edge and rng.randf() < 0.20):
 			continue
 		var size := _r(0.065,0.24) if edge else _r(0.045,0.12)
 		var col: Color = GRASS[rng.randi_range(0,3)]
@@ -185,16 +201,18 @@ func _grass() -> void:
 				_quad(tip-a,tip-b,tip+a,tip+b,petals)
 
 
-func _fence(origin: Vector3, length: float, yaw: float, gap: bool) -> void:
+func _fence(origin: Vector3, length: float, yaw: float, boundary := false) -> void:
 	var rot := Basis(Vector3.UP, yaw)
 	var count := roundi(length / 1.85)
 	var spacing := length / count
+	if not boundary:
+		_solid(origin + rot.x * (length * 0.5) + Vector3.UP * 0.39, Vector3(length,0.78,0.2),rot)
 	for i in count + 1:
 		var p := origin + rot.x * (i * spacing)
 		var h := _r(0.84, 1.06)
 		_box(p + Vector3.UP * h * 0.5, Vector3(0.135,h,0.135), _shade(TIMBER, _r(0.78, 1.05)),rot)
 		_box(p + Vector3.UP * h, Vector3(0.14,0.035,0.14), Color("ba9f75"),rot)
-		if i == count or (gap and i >= 1 and i <= 3):
+		if i == count:
 			continue
 		var mid := p + rot.x * spacing * 0.5
 		for y in [0.35, 0.69]:
@@ -204,31 +222,38 @@ func _fence(origin: Vector3, length: float, yaw: float, gap: bool) -> void:
 
 
 func _fences() -> void:
-	_fence(Vector3(-11.7,0,-11.7),23.4,0,false)
-	_fence(Vector3(-11.7,0,8.7),23.4,0,true)
-	for x in [-11.7,11.7]:
-		_fence(Vector3(x,0,8.7),20.4,PI*0.5,false)
-		for z in [-9.5, -0.4, 7.4]:
+	var side := Props.DRILL_HALF_SIZE
+	for x in [-side,side]:
+		_fence(Props.DRILL_CENTRE + Vector3(x,0,side),side*2,PI*0.5,true)
+		_fence(Props.DRILL_CENTRE + Vector3(-side,0,x),side*2,0,true)
+		for z in [-43, -22, 3, 23]:
 			var p := Vector3(x,0,z)
 			_box(p + Vector3.UP * 0.85, Vector3(0.067,1.7,0.067),BARK)
 			for i in 3:
 				_box(p + Vector3.UP * (1.32 + i * 0.144),Vector3(0.08,0.145,0.08),PAINT if i == 1 else Color("bd4f35"))
+	_fence(Vector3(-33,0,-17), 9.7, 0.08)
+	_fence(Vector3(-8,0,-26), 8.6, PI * 0.5)
+	_fence(Vector3(8,0,-26), 8.6, PI * 0.5)
+	_fence(Vector3(21,0,-16), 7.6, -0.16)
+	_fence(Vector3(-27,0,16), 10.0, PI * 0.5)
+	_fence(Vector3(17,0,9), 9.8, 0.09)
 
 
 func _range_dressing() -> void:
-	# Training range supplies outside the fence. Keep the playable ground clear.
-	for p: Vector3 in [Vector3(-12.26,0,0.45), Vector3(12.4,0,-3.75), Vector3(12.31,0,5.05)]:
+	for p: Vector3 in [Vector3(-12.6,0,0.45), Vector3(12.4,0,-3.75), Vector3(12.31,0,5.05),
+			Vector3(-9,0,-12.3), Vector3(7.9,0,-18), Vector3(-25,0,-25), Vector3(-5,0,-40)]:
 		for i in 3:
 			var mid := p + Vector3(0, 0.385 + (0.755 if i==2 else 0.0), (i-0.5)*0.91 if i<2 else -0.14)
 			var rot := Basis(Vector3.UP, _r(-0.17,0.17))
 			_box(mid,Vector3(1.06,0.74,0.81),Color("8a613c"),rot)
+			_solid(mid,Vector3(1.06,0.75,0.82),rot)
 			for side in [-1,1]:
 				_box(mid+rot.x*0.38*side,Vector3(0.11,0.8,0.87),Color("c19256"),rot)
 				_box(mid+rot.z*0.25*side,Vector3(1.07,0.77,0.055),Color("604f32"),rot)
 			_box(mid+rot.y*0.38,Vector3(0.36,0.04,0.16), PAINT,rot)
-	for offset in [-7.1, 0.0, 7.1]:
-		var start := Vector3(offset,0,-11.68)
+	for start: Vector3 in [Vector3(-8,0,-12), Vector3(8,0,-12), Vector3(-8,0,-35), Vector3(8,0,-35)]:
 		_box(start + Vector3.UP * 1.2,Vector3(0.08,2.4,0.08),BARK)
+		_solid(start + Vector3.UP * 1.2,Vector3(0.08,2.4,0.08))
 		for j in 3:
 			var mid := start + Vector3(0.184 + j*0.35,2.11 - j*0.037,0.02 * j)
 			_box(mid, Vector3(0.36,0.48,0.041),PAINT if j==1 else Color("bf4227"), Basis(Vector3.BACK, -0.11))
@@ -236,6 +261,8 @@ func _range_dressing() -> void:
 
 func _barn(p: Vector3, yaw: float, plaster: Color) -> void:
 	var rot := Basis(Vector3.UP,yaw)
+	_solid(p + Vector3.UP * 1.21, Vector3(5.9,2.42,3.94),rot)
+	_solid(p + Vector3.UP * 3.17, Vector3(6.2,1.5,1.93),rot)
 	var roof := Color("a04c36")
 	var dark := Color("403931")
 	_box(p + Vector3.UP * 1.21, Vector3(5.8,2.42,3.85),plaster,rot)
@@ -244,6 +271,12 @@ func _barn(p: Vector3, yaw: float, plaster: Color) -> void:
 		var side := float(s)
 		var e := p + rot.x * 2.9 * side
 		_tri(e+rot*Vector3(0,2.42,-1.93*side), e+rot*Vector3(0,2.42,1.93*side), e+Vector3.UP*3.9, plaster)
+		var window := e + rot.x * 0.032 * side + Vector3.UP * 1.35
+		_box(window, Vector3(0.10,1.14,1.04),dark,rot)
+		_box(window, Vector3(0.16,0.07,1.07),PAINT,rot)
+		_box(window, Vector3(0.16,1.15,0.07),PAINT,rot)
+		for edge in [-0.8,0.8]:
+			_box(window + rot.z * edge,Vector3(0.12,1.15,0.48),TIMBER,rot)
 		var angle := rot * Basis(Vector3.RIGHT,side * 0.665)
 		var centre := p + rot * Vector3(0,3.08,1.07*side)
 		_box(centre,Vector3(6.38,0.17,2.8),roof,angle)
@@ -263,15 +296,39 @@ func _barn(p: Vector3, yaw: float, plaster: Color) -> void:
 
 
 func _homesteads() -> void:
-	_barn(Vector3(-5.5,0,-17),0.18,Color("e1cca3"))
+	_barn(Vector3(-23,0,-12),0.18,Color("e1cca3"))
 	_barn(Vector3(17.6,0,-6.1),1.35,Color("cfb183"))
-	_barn(Vector3(-18.6,0,3.4),-1.32,Color("dbbf8c"))
-	for centre in [Vector3(5,0,-13.5),Vector3(-13.75,0,-6.7),Vector3(14.7,0,5.4)]:
+	_barn(Vector3(-22,0,7.4),-1.32,Color("dbbf8c"))
+	_barn(Vector3(-22,0,-29),-0.09,Color("d4a379"))
+	_barn(Vector3(-10,0,-39),-0.22,Color("e4d4a4"))
+	_barn(Vector3(16,0,-36),0.09,Color("dfc09a"))
+	_barn(Vector3(21,0,19),0.15,Color("eaaf7e"))
+	_barn(Vector3(-2,0,12.9),0.09,Color("d3c99d"))
+	for centre in [Vector3(-10,0,-31),Vector3(-12.75,0,-6.7),Vector3(15.7,0,6.4),Vector3(16,0,-16)]:
+		_solid(centre + Vector3(0,0.42,0.69),Vector3(2.8,0.84,1.8))
 		for i in 8:
 			var p: Vector3 = centre + Vector3(0,0.21+(i/4)*0.42,(i%4)*0.46)
 			_box(p,Vector3(2.78,0.40,0.41),TIMBER)
 			for side in [-1,1]:
 				_box(p+Vector3.RIGHT*side*1.4,Vector3(0.05,0.33,0.33),Color("deb17b"))
+
+
+func _fields() -> void:
+	# Short amber stubble runs through harvested land on both flanks.
+	for centre: Vector3 in [Vector3(-29,0,-36), Vector3(27,0,-32), Vector3(27,0,13), Vector3(-24,0,19.5)]:
+		for row in 14:
+			var start := centre + Vector3(row * 0.62 - 4,0.014,-4)
+			_box(start + Vector3.BACK * 4, Vector3(0.43,0.02,_r(7.5,8.4)),_shade(Color("b59453"),_r(0.82,1.12)))
+			for stalk in 95:
+				var p := start + Vector3(_r(-0.2,0.2),0,_r(0,8))
+				var tip := p + Vector3(_r(-0.09,0.09),_r(0.18,0.5),-0.06)
+				_tri(p, tip, p+Vector3.RIGHT*0.10, _shade(Color("e1b955"),_r(0.88,1.15)))
+		for step in [-2.4, 0.0, 2.4]:
+			var centre_bale := centre + Vector3(step,0.42,4.6)
+			_box(centre_bale,Vector3(1.7,0.84,1.1),Color("cb9d46"))
+			_solid(centre_bale,Vector3(1.7,0.84,1.1))
+			for side in [-0.48,0.48]:
+				_box(centre_bale + Vector3.RIGHT * side,Vector3(0.06,0.856,1.12),TIMBER)
 
 
 # A low-poly ring to a point, used for conifers and segmented tree crowns.
@@ -287,24 +344,36 @@ func _crown(p: Vector3, radius: float, up: float, down: float, col: Color) -> vo
 
 
 func _woodland() -> void:
-	for i in 590:
-		var p := Vector3(_r(-26,26),0,_r(-25,19))
-		if absf(p.x)<13.85 and p.z>-13.85 and p.z<15.6:
+	# Keep the firing lanes open. Small copses break up the approach to each farm.
+	for grove: Vector2 in [Vector2(-11,-10), Vector2(14,-11), Vector2(24,0), Vector2(27,-11),
+			Vector2(-31,-2), Vector2(-32,-12), Vector2(-34,-26), Vector2(26,-42),
+			Vector2(19,-25), Vector2(20,-18), Vector2(16,10), Vector2(11,21),
+			Vector2(-12,15), Vector2(-18,17), Vector2(-21,-40), Vector2(3,-41)]:
+		for offset in [Vector2.ZERO,Vector2(1.5,-1.7),Vector2(2.9,0)]:
+			var p := Vector3(grove.x+offset.x,0,grove.y+offset.y)
+			if absf(p.x)<11.8 and p.z>-11.8 and p.z<9.8:
+				continue
+			_tree(p,_r(2.7,4.4))
+			_solid(p + Vector3.UP * 1.2,Vector3(0.28,2.4,0.28))
+	for i in 1700:
+		var p := Props.DRILL_CENTRE + Vector3(_r(-69,69),0,_r(-69,69))
+		if maxf(absf(p.x),absf(p.z-Props.DRILL_CENTRE.z))<Props.DRILL_HALF_SIZE+2.4:
 			continue
-		if (absf(p.x+5.5)<4.8 and absf(p.z+17)<4.6) or (absf(p.x-17.6)<4 and absf(p.z+6.1)<4.7) or (absf(p.x+18.6)<4 and absf(p.z-3.4)<5.2):
+		if absf(p.x+16)<3 or absf(p.z+22)<2 or absf(p.z-2)<2:
 			continue
-		if absf(p.x + 10)<2.5 and p.z>9:
-			continue
-		var h := _r(2.9,6.6)
-		_box(p + Vector3.UP*(h*0.29), Vector3(0.26,h*0.58,0.26),BARK)
-		if rng.randf() < 0.72:
-			var c: Color = NEEDLES[rng.randi_range(0,3)]
-			for k in 3:
-				_crown(p+Vector3.UP*h*(0.24+0.19*k),h*(0.226-0.039*k),h*0.38,0.17,_shade(c,0.89+k*0.115))
-		else:
-			var c: Color = LEAVES[rng.randi_range(0,3)]
-			for k in 4:
-				var a := k * TAU / 3
-				var d := 0.0 if k == 3 else 0.136
-				var tip := p+Vector3(cos(a)*d,0.73 if k==3 else 0.54,sin(a)*d)*h
-				_crown(tip,h*0.177,h*0.18,h*0.2,_shade(c,1.13 if k==3 else 0.96))
+		_tree(p,_r(2.9,6.6))
+
+
+func _tree(p: Vector3, h: float) -> void:
+	_box(p + Vector3.UP*(h*0.29), Vector3(0.26,h*0.58,0.26),BARK)
+	if rng.randf() < 0.72:
+		var c: Color = NEEDLES[rng.randi_range(0,3)]
+		for k in 3:
+			_crown(p+Vector3.UP*h*(0.24+0.19*k),h*(0.226-0.039*k),h*0.38,0.17,_shade(c,0.89+k*0.115))
+	else:
+		var c: Color = LEAVES[rng.randi_range(0,3)]
+		for k in 4:
+			var a := k * TAU / 3
+			var d := 0.0 if k == 3 else 0.136
+			var tip := p+Vector3(cos(a)*d,0.73 if k==3 else 0.54,sin(a)*d)*h
+			_crown(tip,h*0.177,h*0.18,h*0.2,_shade(c,1.13 if k==3 else 0.96))

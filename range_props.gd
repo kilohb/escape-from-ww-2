@@ -6,12 +6,17 @@ const PLACES := [
 	Vector3(-8.8, 0, -5.5), Vector3(-3.4, 0, -6.5), Vector3(0, 0, -3.6),
 	Vector3(5.3, 0, -7), Vector3(8.5, 0, -1.1)
 ]
+const LONG_DISTANCES := [10, 15, 20, 25, 35]
+const LONG_X := [-1.9, -5.6, 0.0, 5.0, 3.0]
+const DRILL_CENTRE := Vector3(0, 0, -10)
+const DRILL_HALF_SIZE := 36.0
 const STEEL := Color("293938")
 const RUST := Color("91452d")
 const RED := Color("e24f2f")
 const SHELL := Color("fff1ce")
 var plates: Array[StaticBody3D] = []
 var rails: Array[MeshInstance3D] = []
+var signs: Array[Node3D] = []
 var materials := {}
 var rng := RandomNumberGenerator.new()
 
@@ -30,11 +35,16 @@ func _ready() -> void:
 	_parapet(Vector3(0, 0, 1.3), 4.6, true)
 	_parapet(Vector3(5, 0, -2), 3.2, false)
 	_parapet(Vector3(-5.6, 0, -3.9), 2.8, false)
+	for pos: Vector3 in [Vector3(10,0,-13), Vector3(-13,0,-27), Vector3(-18,0,5), Vector3(17,0,15)]:
+		_parapet(pos, 3.4, true)
+	for pos: Vector3 in [Vector3(-11,0,-16), Vector3(16,0,-29), Vector3(24,0,-7), Vector3(-4,0,17)]:
+		_parapet(pos, 4.6, false)
 	for p in PLACES:
 		_target(p)
-	for side in [-1, 1]:
-		_box_collision(_body(Vector3(11.75 * side, 0, -1.5), 4), Vector3(0.36, 4, 21))
-		_box_collision(_body(Vector3(0, 0, -1.5 + 10.25 * side), 4), Vector3(24, 4, 0.36))
+	for side in [-DRILL_HALF_SIZE, DRILL_HALF_SIZE]:
+		var span := DRILL_HALF_SIZE * 2 + 0.36
+		_box_collision(_body(DRILL_CENTRE + Vector3.RIGHT * side, 4), Vector3(0.36, 4, span))
+		_box_collision(_body(DRILL_CENTRE + Vector3.BACK * side, 4), Vector3(span, 4, 0.36))
 
 func _body(pos: Vector3, layer := 1) -> StaticBody3D:
 	var node := StaticBody3D.new()
@@ -136,6 +146,28 @@ func _target(p: Vector3) -> void:
 		var face := _piece(plate, ring, Vector3(0, 0, z), [STEEL, SHELL, RED, SHELL, RED][i])
 		face.rotation.x = PI / 2
 	plates.append(plate)
+	var signboard := _box(foundation, Vector3(1.64, 0.08, 0.76), Vector3(0, 0.20, 0.93), STEEL)
+	signboard.rotation.x = 0.44
+	var label := Label3D.new()
+	label.text = "%d m" % LONG_DISTANCES[signs.size()]
+	label.rotation.x = -PI * 0.5
+	label.position.y = 0.05
+	label.font_size = 52
+	label.pixel_size = 0.0105
+	label.outline_size = 0
+	label.modulate = SHELL
+	signboard.add_child(label)
+	signboard.hide()
+	signs.append(signboard)
+
+func set_long_range(enabled: bool) -> void:
+	for i in rails.size():
+		# Stagger the targets, preserving the distance from the firing position.
+		var x: float = LONG_X[i]
+		var radius: float = LONG_DISTANCES[i]
+		var z := 3.65 - sqrt(radius * radius - x * x)
+		rails[i].get_parent().position = Vector3(x, 0, z) if enabled else PLACES[i]
+		signs[i].visible = enabled
 
 func enable_targets(enabled: bool) -> void:
 	for i in plates.size():
