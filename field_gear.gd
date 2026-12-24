@@ -76,6 +76,42 @@ static func _cross(parent: Node3D, at: Vector3, color: Color) -> void:
 	_box(parent, at, Vector3(0.082, 0.026, 0.26), color)
 
 
+static func scope(rifle: Node3D) -> Node3D:
+	# The rifle pivot is the chamber. Forward is local -Z along the barrel.
+	var optic := Node3D.new()
+	optic.name = "Scope"
+	rifle.add_child(optic)
+	optic.position = Vector3(0, 0.148, -0.295)
+	var steel := Color("48534f")
+	var black := Color("242d2e")
+	_tube(optic, 0.0, 0.040, 0.48, black)
+	for z in [-0.12, 0.09]:
+		_box(optic, Vector3(0, -0.071, z), Vector3(0.061, 0.082, 0.057), steel)
+		_tube(optic, z, 0.052, 0.042, steel)
+	_box(optic, Vector3(0, 0.048, -0.03), Vector3(0.065, 0.061, 0.071), steel)
+	_tube(optic, 0.213, 0.055, 0.090, black)
+	_tube(optic, -0.214, 0.064, 0.111, steel)
+	_tube(optic, -0.270, 0.051, 0.004, Color("427071"))
+	return optic
+
+
+static func _tube(parent: Node3D, z: float, radius: float, length: float, tint: Color) -> void:
+	var part := MeshInstance3D.new()
+	var tube := CylinderMesh.new()
+	tube.radial_segments = 10
+	tube.rings = 0
+	tube.top_radius = radius
+	tube.bottom_radius = radius
+	tube.height = length
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	tube.material = mat
+	part.mesh = tube
+	part.rotation.x = -PI * 0.5
+	part.position.z = z
+	parent.add_child(part)
+
+
 static func armor(body: Node3D, head: Node3D, team: String, helmet: int, vest: int) -> void:
 	for part in [body, head]:
 		var old: Node3D = part.get_node_or_null("Equipment")

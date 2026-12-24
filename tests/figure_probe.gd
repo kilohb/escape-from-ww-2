@@ -18,7 +18,7 @@ func run() -> void:
 		guard.avatar.rotation.y = PI / 2
 		field._pose(guard, 0.0)
 		Study._shape(guard.avatar, Study.HEAD[index], Study.WIDTH[index])
-		guard._head.shape.radius *= Study.HEAD[index]
+		guard._head.shape.radius = 0.345 * Study.HEAD[index]
 		for direction in [Vector3.FORWARD, Vector3.RIGHT]:
 			game.player.position = Vector3(9, 0, 5.5) if direction == Vector3.FORWARD else Vector3(-6, 0, -8)
 			player.position = game.player.position

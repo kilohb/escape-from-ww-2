@@ -1,6 +1,12 @@
 extends Node3D
 
 const Gear := preload("res://field_gear.gd")
+# B proportions redistribute the helmet's lost height to the articulated legs.
+const HEAD_SCALE := 0.88
+const WIDTH := 0.93
+const RISE := (1.0 - HEAD_SCALE) * 0.615
+const STANDING_BORE := 1.32 + RISE
+const LEG_LENGTH := 0.708 + RISE
 
 var condition := "ready"
 var item := ""
@@ -15,6 +21,7 @@ var _head: Node3D
 var _arms: Node3D
 var _legs: Array[Node3D]
 var _rifle: Node3D
+var _scope: Node3D
 var _smg: Node3D
 var _rifle_tip: Node3D
 var _smg_tip: Node3D
@@ -45,7 +52,27 @@ func _ready() -> void:
 	_smg = _arms.get_node("Smg")
 	_rifle_tip = _rifle.get_node("RifleMuzzle")
 	_smg_tip = _smg.get_node("SmgMuzzle")
-	_smg.hide()
+	_head.scale = Vector3.ONE * HEAD_SCALE
+	_body.scale.x = WIDTH
+	_arms.scale.x = WIDTH
+	# Preserve the two weapons' dimensions and original 13 cm shoulder offset.
+	for gun in [_rifle, _smg]:
+		gun.scale.x /= WIDTH
+		gun.position.x /= WIDTH
+	var length_ratio := LEG_LENGTH / 0.708
+	for thigh in _legs:
+		# Equal scale in the knee's bending plane keeps both links the same length.
+		thigh.scale = Vector3(WIDTH, length_ratio, length_ratio)
+		var boot := thigh.get_child(0).get_child(0) as Node3D
+		boot.scale = Vector3(1, 1.0 / length_ratio, 1.0 / length_ratio)
+	update_pose(0.0, Vector3.ZERO, false, false, 0.0)
+
+
+func set_scope(enabled: bool) -> void:
+	if enabled and not _scope:
+		_scope = Gear.scope(_rifle)
+	if _scope:
+		_scope.visible = enabled
 
 
 func set_gear(team: String, helmet: int, vest: int) -> void:
@@ -66,6 +93,11 @@ func head_center() -> Vector3:
 
 func body_center() -> Vector3:
 	return _body.to_global(Vector3(0, 0.32, 0))
+
+
+func lower_body_end() -> Vector3:
+	# Stable between the ankles, independent of alternating foot lifts.
+	return to_global(Vector3(0, 0.05, 0).lerp(Vector3(0, 0.30, 0.90), _fallen))
 
 
 func muzzle_position() -> Vector3:
@@ -100,15 +132,15 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 
 	var step_up := -0.063 * stride * absf(sin(_phase)) * (1.0 - 0.65 * _stance)
 	var breath := 0.009 * sin(2.9 * _time)
-	var hips := 0.745 + step_up - 0.512 * _stance
+	var hips := lerpf(0.745 + RISE, 0.26, _stance) + step_up
 	_body.position = Vector3(0.0, hips + breath, 0.17 * _stance)
 	_body.rotation = Vector3(-0.44 * _stance + 0.09 * kick, 0.05 * stride * cos(_phase), 0)
 	_body.scale.y = 1.0 - 0.21 * _stance
-	_head.position = Vector3(-0.045 * _stance, 1.38 - 0.8 * _stance + step_up + breath,
-			0.047 * kick - 0.074 * _stance)
+	_head.position = Vector3(-0.045 * _stance, lerpf(1.38 + RISE, 0.61, _stance) + step_up + breath,
+			0.047 * kick - 0.045 * _stance)
 	_head.rotation = Vector3(-0.07 * _stance + 0.08 * kick, 0.07 * stride * cos(_phase), 0)
-	_head.scale.y = 1.0 - 0.21 * _stance
-	_arms.position = Vector3(0, 1.32 - 0.54 * _stance, 0.109 * kick)
+	_head.scale.y = HEAD_SCALE * (1.0 - 0.21 * _stance)
+	_arms.position = Vector3(0, lerpf(STANDING_BORE, 0.78, _stance), 0.109 * kick - 0.085 * _stance)
 	_arms.rotation = Vector3(0.087 * kick - 0.38 * _lower, 0, -0.44 * _lower)
 
 	# Wind up, then sweep the stock quickly through the front of the pose.
@@ -145,9 +177,9 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 		var step := side * (0.046 + 0.257 * stride * sin(_phase))
 		var lift := maxf(side * cos(_phase), 0.0) * stride * (0.161 - 0.08 * _stance)
 		var reach := hips - 0.0525 - lift
-		var bend := acos(clampf(Vector2(step, reach).length() / 0.708, 0.0, 1.0))
+		var bend := acos(clampf(Vector2(step, reach).length() / LEG_LENGTH, 0.0, 1.0))
 		var pitch := atan2(step, reach) + bend
-		thigh.position = Vector3(side * 0.151, hips, 0.18 * _stance).rotated(Vector3.UP, _yaw)
+		thigh.position = Vector3(side * 0.151 * WIDTH, hips, 0.18 * _stance).rotated(Vector3.UP, _yaw)
 		thigh.rotation = Vector3(pitch, _yaw, 0.0)
 		shin.rotation = Vector3(-2.0 * bend, 0, 0)
 		boot.rotation.x = 2.0 * bend - pitch
@@ -174,7 +206,7 @@ func _prone_pose(speed: float) -> void:
 		var boot := shin.get_child(0) as Node3D
 		var knee := maxf(draw_knee * side, 0.0)
 		var splay := side * (0.27 + 0.75 * knee)
-		thigh.position = thigh.position.lerp(Vector3(side * 0.151, 0.28, 0.22), _fallen)
+		thigh.position = thigh.position.lerp(Vector3(side * 0.151 * WIDTH, 0.28, 0.22), _fallen)
 		thigh.rotation = thigh.rotation.lerp(Vector3(-1.27, splay, 0), _fallen)
 		shin.rotation.x = lerpf(shin.rotation.x, -0.49 - 0.54 * knee, _fallen)
 		shin.rotation.y = -_fallen * splay

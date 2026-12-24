@@ -3,7 +3,7 @@ extends SceneTree
 # Render-only proportion comparison. No game scenes, hitboxes or source meshes are edited.
 const HEAD := [1.0, 0.88, 0.78]
 const WIDTH := [1.0, 0.93, 0.87]
-const TITLES := ["A   現有比例", "B   輕微修長", "C   明顯修長"]
+const TITLES := ["A   原有比例", "B   現有比例", "C   明顯修長"]
 const SIZE := Vector2i(1440, 900)
 var face := SystemFont.new()
 
@@ -105,16 +105,18 @@ func _stage(y: int, h: int, span: float, pitch: float) -> void:
 		_shape(actor, HEAD[i], WIDTH[i])
 
 static func _shape(actor, head: float, width: float) -> void:
-	# Move the saved head height into the legs. Keep head top, feet and rifle length fixed.
-	var rise := (1.0 - head) * 0.615
-	actor._head.scale *= head
+	# From the frozen standing B pose, only change what differs in A and C.
+	var rise: float = (actor.HEAD_SCALE - head) * 0.615
+	actor._head.scale = Vector3.ONE * head
 	actor._head.position.y += rise
 	for part in [actor._body, actor._arms]:
-		part.scale.x *= width
+		part.scale.x = width
 		part.position.y += rise
-	actor._rifle.scale.x /= width
+	for gun in [actor._rifle, actor._smg]:
+		gun.scale.x = 1.0 / width
+		gun.position.x = 0.13 / width
 	for thigh in actor._legs:
-		thigh.position.x *= width
+		thigh.position.x *= width / actor.WIDTH
 		thigh.position.y += rise
-		thigh.scale.x *= width
-		thigh.scale.y *= 1.0 + rise / 0.745
+		thigh.scale.x = width
+		thigh.scale.y *= 1.0 + rise / actor.LEG_LENGTH

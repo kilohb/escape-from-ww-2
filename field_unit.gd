@@ -4,6 +4,9 @@ extends CharacterBody3D
 const NPC := 16
 const PLAYER := 32
 const PRONE := 64
+# Gameplay volumes are independent of cap brims, armour, packs and weapons.
+const HEAD_RADIUS := 0.3036
+const BODY_RADIUS := 0.3162
 signal died
 var avatar
 var team: String
@@ -37,26 +40,33 @@ func setup(side: String, tier: int, model = null) -> void:
 	collision_mask = 1 | 4
 	motion_mode = MOTION_MODE_FLOATING
 	var skull := SphereShape3D.new()
-	skull.radius = 0.345
+	skull.radius = HEAD_RADIUS
 	_head.shape = skull
 	add_child(_head)
 	var torso := CapsuleShape3D.new()
-	torso.radius = 0.34
+	torso.radius = BODY_RADIUS
 	torso.height = 1.30
 	_body.shape = torso
 	add_child(_body)
 
 func sync_pose() -> void:
-	var prone := condition != "ready"
 	_head.position = to_local(avatar.head_center())
-	_body.position = to_local(avatar.body_center())
-	_body.rotation = Vector3(PI * 0.5, avatar.rotation.y, 0) if prone else Vector3.ZERO
+	# Follow the rendered fall / recovery instead of snapping horizontal on hit.
+	var heel := to_local(avatar.lower_body_end())
+	var axis := _head.position - heel
 	var capsule := _body.shape as CapsuleShape3D
-	var height := 1.30 if prone else clampf(_head.position.y - 0.32, 0.7, 1.32)
+	var height := maxf(axis.length() - _head.shape.radius + 0.05, 2.0 * capsule.radius)
 	if not is_equal_approx(height, capsule.height):
 		capsule.height = height
-	if not prone:
-		_body.position.y = height * 0.5 + 0.05
+	var up := axis.normalized()
+	_body.position = heel + up * (height * 0.5)
+	_body.quaternion = Quaternion(Vector3.UP, up)
+
+func aim_depth(contact: Dictionary, ray: Vector3) -> Vector3:
+	# Project onto the local sphere inside the actual hit volume. This also
+	# works for the rounded end of a capsule when a soldier is lying down.
+	var radius: float = _head.shape.radius if contact.shape == 0 else _body.shape.radius
+	return contact.position - ray * contact.normal.dot(ray) * radius
 
 func tick(dt: float) -> void:
 	grace = maxf(0, grace - dt)
