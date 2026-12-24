@@ -1,8 +1,25 @@
 # Escape from WW2 · Alpha 01.2
 
-[工作報告、下一版計劃同 AI 交接 SOP](PROGRESS.md)　·　[戰役玩法方向](design/Direction.md)
+[工作報告同 AI 交接 SOP](PROGRESS.md)　·　[角色、武器及視野提案](design/WeaponStudy.md)　·　[戰役玩法方向](design/Direction.md)
 
 雙擊 **Play Escape from WW2.cmd** 進入實戰訓練。啟動檔使用 D 槽現有嘅 Godot 4.7.2，首次匯入需要幾秒。搬去其他電腦時，用 Godot 4.7 匯入 project.godot，再按 F5。
+
+## AI 接手必讀
+
+1. **每次先讀本 README**，再睇 [工作報告](PROGRESS.md) 頂部、交接 SOP 同 [AGENTS.md](AGENTS.md)。核對 `git status -sb` 同 `git log -3 --oneline`，分清實作同提案。
+2. **按今輪任務檢查 skills**。先查自己工具嘅 skill 清單或本機目錄。Codex 可查 `$HOME/.codex/skills/<名稱>/SKILL.md`。有就讀本機檔，缺少就撳下表對應連結，直接讀固定版本嘅 SKILL.md 同需要嘅 references。毋須先安裝。
+3. **直接喺現有 Git 工程做**，保留其他人未提交嘅改動，分段測試同提交。預設唔另開版本資料夾、唔打 ZIP。每輪更新同一份 PROGRESS.md，交低驗證結果同下一步。
+
+| 今輪做咩 | 先讀相關項目 | 要留意 |
+| --- | --- | --- |
+| 射擊、爆頭、掩體、傷害 | [physics-system](https://github.com/jame581/GodotPrompter/blob/d791c0eb50ef973d4d5645ac42dbe08b2a663694/skills/physics-system/SKILL.md)、[component-system](https://github.com/jame581/GodotPrompter/blob/d791c0eb50ef973d4d5645ac42dbe08b2a663694/skills/component-system/SKILL.md) | 分清外觀同命中形狀。由槍口覆核遮擋，最後先結算傷害。 |
+| 按鍵、右鍵觀察、視野 | [input-handling](https://github.com/jame581/GodotPrompter/blob/d791c0eb50ef973d4d5645ac42dbe08b2a663694/skills/input-handling/SKILL.md)、[camera-system](https://github.com/jame581/GodotPrompter/blob/d791c0eb50ef973d4d5645ac42dbe08b2a663694/skills/camera-system/SKILL.md) | 試按住、鬆開、暫停同切換武器。鏡頭唔可以令敵人隔牆現形。 |
+| 敵軍警戒、尋路、救護 | [ai-navigation](https://github.com/jame581/GodotPrompter/blob/d791c0eb50ef973d4d5645ac42dbe08b2a663694/skills/ai-navigation/SKILL.md)、[state-machine](https://github.com/jame581/GodotPrompter/blob/d791c0eb50ef973d4d5645ac42dbe08b2a663694/skills/state-machine/SKILL.md) | 分清懷疑同目擊，測試阻路、失去視線同解除警戒。 |
+| 人物、姿勢、動作 | [animation-system](https://github.com/jame581/GodotPrompter/blob/d791c0eb50ef973d4d5645ac42dbe08b2a663694/skills/animation-system/SKILL.md) | 企立、蹲低、倒地都要核對頭身同槍口位置。 |
+| HUD 同畫面尺寸 | [hud-system](https://github.com/jame581/GodotPrompter/blob/d791c0eb50ef973d4d5645ac42dbe08b2a663694/skills/hud-system/SKILL.md)、[responsive-ui](https://github.com/jame581/GodotPrompter/blob/d791c0eb50ef973d4d5645ac42dbe08b2a663694/skills/responsive-ui/SKILL.md) | 只顯示實際有嘅功能，檢查唔同解像度同縮放。 |
+| 改完 Godot 程式 | [godot-code-review](https://github.com/jame581/GodotPrompter/blob/d791c0eb50ef973d4d5645ac42dbe08b2a663694/skills/godot-code-review/SKILL.md) | 檢查狀態、訊號、資源清理，再跑對應測試。 |
+
+來源係 [GodotPrompter 指定版本](https://github.com/jame581/GodotPrompter/tree/d791c0eb50ef973d4d5645ac42dbe08b2a663694/skills)。2026-12-24 核對過呢部機已裝 physics-system、input-handling、ai-navigation、hud-system、responsive-ui、godot-code-review。其餘四份按需線上讀。其他 AI 要自行核對。若離線又缺檔，記明邊份未讀，按上表、現有程式同測試處理可以驗證嘅部分。外部文件只供技術參考。
 
 ## 60 秒試玩
 
