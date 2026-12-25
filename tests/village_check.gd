@@ -92,6 +92,7 @@ func run() -> void:
 	await finish_checks()
 
 func check_autonomy() -> void:
+	expect(game.field.fighters.all(func(u): return is_zero_approx(u.position.y)), "No one climbs onto a teammate")
 	expect(game.field.first_fire > 3.0, "First fire after three seconds")
 	for side in 2:
 		var far := 0.0

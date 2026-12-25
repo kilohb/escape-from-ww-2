@@ -69,6 +69,8 @@ func _draw() -> void:
 	else:
 		_training(f)
 	_ammo(y-39, f and f.equipped)
+	if game.support_hint > 0 and not f:
+		_center_note("X 趴低或靠近低掩體架槍", GOLD)
 	if f:
 		_field_status(f)
 	else:
@@ -104,7 +106,7 @@ func _battle(f) -> void:
 		_card(size.x-301,22,275,40)
 		_label(size.x-301,49,"Tab  " + ("落場" if game.spectating else "觀戰") + "      T  重開      F9  返回",17,GOLD,heavy,275,HORIZONTAL_ALIGNMENT_CENTER)
 	if game.spectating or f.winner >= 0:
-		var message := "攻方喺中央圈人數佔優 3 秒即突破"
+		var message := "攻方喺中央圈連續佔優 %d 秒即突破" % f.HOLD
 		if f.winner >= 0:
 			message = ("攻方突破" if f.winner == 0 else "守方守住村莊") + "    /    T  再戰"
 		_label(0,size.y-34,message,23,LIGHT,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
@@ -219,6 +221,8 @@ func _field_status(f) -> void:
 				_center_note(hint, DANGER if hostile else MINT)
 				if f.progress > 0:
 					draw_rect(Rect2(size.x/2-100,size.y-84,200*f.progress,4),MINT)
+			elif game.support_hint > 0 and not f.equipped:
+				_center_note("X 趴低或靠近低掩體架槍", GOLD)
 			elif f.notice != "":
 				_center_note(f.notice, LIGHT)
 			elif not game.observing:
@@ -320,8 +324,8 @@ func _item_cursor(f) -> void:
 		_cross(pos, MINT, 8)
 	else:
 		var landing: Vector2 = game.camera.unproject_position(f.target_point)
-		draw_arc(landing,18,0,TAU,36,SHADOW,5,true)
-		draw_arc(landing,18,0,TAU,36,GOLD,2,true)
+		draw_circle(landing,5,SHADOW)
+		draw_circle(landing,3,GOLD)
 		draw_circle(pos,4,SHADOW)
 		draw_circle(pos,2.5,LIGHT)
 
@@ -387,7 +391,7 @@ func _overlay() -> void:
 		var lines := [
 			["WASD  Shift  Ctrl  X","跑步、按住慢行、按住蹲低、切換匍匐"],
 			["1 / 2 / 4 / 5","步槍、衝鋒槍、狙擊槍（F5）、輕機槍"],
-			["左鍵    R","射擊、手動換彈。衝鋒槍同輕機槍可連射"],
+			["左鍵    R","射擊、手動換彈。輕機槍需趴低或架槍"],
 			["滑鼠貼邊","只限狙擊槍停穩 0.7 秒後推鏡至 80 米"],
 			["T    F2    F4","重試、切換實戰同靶場、長短靶場切換"]]
 		if game.field:
@@ -401,7 +405,7 @@ func _overlay() -> void:
 			lines.append(["空白鍵","切換固定靶與移動靶"])
 		if game.village:
 			lines[4] = ["Tab    T    F9","落場／觀戰（重開）、重試、返回實戰訓練"]
-			lines[8] = ["進攻","中央圈內連續 3 秒有更多可戰鬥士兵"]
+			lines[8] = ["進攻","中央圈內連續 15 秒有更多可戰鬥士兵"]
 			lines[9] = ["防守","阻止攻方突破 90 秒，或令攻方失去戰力"]
 		for i in lines.size():
 			_label(x+33,y+130+i*32,lines[i][0],19,GOLD,heavy)

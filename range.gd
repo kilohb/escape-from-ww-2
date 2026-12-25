@@ -6,7 +6,7 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 02A"
+const VERSION := "ALPHA 02A.2"
 const Astra := preload("res://ai/brain_astra.gd")
 const Props := preload("res://range_props.gd")
 const VIEW_WIDTH := 45.0
@@ -400,8 +400,12 @@ func switch_mode(active: bool) -> void:
 		veil.visible = not spectating
 		field = preload("res://ai/battle.gd").new()
 		add_child(field)
-		field.start(scenery, [Astra.new(), Astra.new()], rng.randi(), self)
+		var options: Dictionary = field.formation_options(OS.get_cmdline_user_args())
+		field.start(scenery, [Astra.new(), Astra.new()], rng.randi(), self, field.FORMATION if options.is_empty() else options)
+		camera.size = VIEW_WIDTH
 		if spectating:
+			var screen := get_viewport().get_visible_rect().size
+			camera.size = maxf(66.0, 36.0 * sin(deg_to_rad(PITCH)) * screen.x / screen.y)
 			player.position = Vector3.ZERO
 			camera.position = camera.basis.z * 32.0
 		else:
