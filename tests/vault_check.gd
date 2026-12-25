@@ -9,8 +9,6 @@ func stand(at: Vector3, facing: Vector3) -> void:
 func vault_preview() -> void:
 	tap(KEY_T)
 	await frames(4)
-	game.zoom = 12.0
-	await frames(42)
 	await stand(Vector3(23,0,7.46), Vector3.BACK)
 	expect(game.field.vault_hint == "Space", "Preview starts beside an unoccupied fence")
 	var tile := Vector2i(406, 422)

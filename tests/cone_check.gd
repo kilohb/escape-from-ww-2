@@ -12,8 +12,6 @@ func run() -> void:
 	root.add_child(game)
 	root.add_child(TestPointer.new())
 	await frames(5)
-	game.zoom = game.MAX_VIEW
-	await frames(56)
 	aim_screen(root.get_visible_rect().size * Vector2(0.5,0.28))
 	for degrees in [80,120,140]:
 		game.angle = float(degrees)
@@ -35,7 +33,6 @@ func run() -> void:
 		sentry.position = before
 		aim_screen(root.get_visible_rect().size * Vector2(0.5,0.28))
 	game.angle = 120.0
-	game.zoom = 29.0
 	await frames(52)
 	await picture("local_sight")
 	var scout = game.field.units[9]
@@ -62,7 +59,6 @@ func run() -> void:
 
 func check_shadow(scout) -> void:
 	# Same patch of ground behind the rotated eastern house, then around its side.
-	game.zoom = 42.0
 	game.player.position = Vector3(17.6,0,0)
 	scout.position = Vector3(17.6,0,-12.5)
 	await frames(48)
@@ -82,17 +78,16 @@ func check_shadow(scout) -> void:
 		expect(shaded < lit * 0.75 and shaded > lit * 0.15, "Blind ground dimmed without a blackout")
 
 func check_range_fade() -> void:
-	# Observe the same unoccluded patch of ground at 44.6, 46.1 and 47.6 m.
-	game.zoom = game.MAX_VIEW
-	aim_screen(root.get_visible_rect().size * Vector2(0.5,0.02))
+	# Observe the same unoccluded patch of ground at 44.6, 46.1 and 47.4 m.
+	aim_screen(root.get_visible_rect().size * Vector2(0.01,0.5))
 	await frames(65)
 	var levels: Array[float] = []
-	for z in [14, 16, 18]:
-		game.player.position = Vector3(13,0,z)
+	for x in [27.6, 29.1, 30.4]:
+		game.player.position = Vector3(x,0,-19)
 		await frames(3)
-		await picture("range_fade_%d" % z)
+		await picture("range_fade_%.1f" % x)
 		levels.append(brightness(Vector3(-17,0,-19)))
-	print("Ground at 44.6 / 46.1 / 47.6 m: ", levels)
+	print("Ground at 44.6 / 46.1 / 47.4 m: ", levels)
 	expect(levels[0] > levels[1] and levels[1] > levels[2] and levels[2] < levels[0] * 0.75, "Gradual dimming beyond the spotting boundary")
 
 func brightness(at: Vector3) -> float:
@@ -100,6 +95,7 @@ func brightness(at: Vector3) -> float:
 		return 0.0
 	var pixel := Vector2i(root.get_final_transform() * game.camera.unproject_position(at))
 	var image := root.get_texture().get_image()
+	expect(Rect2i(Vector2i.ZERO, image.get_size()).grow(-4).has_point(pixel), "Ground sample inside viewport")
 	var patch := image.get_region(Rect2i(pixel - Vector2i(4,4), Vector2i(9,9)))
 	patch.resize(1, 1, Image.INTERPOLATE_LANCZOS)
 	return patch.get_pixel(0,0).get_luminance()

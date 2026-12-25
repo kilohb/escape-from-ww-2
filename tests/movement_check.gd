@@ -11,7 +11,6 @@ func run() -> void:
 	var f = game.field
 	# Keep gait timing independent of sentries (rendering a preview costs frames).
 	game.player.position = Vector3(-5,0,-38)
-	game.zoom = 17.0
 	await frames(40)
 	aim_screen(root.get_visible_rect().size * Vector2(0.68,0.6))
 	key(KEY_D, true)

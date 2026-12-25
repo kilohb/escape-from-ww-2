@@ -28,9 +28,8 @@ func run() -> void:
 	await frames(27)
 	await capture(".godot/down")
 	tap(KEY_T)
-	game.zoom = 13
 	await frames(40)
 	point(game.field.units[2].avatar.head_center())
 	await frames(5)
-	await capture(".godot/field_zoom")
+	await capture(".godot/field_close")
 	quit()

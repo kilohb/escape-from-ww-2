@@ -75,13 +75,11 @@ func _draw() -> void:
 		_card(26, 22, span+38, 40)
 		draw_rect(Rect2(26,22,4,40), GOLD)
 		_label(46,49,top,18,LIGHT,heavy)
-	var tips := "移向邊緣望遠     F4  %s     F7  畫幅" % ("短靶" if game.long_range else "長靶")
+	var tips := "移向邊緣望遠     F4  %s" % ("短靶" if game.long_range else "長靶")
 	if game.observing:
 		tips = _gun_name() + "    ·    視野 %d m" % game.sight_range()
 	elif f and f.show_hitboxes:
 		tips = "F6  命中範圍     金色  頭     青色  身"
-	if game.view_notice > 0:
-		tips = "F7   視角 %s    ·    %s" % ["ABC"[game.view_preset], ["原有", "較闊", "最闊"][game.view_preset]]
 	var width := heavy.get_string_size(tips, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 36
 	if not game.observing or cursor.y > 105 or cursor.x < size.x-width-175:
 		_card(size.x-width-26,22,width,40)
@@ -365,7 +363,6 @@ func _overlay() -> void:
 			["1 / 2 / 4 / 5","步槍、衝鋒槍、狙擊槍（F5）、輕機槍"],
 			["左鍵    R","射擊、手動換彈。衝鋒槍同輕機槍可連射"],
 			["滑鼠貼邊","望遠 45 米。狙擊槍企定 0.7 秒可望 80 米"],
-			["滾輪    F7","縮放、切換三種畫幅"],
 			["T    F2    F4","重試、切換實戰同靶場、長短靶場切換"]]
 		if game.field:
 			lines.append_array([

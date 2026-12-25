@@ -31,6 +31,7 @@ func run() -> void:
 	game.rng.seed = 127
 	var screen := root.get_visible_rect().size
 	var home: Vector3 = game.camera.position
+	var width: float = game.camera.size
 	var middle = game.field.units[7]
 	var distant = game.field.units[8]
 	aim_screen(screen * Vector2(0.55,0.35))
@@ -47,6 +48,7 @@ func run() -> void:
 	expect(home.distance_to(game.camera.position) < 4, "Pan starts smoothly")
 	await frames(45)
 	expect(game.observing and middle.visible and not distant.visible, "Rifle auto-pan reveals no hidden subjects")
+	expect(game.camera.size == width, "Ordinary pan preserves scale")
 	expect(home.z - game.camera.position.z > 9, "Rifle looks ahead without a button")
 	var focus: Vector3 = game.camera.position
 	await frames(30)
@@ -72,9 +74,11 @@ func run() -> void:
 	tap(KEY_F5)
 	await frames(2)
 	expect(game.weapon == 2 and game.scoped and not game.extended, "Independent sniper needs time to settle")
-	await frames(36)
-	expect(game.camera.position.distance_to(focus) < 0.02 and not distant.visible, "No extra reach or grass detection before settling")
-	await frames(8)
+	await frames(39)
+	expect(game.camera.size == width and game.camera.position.distance_to(focus) < 0.02 and not distant.visible, "No extra reach at tick 41")
+	await frames(1)
+	expect(game.extended and game.camera.size > width and game.camera.size < width + 0.5, "Scope begins widening on tick 42")
+	await frames(4)
 	expect(game.extended and game.sight_angle() == 60 and distant.visible, "Still sniper narrows view and sees through grass")
 	expect(home.z - game.camera.position.z > home.z - focus.z and focus.distance_to(game.camera.position) < 10, "Sniper pushes gently past the former limit")
 	var aim_error: Vector2 = game.camera.unproject_position(game.aim) - game.reticle()
@@ -91,7 +95,7 @@ func run() -> void:
 	aim_screen(screen * 0.5)
 	await frames(42)
 	expect(not game.extended and game.reticle() == game.mouse, "Centre cursor cancels extension")
-	expect(not distant.visible and home.distance_to(game.camera.position) < 0.01, "Centre cursor brings camera home")
+	expect(not distant.visible and home.distance_to(game.camera.position) < 0.01 and game.camera.size == width, "Centre cursor restores camera and width")
 	for sign_x in [-1,1]:
 		aim_screen(screen * Vector2(0.5 + sign_x * 0.36,0.5))
 		var before: Vector3 = game.camera.position

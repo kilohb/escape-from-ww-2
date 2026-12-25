@@ -28,7 +28,6 @@ func run() -> void:
 	up.keycode = KEY_CTRL
 	up.pressed = false
 	Input.parse_input_event(up)
-	game.zoom = 12
 	game.select_weapon(1)
 	game.mouse = game.camera.unproject_position(Vector3(-7,1.3,5.5))
 	game.pointer_seen = true

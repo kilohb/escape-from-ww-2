@@ -6,9 +6,10 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 01.4"
-const VIEW_WIDTHS := [29.0, 35.0, 42.0]
-const MAX_VIEW := 88.0
+const VERSION := "ALPHA 01.4.1"
+const VIEW_WIDTH := 32.0
+const SNIPER_WIDTH := 36.0
+const PAN_EDGE := 0.90
 
 var player := CharacterBody3D.new()
 var marker := Node3D.new()
@@ -21,9 +22,6 @@ var veil := MeshInstance3D.new()
 var shade := ShaderMaterial.new()
 var extended := false
 var pan := Vector3.ZERO
-var view_width := 27.5
-var view_preset := 0
-var view_notice := 0.0
 var pause_on_focus_loss := true
 var hud := preload("res://hud.gd").new()
 var weapon := 0
@@ -57,7 +55,6 @@ var blocked := false
 var on_target := false
 var aim_distance := 0.0
 var spread := 0.0
-var zoom := 27.5
 var mouse := Vector2.ZERO
 var pointer_seen := false
 var rng := RandomNumberGenerator.new()
@@ -112,7 +109,7 @@ func _ready() -> void:
 	camera.near = 0.5
 	camera.far = 70
 	camera.keep_aspect = Camera3D.KEEP_WIDTH
-	camera.size = zoom
+	camera.size = VIEW_WIDTH
 	camera.rotation_degrees.x = -PITCH
 	add_child(camera)
 	_move_camera(1.0)
@@ -176,23 +173,26 @@ func sight_range() -> float:
 
 func _move_camera(dt: float) -> void:
 	var size := get_viewport().get_visible_rect().size
-	var aspect_scale := maxf(1.0, size.aspect() / 1.78)
-	view_width = lerpf(view_width, zoom, minf(1, dt * 11))
-	camera.size = view_width * aspect_scale
-	var bias := 1.45 if field else 3.37
-	var home := Vector3.FORWARD * bias * clampf((view_width - 12) / 15.5, 0, 1)
+	var home := Vector3.FORWARD * (1.45 if field else 3.37)
 	# Measure from the fixed screen centre, so a stationary cursor cannot drift.
 	var offset := mouse - size * 0.5
 	var edge := (offset * 2.0 / size).abs()
-	var push := smoothstep(0.50, 0.96, maxf(edge.x, edge.y))
+	var extent := maxf(edge.x, edge.y)
+	var push := smoothstep(0.50, PAN_EDGE, extent)
 	observing = pointer_seen and push > 0 and (not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting))
 	extended = observing and scoped and stance_motion <= 0
+	# Ease in from zero at the dead zone so tracking a nearby target cannot toggle the scale.
+	var width := lerpf(VIEW_WIDTH, SNIPER_WIDTH, push) if extended else VIEW_WIDTH
+	camera.size = move_toward(camera.size, width, 16.0 * dt)
 	var target := home
 	if observing:
-		# The cursor already covers part of the ground distance at this zoom.
+		# The last 5% on each side is for fine aim, without pulling the camera back.
+		offset *= minf(1.0, PAN_EDGE / extent)
 		var ground := Vector3(offset.x, 0, offset.y / sin(deg_to_rad(PITCH))) * camera.size / size.x
-		# Allow for the height of a head at the boundary of the ground circle.
-		target = home.lerp(ground.normalized() * maxf(0, sight_range() + 0.6 - ground.length()), push)
+		var direction := ground.normalized()
+		# Leave room for the head and reticle, plus the HUD when looking down.
+		var margin := 1.5 + maxf(0, direction.z) * 3.0
+		target = home.lerp(direction * maxf(0, sight_range() + margin - ground.length()), push)
 	pan = pan.move_toward(pan.lerp(target, 1.0 - exp(-18.0 * dt)), 108.0 * dt)
 	marker.position = Vector3(player.position.x, 0, player.position.z)
 	marker.scale = Vector3.ONE * maxf(1.0, 20.0 * camera.size / size.x)
@@ -252,11 +252,6 @@ func _input(e: InputEvent) -> void:
 				if field:
 					field.show_hitboxes = not field.show_hitboxes
 				return
-			KEY_F7:
-				view_preset = (view_preset + 1) % VIEW_WIDTHS.size()
-				zoom = _preset_width()
-				view_notice = 2.5
-				return
 			KEY_F8:
 				if field:
 					no_hp = not no_hp
@@ -297,22 +292,14 @@ func _input(e: InputEvent) -> void:
 			_:
 				if field:
 					field.key_pressed(e.keycode)
-	if e is InputEventMouseButton and not paused and e.button_index != MOUSE_BUTTON_RIGHT:
+	if e is InputEventMouseButton and not paused and e.button_index == MOUSE_BUTTON_LEFT:
 		pointer_seen = true
 		mouse = e.position
 		if field and field.vaulting:
 			return
-		if e.button_index == MOUSE_BUTTON_LEFT:
-			trigger = e.pressed
-			if trigger:
-				tapped = true
-		elif e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			view_notice = 0.0
-			var step := maxf(2.0, roundf(zoom * 0.09))
-			zoom = clampf(zoom + (-step if e.button_index == MOUSE_BUTTON_WHEEL_UP else step), 12, MAX_VIEW)
-
-func _preset_width() -> float:
-	return 27.5 if not field and view_preset == 0 else VIEW_WIDTHS[view_preset]
+		trigger = e.pressed
+		if trigger:
+			tapped = true
 
 func _notification(what: int) -> void:
 	if not pause_on_focus_loss:
@@ -389,7 +376,6 @@ func switch_mode(active: bool) -> void:
 		field = preload("res://field.gd").new()
 		add_child(field)
 		field.setup(self, armor_level, difficulty)
-		zoom = _preset_width()
 		_move_camera(1.0)
 
 func restart(moving: bool) -> void:
@@ -421,14 +407,11 @@ func restart(moving: bool) -> void:
 	flash_time = 0
 	trigger = false
 	tapped = false
-	view_notice = 0.0
-	zoom = _preset_width()
 	_move_camera(1.0)
 
 func _physics_process(dt: float) -> void:
 	if paused:
 		return
-	view_notice = maxf(0, view_notice - dt)
 	var finished: bool = not field and hits == props.plates.size()
 	var direction := Vector3(
 		float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)), 0,
