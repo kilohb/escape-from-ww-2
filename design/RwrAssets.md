@@ -5,7 +5,8 @@
 目標係「Godot 版、感覺似 RWR」，唔係搬引擎、亦唔係 copy-paste。以下全部由本機安裝
 `D:\SteamLibrary\steamapps\common\RunningWithRifles\media\packages\` 實際點過。
 已 copy 到 `D:\App\AI stuff\escape from ww2\avaliable resources from user\`，入口見該處
-`README.md`。
+`README.md`。WW2 槍械／載具 wiki 表＋本地現行 stats（202 個 wiki 武器 row、334 個 local
+武器、22 個 wiki 載具、128 個 local 載具）另存該處 `wiki\README.md`；有 56-agent QA。
 
 ## 一句結論
 

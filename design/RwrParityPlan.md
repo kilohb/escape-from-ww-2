@@ -19,17 +19,21 @@ RWR 嘅 `.weapon`／`.ai` 原檔已經在機（`media/packages/ww2_base/`），�
 
 | 槍 | RWR 真實欄位（ww2_base） | 我們現值（`weapon_data.gd`） | 判斷 |
 |---|---|---|---|
-| Kar 98k | cycle ≈ **0.60s**（`retrigger_time=-1`，bolt cycle 動畫）；準度係 stance×`accuracy_factor`，唔係命中% | rate **0.65s**、accuracy [85,80,62,42,18,0]、motion_loss .60 | **OK**。射速很接近；跑動／站立比 .35/.89=.39，對我們 motion_loss .60 幾乎啱數 |
+| Kar 98k | 本地 `retrigger_time=-1` 用 bolt cycle 動畫 **end 0.60s**；wiki 2023 表寫 **57 RPM≈1.05s**（同本地動畫唔一致）。準度係 stance×`accuracy_factor`，唔係命中%；本地 stance .89／.97（wiki .865／.915） | rate **0.65s**、accuracy [85,80,62,42,18,0]、motion_loss .60 | **OK**。跑動／站立比 .35/.89=.39，對我們 motion_loss .60 幾乎啱數 |
 | MP 40 | cycle **0.095s**、32 發；跑動／站立 .55/.85=.65 | rate .10s、30 發、motion_loss **.25**（剩 75%） | **大致 OK、偏闊**。節奏對；我們移射懲罰輕過 RWR（RWR 移射剩 65%） |
-| Scoped Kar98k | **同 K98 同一個 bolt cycle ≈0.60s**；`accuracy_factor .99`，stance .95／1.0／1.1（高過普通 K98 嘅 .89／.97／1.0）；`kill_probability 2.0` vs K98 1.125；`commonness .02` vs .2、price 15 vs 2 | rate **1.25s**（慢 2.08×）、5m／10m 只有 **30／45**，普通 K98 係 85／80 | **最大偏差**。RWR 係「同栓速、更準、更稀有嘅高級步槍」；我們做咗「慢重狙」 |
+| Scoped Kar98k | **同 K98 同一 `bolt cycle` 動畫 0.60s**（wiki 兩把都寫 57 RPM）；`accuracy_factor .99`，stance .95／1.0／1.1（高過普通 K98）；`kill_probability 2.0` vs K98 1.125；`commonness .02` vs .2、price 15 vs 2、XP 2000 | rate **1.25s**（慢 2.08×）、5m／10m 只有 **30／45**，普通 K98 係 85／80 | **最大偏差**。RWR 係「同栓速、更準、更稀有嘅高級步槍」；我們做咗「慢重狙」 |
 | LMG 原型 | RWR 冇單一 LMG：MG42 .0525s/50、MG34 .0775s/50、Johnson .095s/20、M1919 .1s/100；MG42 只可 prone／over_wall，兩者 accuracy 1.25（=最高） | .095s/60；needs_support；prone_accuracy [26…]、正常 [16…]；但 **braced 用正常 curve，唔用 prone curve** | **節奏似 Johnson／M1919，唔似 MG42**；叫「原型」OK。**架槍冇 prone 準度**係最大戰術漏洞 |
 
 ### 其他真正差異（唔好亂抄）
 
 - **Range 唔可以直接對**。RWR 係 `projectile_speed × kill_decay_start/end_time` 嘅殺傷帶：
-  K98 ≈ 79.7–81m、Scoped ≈ 98–99.4m、MP40 ≈ 25–50m、MG42 ≈ 55–80m。
+  K98 ≈ 81m、Scoped ≈ 99.4m（wiki max 100m）、MP40 ≈ 50m、MG42 ≈ 80m。
   我們 max_range 係 52／85／30／55m；MG42 剛好=衰減起點，MP40 在帶中間，K98／狙短
   一截。我們村圖 64×34m，**建議保留現值並標明 “map scale”，唔係造假**。
+- **Wiki 有版本差**：2023 年嘅 WW2 wiki 武器表同本地 2026 config 唔完全一致（例：M1 Garand
+  EDELWEISS 343／PACIFIC 300 RPM；本地 retrigger .2＝300 RPM；K98 stance .865/.915 vs .89/.97）。
+  Wiki 表＋本地現行表已經整理到 `avaliable resources from user\wiki\`；設計以本地 config 為準，
+  wiki 只係對照。56-agent QA 詳見 `wiki\QA.md`。
 - **Hitscan vs projectile**：RWR `projectile_speed` 91–140 m/s；我們即時 raycast。
   加飛行時間會改埋瞄準、掩體、AI 預判，唔係小改。
 - **命中率 vs spread**：RWR 嘅 `accuracy_factor .89`、stance 0.89 唔等於 89% hit；
