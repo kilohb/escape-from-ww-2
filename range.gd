@@ -6,14 +6,19 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 01.4.2"
+const VERSION := "ALPHA 02A"
+const Astra := preload("res://ai/brain_astra.gd")
+const Props := preload("res://range_props.gd")
 const VIEW_WIDTH := 45.0
 const PAN_EDGE := 0.90
 
 var player := CharacterBody3D.new()
 var marker := Node3D.new()
 var avatar := preload("res://art_motion.gd").new()
-var props := preload("res://range_props.gd").new()
+@export var village := false
+var spectating := false
+var scenery
+var props: Props
 var camera := Camera3D.new()
 var sounds := preload("res://weapon_audio.gd").new()
 var listener := AudioListener3D.new()
@@ -68,9 +73,12 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	DisplayServer.window_set_title("ESCAPE FROM WW2   /   " + VERSION)
 	_lighting()
-	var scenery := preload("res://scenery.gd").new()
+	spectating = village
+	scenery = preload("res://ai/village_map.gd").new() if village else preload("res://scenery.gd").new()
 	add_child(scenery)
-	add_child(props)
+	if not village:
+		props = Props.new()
+		add_child(props)
 	add_child(player)
 	add_child(sounds)
 	# Positional fire follows the soldier, independent of the camera pan.
@@ -237,6 +245,19 @@ func _input(e: InputEvent) -> void:
 				hud.credits = not hud.credits
 				hud.queue_redraw()
 			return
+		if e.keycode == KEY_F9:
+			get_tree().change_scene_to_file("res://range.tscn" if village else "res://village.tscn")
+			return
+		if village:
+			if e.keycode == KEY_TAB:
+				spectating = not spectating
+				switch_mode(true)
+				return
+			if e.keycode == KEY_T:
+				switch_mode(true)
+				return
+			if spectating or field.winner >= 0 or e.keycode in [KEY_F2, KEY_F3, KEY_F4, KEY_F8, KEY_B]:
+				return
 		match e.keycode:
 			KEY_F2:
 				long_range = false
@@ -290,7 +311,7 @@ func _input(e: InputEvent) -> void:
 			_:
 				if field:
 					field.key_pressed(e.keycode)
-	if e is InputEventMouseButton and not paused and e.button_index == MOUSE_BUTTON_LEFT:
+	if e is InputEventMouseButton and not paused and not spectating and e.button_index == MOUSE_BUTTON_LEFT:
 		pointer_seen = true
 		mouse = e.position
 		if field and field.vaulting:
@@ -365,6 +386,23 @@ func switch_mode(active: bool) -> void:
 	avatar.vault_phase = 0.0
 	avatar.crawling = false
 	avatar.set_gear("player", 1, 0)
+	if village:
+		select_weapon(0)
+		restart(false)
+		player.visible = not spectating
+		player.collision_layer = 0 if spectating else 8
+		player.collision_mask = 0 if spectating else 1 | 4 | Soldier.NPC
+		marker.visible = not spectating
+		veil.visible = not spectating
+		field = preload("res://ai/battle.gd").new()
+		add_child(field)
+		field.start(scenery, [Astra.new(), Astra.new()], rng.randi(), self)
+		if spectating:
+			player.position = Vector3.ZERO
+			camera.position = camera.basis.z * 32.0
+		else:
+			_move_camera(1.0)
+		return
 	props.set_long_range(long_range)
 	restart(moving_targets)
 	props.enable_targets(not active)
@@ -382,11 +420,12 @@ func restart(moving: bool) -> void:
 	observing = false
 	stance_motion = float(scoped)
 	motion_time = 0
-	props.reset(moving)
+	if props:
+		props.reset(moving)
+		props.set_swing(0, moving)
 	for mark in impacts:
 		mark.queue_free()
 	impacts.clear()
-	props.set_swing(0, moving)
 	player.position = SPAWN
 	player.velocity = Vector3.ZERO
 	ammo.clear()
@@ -409,6 +448,13 @@ func restart(moving: bool) -> void:
 
 func _physics_process(dt: float) -> void:
 	if paused:
+		return
+	if village and field.winner >= 0:
+		return
+	if spectating:
+		field.advance(dt, false)
+		field.act(dt)
+		hud.queue_redraw()
 		return
 	var finished: bool = not field and hits == props.plates.size()
 	var direction := Vector3(
@@ -450,10 +496,7 @@ func _physics_process(dt: float) -> void:
 			motion_time += dt
 			props.set_swing(motion_time, true)
 	heat = move_toward(heat, 0, dt * WeaponData.COOLING)
-	# Carry the fractional tick across a burst (0.09 s is 5.4 ticks at 60 Hz).
-	cooldown = cooldown - dt if cooldown > 0 else 0.0
-	if absf(cooldown) < 0.00001:
-		cooldown = 0.0
+	cooldown = WeaponData.cooldown_step(cooldown, dt)
 	hit_time = maxf(0, hit_time - dt)
 	flash_time = maxf(0, flash_time - dt)
 	if reload_time > 0:

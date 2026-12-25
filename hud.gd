@@ -62,28 +62,12 @@ func _draw() -> void:
 	var points := PackedVector2Array([Vector2(0,y-110), Vector2(size.x,y-110), Vector2(size.x,y), Vector2(0,y)])
 	var clear := Color(SHADOW, 0)
 	draw_polygon(points, PackedColorArray([clear, clear, Color("09140efc"), Color("09140efc")]))
-	var title: String = "實戰訓練    ·    "+LEVELS[f.difficulty] if f else ("移動靶" if game.moving_targets else "固定靶")
-	if f and game.no_hp:
-		title += "    ·    無 HP"
-	if game.long_range:
-		title = "長距離    ·    " + title
-	var top := title+"     /     F1  操作     F2  "+("靶場" if f else "實戰訓練")
-	var span := heavy.get_string_size(top, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	# Leave a clear shot when the mouse reaches either top corner.
-	var cursor: Vector2 = game.reticle()
-	if not game.observing or cursor.y > 105 or cursor.x > span + 115:
-		_card(26, 22, span+38, 40)
-		draw_rect(Rect2(26,22,4,40), GOLD)
-		_label(46,49,top,18,LIGHT,heavy)
-	var tips := "狙擊槍貼邊望遠     F4  %s" % ("短靶" if game.long_range else "長靶")
-	if game.observing:
-		tips = _gun_name() + "    ·    視野 %d m" % game.sight_range()
-	elif f and f.show_hitboxes:
-		tips = "F6  命中範圍     金色  頭     青色  身"
-	var width := heavy.get_string_size(tips, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 36
-	if not game.observing or cursor.y > 105 or cursor.x < size.x-width-175:
-		_card(size.x-width-26,22,width,40)
-		_label(size.x-width-8,48,tips,17,GOLD if game.observing else LIGHT,heavy)
+	if game.village:
+		_battle(f)
+		if game.spectating or f.winner >= 0:
+			return
+	else:
+		_training(f)
 	_ammo(y-39, f and f.equipped)
 	if f:
 		_field_status(f)
@@ -106,6 +90,48 @@ func _draw() -> void:
 			_key_hint(feet, f.vault_hint, true)
 	if (not f or not f.equipped) and game.ammo[game.weapon] == 0 and game.reload_time <= 0:
 		_key_hint(game.reticle(), "R" if game.reserve[game.weapon] else "無彈")
+
+func _battle(f) -> void:
+	var x := size.x / 2
+	if not game.observing or game.mouse.y > 95:
+		_card(x - 215, 20, 430, 54)
+		_label(x-194,55,"突破    %d" % f.strength[0],22,MINT,heavy)
+		_label(x-50,56,"%02d" % ceili(f.remaining),31,LIGHT,narrow,100,HORIZONTAL_ALIGNMENT_CENTER)
+		_label(x+84,55,"%d    防守" % f.strength[1],22,DANGER,heavy,110,HORIZONTAL_ALIGNMENT_RIGHT)
+		draw_rect(Rect2(x-215,70,430 * minf(1,f.held / f.HOLD),4),GOLD)
+		_card(26,22,230,40)
+		_label(44,49,"波蘭一村    /    " + ("觀戰" if game.spectating else "進攻"),18,LIGHT,heavy)
+		_card(size.x-301,22,275,40)
+		_label(size.x-301,49,"Tab  " + ("落場" if game.spectating else "觀戰") + "      T  重開      F9  返回",17,GOLD,heavy,275,HORIZONTAL_ALIGNMENT_CENTER)
+	if game.spectating or f.winner >= 0:
+		var message := "攻方喺中央圈人數佔優 3 秒即突破"
+		if f.winner >= 0:
+			message = ("攻方突破" if f.winner == 0 else "守方守住村莊") + "    /    T  再戰"
+		_label(0,size.y-34,message,23,LIGHT,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
+
+func _training(f) -> void:
+	var title: String = "實戰訓練    ·    "+LEVELS[f.difficulty] if f else ("移動靶" if game.moving_targets else "固定靶")
+	if f and game.no_hp:
+		title += "    ·    無 HP"
+	if game.long_range:
+		title = "長距離    ·    " + title
+	var top := title+"     /     F1  操作     F2  "+("靶場" if f else "實戰訓練")+"     F9  波蘭一村"
+	var span := heavy.get_string_size(top, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	# Leave a clear shot when the mouse reaches either top corner.
+	var cursor: Vector2 = game.reticle()
+	if not game.observing or cursor.y > 105 or cursor.x > span + 115:
+		_card(26, 22, span+38, 40)
+		draw_rect(Rect2(26,22,4,40), GOLD)
+		_label(46,49,top,18,LIGHT,heavy)
+	var tips := "狙擊槍貼邊望遠     F4  %s" % ("短靶" if game.long_range else "長靶")
+	if game.observing:
+		tips = _gun_name() + "    ·    視野 %d m" % game.sight_range()
+	elif f and f.show_hitboxes:
+		tips = "F6  命中範圍     金色  頭     青色  身"
+	var width := heavy.get_string_size(tips, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 36
+	if not game.observing or cursor.y > 105 or cursor.x < size.x-width-175:
+		_card(size.x-width-26,22,width,40)
+		_label(size.x-width-8,48,tips,17,GOLD if game.observing else LIGHT,heavy)
 
 func _key_hint(anchor: Vector2, text: String, at_feet := false) -> void:
 	var font := narrow if text in ["R", "Space"] else heavy
@@ -235,7 +261,7 @@ func _identifiers(f) -> void:
 		var p := cam.unproject_position(unit.position+Vector3.UP*(0.8 if prone else 2.05)) - Vector2(0,radius + 5)
 		var enemy: bool = unit.team == "enemy"
 		var ink := DANGER if enemy else MINT
-		if f.me.condition == "down" and unit == f.medic and not prone:
+		if f.me and f.me.condition == "down" and unit == f.medic and not prone:
 			p = p.clamp(Vector2(55,100), size-Vector2(55,160))
 			_card(p.x-46,p.y-17,92,34)
 			_label(p.x-46,p.y+6,"救護兵",18,MINT,heavy,92,HORIZONTAL_ALIGNMENT_CENTER)
@@ -357,7 +383,7 @@ func _overlay() -> void:
 		if credits:
 			_credits(x, y)
 			return
-		_label(x+31,y+92,"訓練暫停",35,LIGHT,heavy)
+		_label(x+31,y+92,"村莊爭奪暫停" if game.village else "訓練暫停",35,LIGHT,heavy)
 		var lines := [
 			["WASD  Shift  Ctrl  X","跑步、按住慢行、按住蹲低、切換匍匐"],
 			["1 / 2 / 4 / 5","步槍、衝鋒槍、狙擊槍（F5）、輕機槍"],
@@ -373,6 +399,10 @@ func _overlay() -> void:
 				["F6    F8","顯示命中範圍、切換原版 HP／無 HP 並重開"]])
 		else:
 			lines.append(["空白鍵","切換固定靶與移動靶"])
+		if game.village:
+			lines[4] = ["Tab    T    F9","落場／觀戰（重開）、重試、返回實戰訓練"]
+			lines[8] = ["進攻","中央圈內連續 3 秒有更多可戰鬥士兵"]
+			lines[9] = ["防守","阻止攻方突破 90 秒，或令攻方失去戰力"]
 		for i in lines.size():
 			_label(x+33,y+130+i*32,lines[i][0],19,GOLD,heavy)
 			_label(x+226,y+130+i*32,lines[i][1],19,LIGHT,face)
