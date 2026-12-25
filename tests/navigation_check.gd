@@ -33,19 +33,22 @@ func run() -> void:
 			break
 		await physics_frame
 	var bounds: AABB = game.region.navigation_mesh.filter_baking_aabb
-	expect(bounds.size.x == 64 and bounds.size.z == 34, "Town measures 64 by 34 m")
-	expect(game.spawn(0, 0).distance_to(game.spawn(1, 0)) == 56, "56 m between commanders")
+	expect(bounds.position.x == -50 and bounds.end.x == 22 and bounds.position.z == -20 and bounds.end.z == 20,
+		"72 by 40 m village extends west of the flag")
+	expect(game.spawn(0, 0).length() - game.spawn(1, 0).length() >= 35, "Attackers have at least 35 m farther to march")
+	expect(range(5).any(func(i): return game.spawn(1, i).length() < Village.RADIUS), "Garrison starts on the objective")
 	for side in 2:
-		var positions: Array[Vector3] = []
-		for i in 12:
-			var spawn: Vector3 = game.spawn(side, i, 12)
-			expect(reachable(map, spawn)
-				and positions.all(func(p): return p.distance_to(spawn) > 1), "Separate navigable spawn")
-			positions.append(spawn)
+		for size in range(1, 13):
+			var positions: Array[Vector3] = []
+			for i in size:
+				var spawn: Vector3 = game.spawn(side, i, size)
+				expect(reachable(map, spawn) and positions.all(func(p): return p.distance_to(spawn) > 1),
+					"Side %d squad of %d has separate navigable spawn %d" % [side, size, i])
+				positions.append(spawn)
 	for p in game.covers:
 		expect(reachable(map, p), "Reachable cover %s" % p)
-	var scout := soldier(Vector3(18, 0, 0))
-	var destination := Vector3(6, 0, 0)
+	var scout := soldier(Vector3(-18, 0, 0))
+	var destination := Vector3(-6, 0, 0)
 	var detour := 0.0
 	for i in 540:
 		scout.steer(destination, 3.6)
@@ -91,8 +94,8 @@ func run() -> void:
 			approach.append(soldier(game.spawn(side, i, 2)))
 	var contact := INF
 	var eye := Vector3.UP * 1.65
-	for tick in 600:
-		for i in 4:
+	for tick in 720:
+		for i in 2:
 			approach[i].steer(Vector3(0, 0, -2 if i % 2 == 0 else 2), 4.55)
 		await physics_frame
 		for i in 2:
@@ -103,15 +106,16 @@ func run() -> void:
 		if is_finite(contact):
 			break
 	print("First unobstructed sightline at full run %.2f s" % contact)
-	expect(contact > 3 and contact < 8, "Both approaches delay contact without a timer")
+	expect(contact > 3 and contact < 12, "Terrain delays sight of the garrison without a timer")
 	for scout_nav in approach:
 		scout_nav.unit.queue_free()
 	await physics_frame
 	for side in 2:
 		squad.clear()
 		for i in 5:
-			squad.append(soldier(game.spawn(side, i)))
-		for step in 760:
+			var origin: Vector3 = game.spawn(side, i) if side == 0 else Vector3(5, 0, (i - 2) * 1.25)
+			squad.append(soldier(origin))
+		for step in 900:
 			for i in 5:
 				squad[i].steer(Vector3(0, 0, (i - 2) * 1.4), 4.55)
 			await physics_frame
