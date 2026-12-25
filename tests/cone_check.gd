@@ -78,16 +78,17 @@ func check_shadow(scout) -> void:
 		expect(shaded < lit * 0.75 and shaded > lit * 0.15, "Blind ground dimmed without a blackout")
 
 func check_range_fade() -> void:
-	# Observe the same unoccluded patch of ground at 44.6, 46.1 and 47.4 m.
+	# At fixed width only the sniper can show the far edge of the sight mask.
+	tap(KEY_4)
 	aim_screen(root.get_visible_rect().size * Vector2(0.01,0.5))
-	await frames(65)
+	await frames(110)
 	var levels: Array[float] = []
 	for x in [27.6, 29.1, 30.4]:
 		game.player.position = Vector3(x,0,-19)
 		await frames(3)
 		await picture("range_fade_%.1f" % x)
-		levels.append(brightness(Vector3(-17,0,-19)))
-	print("Ground at 44.6 / 46.1 / 47.4 m: ", levels)
+		levels.append(brightness(Vector3(-52,0,-19)))
+	print("Ground at 79.6 / 81.1 / 82.4 m: ", levels)
 	expect(levels[0] > levels[1] and levels[1] > levels[2] and levels[2] < levels[0] * 0.75, "Gradual dimming beyond the spotting boundary")
 
 func brightness(at: Vector3) -> float:

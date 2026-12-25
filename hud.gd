@@ -75,7 +75,7 @@ func _draw() -> void:
 		_card(26, 22, span+38, 40)
 		draw_rect(Rect2(26,22,4,40), GOLD)
 		_label(46,49,top,18,LIGHT,heavy)
-	var tips := "移向邊緣望遠     F4  %s" % ("短靶" if game.long_range else "長靶")
+	var tips := "狙擊槍貼邊望遠     F4  %s" % ("短靶" if game.long_range else "長靶")
 	if game.observing:
 		tips = _gun_name() + "    ·    視野 %d m" % game.sight_range()
 	elif f and f.show_hitboxes:
@@ -92,7 +92,7 @@ func _draw() -> void:
 		_label(size.x-230, y-32, "%05.1f s" % game.elapsed, 28, LIGHT, narrow, 190, HORIZONTAL_ALIGNMENT_RIGHT)
 		var msg := "擊倒 5 個鋼靶    ·    第一槍開始計時" if not game.shots else "空白鍵  換靶     T  重試"
 		if game.long_range and not game.shots:
-			msg = "10 – 35 m    ·    滑鼠移向上方"
+			msg = "10 – 35 m    ·    按 4 停穩再貼邊"
 		_label(0, y-33, msg, 21, LIGHT, heavy, size.x, HORIZONTAL_ALIGNMENT_CENTER)
 	if f and (f.me.condition != "ready" or f.vaulting):
 		return
@@ -362,7 +362,7 @@ func _overlay() -> void:
 			["WASD  Shift  Ctrl  X","跑步、按住慢行、按住蹲低、切換匍匐"],
 			["1 / 2 / 4 / 5","步槍、衝鋒槍、狙擊槍（F5）、輕機槍"],
 			["左鍵    R","射擊、手動換彈。衝鋒槍同輕機槍可連射"],
-			["滑鼠貼邊","望遠 45 米。狙擊槍企定 0.7 秒可望 80 米"],
+			["滑鼠貼邊","只限狙擊槍停穩 0.7 秒後推鏡至 80 米"],
 			["T    F2    F4","重試、切換實戰同靶場、長短靶場切換"]]
 		if game.field:
 			lines.append_array([

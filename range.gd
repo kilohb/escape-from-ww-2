@@ -6,9 +6,8 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 01.4.1"
-const VIEW_WIDTH := 32.0
-const SNIPER_WIDTH := 36.0
+const VERSION := "ALPHA 01.4.2"
+const VIEW_WIDTH := 45.0
 const PAN_EDGE := 0.90
 
 var player := CharacterBody3D.new()
@@ -178,14 +177,13 @@ func _move_camera(dt: float) -> void:
 	var offset := mouse - size * 0.5
 	var edge := (offset * 2.0 / size).abs()
 	var extent := maxf(edge.x, edge.y)
-	var push := smoothstep(0.50, PAN_EDGE, extent)
-	observing = pointer_seen and push > 0 and (not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting))
-	extended = observing and scoped and stance_motion <= 0
-	# Ease in from zero at the dead zone so tracking a nearby target cannot toggle the scale.
-	var width := lerpf(VIEW_WIDTH, SNIPER_WIDTH, push) if extended else VIEW_WIDTH
-	camera.size = move_toward(camera.size, width, 16.0 * dt)
+	# Preserve the range label and aimed spread without moving an ordinary gun's camera.
+	observing = pointer_seen and extent > 0.50 and (not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting))
+	var settled := scoped and stance_motion <= 0
+	var push := smoothstep(0.70, PAN_EDGE, extent)
+	extended = observing and settled and push > 0
 	var target := home
-	if observing:
+	if extended:
 		# The last 5% on each side is for fine aim, without pulling the camera back.
 		offset *= minf(1.0, PAN_EDGE / extent)
 		var ground := Vector3(offset.x, 0, offset.y / sin(deg_to_rad(PITCH))) * camera.size / size.x
@@ -193,7 +191,7 @@ func _move_camera(dt: float) -> void:
 		# Leave room for the head and reticle, plus the HUD when looking down.
 		var margin := 1.5 + maxf(0, direction.z) * 3.0
 		target = home.lerp(direction * maxf(0, sight_range() + margin - ground.length()), push)
-	pan = pan.move_toward(pan.lerp(target, 1.0 - exp(-18.0 * dt)), 108.0 * dt)
+	pan = pan.move_toward(pan.lerp(target, 1.0 - exp(-18.0 * dt)), 108.0 * dt) if settled else home
 	marker.position = Vector3(player.position.x, 0, player.position.z)
 	marker.scale = Vector3.ONE * maxf(1.0, 20.0 * camera.size / size.x)
 	camera.position = Vector3(player.position.x, avatar.STANDING_BORE, player.position.z) + camera.basis.z * 32.0 + pan
@@ -523,7 +521,8 @@ func _aim_at_cursor(dt: float) -> void:
 	aim_distance = Vector2(offset.x, offset.z).length()
 	spread = (gun.aimed if observing else gun.spread) + stance_motion * gun.moving + heat * gun.hot
 	if gun.has("far_spread"):
-		spread += gun.far_spread * smoothstep(20.0, 30.0, origin.distance_to(aim))
+		# A level shot can reach a detected soldier well beyond the cursor.
+		spread += gun.far_spread * smoothstep(20.0, 30.0, aim_distance)
 	if avatar.low_profile():
 		spread *= gun.get("prone_spread", 1.0)
 	if crouching:

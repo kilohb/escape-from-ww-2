@@ -80,10 +80,10 @@ func check_range() -> void:
 	game.props._box_collision(wall, Vector3(8, 6, 0.25))
 	aim_screen(root.get_visible_rect().size * Vector2(0.5, 0.04))
 	await frames(45)
-	await track(enemy.avatar.head_center())
+	await aim_along_lane(enemy)
 	print("45 m cursor ", game.reticle(), " projected ", game.camera.unproject_position(enemy.avatar.head_center()))
 	var first: Dictionary = game.shot_trace(0)
-	expect(first.collider == enemy and game.on_target and game.aim_chance() == 0, "Visible 45 m contact, MP 40 has zero chance")
+	expect(enemy.visible and first.collider == enemy and game.on_target and game.aim_chance() == 0, "Detected 45 m contact, MP 40 has zero chance")
 	var before: int = game.rng.state
 	var result: Dictionary = f.trial_shot(first, game.origin, true)
 	expect(result.collider == wall and game.rng.state == before, "No out-of-range roll and the wall behind both targets still takes the shot")
@@ -96,7 +96,7 @@ func check_range() -> void:
 	enemy.position = game.player.position + Vector3.FORWARD * 20
 	back.position = game.player.position + Vector3.FORWARD * 34 + Vector3.RIGHT * 0.66
 	await frames(5)
-	await track(enemy.avatar.head_center())
+	await aim_along_lane(enemy)
 	first = game.shot_trace(0)
 	expect(first.collider == enemy and is_equal_approx(game.aim_chance(), 0.12), "Reticle and 20 m MP 40 chance agree")
 	game.rng.seed = 1939

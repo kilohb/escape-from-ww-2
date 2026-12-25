@@ -14,6 +14,16 @@ func observe(held: bool) -> void:
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
 
+# Keep the cursor on screen. A level shot from the offset shoulder can
+# continue along the same line towards a detected, offscreen contact.
+func aim_along_lane(unit) -> void:
+	var start: Vector3 = game.player.position + Vector3.UP * game.avatar.STANDING_BORE
+	var end: Vector3 = unit.position + Vector3.UP * game.avatar.STANDING_BORE
+	start += start.direction_to(end).cross(Vector3.UP) * 0.13
+	point(start.move_toward(end, 11.0))
+	await frames(4)
+	expect(root.get_visible_rect().has_point(game.mouse), "Aim down lane inside viewport")
+
 func picture(file: String) -> void:
 	if DisplayServer.get_name() != "headless":
 		await process_frame
@@ -43,13 +53,13 @@ func run() -> void:
 	expect(game.field.show_hitboxes and not distant.visible, "Debug outlines only on visible subjects")
 	await picture("hitboxes")
 	tap(KEY_F6)
-	aim_screen(screen * Vector2(0.5,0.16))
+	aim_screen(screen * Vector2(0.5,0.02))
 	await frames(2)
-	expect(home.distance_to(game.camera.position) < 4, "Pan starts smoothly")
+	expect(home == game.camera.position, "Rifle stays still at screen edge")
 	await frames(45)
-	expect(game.observing and middle.visible and not distant.visible, "Rifle auto-pan reveals no hidden subjects")
-	expect(game.camera.size == width, "Ordinary pan preserves scale")
-	expect(home.z - game.camera.position.z > 9, "Rifle looks ahead without a button")
+	expect(game.observing and middle.visible and not distant.visible, "Rifle aim reveals no hidden subjects")
+	expect(game.camera.size == width, "Rifle preserves scale")
+	expect(home == game.camera.position and not game.extended, "Held rifle aim never pans")
 	var focus: Vector3 = game.camera.position
 	await frames(30)
 	expect(focus.distance_to(game.camera.position) < 0.003, "Fixed mouse has no camera drift")
@@ -59,17 +69,17 @@ func run() -> void:
 	observe(false)
 	await frames(3)
 	expect(game.observing and focus.distance_to(game.camera.position) < 0.003, "Right release does not reset the view")
-	await track(middle.avatar.head_center())
+	await aim_along_lane(middle)
 	expect(game.shot_trace(0).collider == middle, "Rifle sight can reach 18 m")
 	await picture("rifle_ads")
 	tap(KEY_2)
-	aim_screen(screen * Vector2(0.5,0.16))
+	aim_screen(screen * Vector2(0.5,0.02))
 	await frames(44)
 	expect(game.camera.position.distance_to(focus) < 0.02 and middle.visible, "SMG uses the same lookout as the rifle")
-	await track(game.field.units[11].avatar.body_center())
+	await aim_along_lane(game.field.units[11])
 	expect(game.field.units[11].visible and game.shot_trace(0).collider == game.field.units[11], "SMG reaches exposed 30 m sentry")
 	await picture("smg_ads")
-	aim_screen(screen * Vector2(0.5,0.16))
+	aim_screen(screen * Vector2(0.5,0.04))
 	await frames(35)
 	tap(KEY_F5)
 	await frames(2)
@@ -77,15 +87,15 @@ func run() -> void:
 	await frames(39)
 	expect(game.camera.size == width and game.camera.position.distance_to(focus) < 0.02 and not distant.visible, "No extra reach at tick 41")
 	await frames(1)
-	expect(game.extended and game.camera.size > width and game.camera.size < width + 0.5, "Scope begins widening on tick 42")
+	expect(game.extended and game.camera.size == width and game.camera.position.z < home.z, "Scope starts panning at fixed width on tick 42")
 	await frames(4)
 	expect(game.extended and game.sight_angle() == 60 and distant.visible, "Still sniper narrows view and sees through grass")
-	expect(home.z - game.camera.position.z > home.z - focus.z and focus.distance_to(game.camera.position) < 10, "Sniper pushes gently past the former limit")
+	expect(home.z - game.camera.position.z > 4 and focus.distance_to(game.camera.position) < 10, "Sniper pushes gently past the former limit")
 	var aim_error: Vector2 = game.camera.unproject_position(game.aim) - game.reticle()
 	print("Pan cursor error in viewport pixels: ", aim_error)
 	# Fractional viewport scaling can round the project/unproject round trip.
 	expect(aim_error.length() < 0.5, "Cursor and shot agree within half a pixel during pan")
-	await frames(40)
+	await frames(70)
 	focus = game.camera.position
 	await frames(24)
 	expect(game.camera.position.distance_to(focus) < 0.01, "Sniper view stable with held mouse")
@@ -93,11 +103,11 @@ func run() -> void:
 	expect(distant.visible and game.shot_trace(0).collider == distant, "Grass target visible and reachable from spawn")
 	await picture("scope_ads")
 	aim_screen(screen * 0.5)
-	await frames(42)
+	await frames(75)
 	expect(not game.extended and game.reticle() == game.mouse, "Centre cursor cancels extension")
 	expect(not distant.visible and home.distance_to(game.camera.position) < 0.01 and game.camera.size == width, "Centre cursor restores camera and width")
 	for sign_x in [-1,1]:
-		aim_screen(screen * Vector2(0.5 + sign_x * 0.36,0.5))
+		aim_screen(screen * Vector2(0.5 + sign_x * 0.46,0.5))
 		var before: Vector3 = game.camera.position
 		await frames(2)
 		expect(before.distance_to(game.camera.position) < 4, "Bound abrupt reversal speed")
@@ -125,12 +135,14 @@ func run() -> void:
 	# A hidden enemy must not shorten the grey preview or snap its height.
 	# It's still possible to hit a target with unaimed fire.
 	var guard = game.field.units[7]
+	game.player.position = game.field.BRUSH + Vector3.BACK * 13
 	guard.position = game.field.BRUSH + Vector3(-0.95,0,0)
 	await frames(3)
 	await track(guard.avatar.head_center())
 	expect(not guard.visible and not game.on_target, "Hidden guard has no aiming hint")
 	expect(game.aim.distance_to(guard.avatar.head_center()) > 0.15, "No hidden depth assist")
-	guard.position = game.SPAWN + Vector3(0,0,-14)
+	game.player.position = game.SPAWN
+	guard.position = game.SPAWN + Vector3(0,0,-12)
 	var front = game.field.units[2]
 	front.position = game.SPAWN + Vector3(0,0,-6)
 	await frames(3)

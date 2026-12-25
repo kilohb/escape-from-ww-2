@@ -49,11 +49,11 @@ func aim_screen(pos: Vector2) -> void:
 func point(p: Vector3) -> void:
 	aim_screen(game.camera.unproject_position(p))
 
-# The camera follows the pointer outside the central dead zone. Track a
+# A settled sniper follows the pointer near the edge of the screen. Track a
 # stationary world target with small corrections, keeping the pointer on screen.
 func track(pos: Vector3) -> void:
 	var bounds := root.get_visible_rect()
-	for step in 70:
+	for step in (100 if game.scoped else 70):
 		var target: Vector2 = game.camera.unproject_position(pos)
 		var cursor: Vector2 = game.mouse + (target - game.reticle()) * 0.12
 		aim_screen(cursor.clamp(Vector2.ONE, bounds.size - Vector2.ONE))
