@@ -134,6 +134,7 @@ func snapshot(side: int) -> Dictionary:
 			"weapon": game.weapon if u == me else u.weapon, "manual": u == me,
 			"kits": stock.medkit if u == me else u.kits,
 			"ammo": game.ammo[game.weapon] if u == me else u.ammo, "visible": visible,
+			"motion": game.stance_motion if u == me else u.motion, "heat": game.heat if u == me else u.heat,
 			"suppressed_from": u.suppressed_from, "suppressed_age": u.suppressed_age,
 			"suppression": u.suppression, "vest": u.vest, "helmet": u.helmet})
 	for u: Fighter in seen.values():
@@ -190,10 +191,12 @@ func _decide(side: int) -> void:
 		var id = order.get("fire_target")
 		if id is int and id in state.squad[u.slot].visible:
 			u.intent.fire_target = fighters[id]
+			if order.get("delay") is float:
+				u.fire_delay = maxf(u.fire_delay, clampf(order.delay, 0, 0.2))
 		u.intent.peek = order.get("peek") == true
 		var point = order.get("throw_target")
 		if point is Vector3 and point.is_finite():
-			_throw(u, Vector3(point.x, 0, point.z))
+			u.intent.throw_target = Vector3(point.x, 0, point.z)
 
 func _throw(u: Fighter, point: Vector3) -> void:
 	if u.condition != "ready" or u.avatar.treating or u.grenades <= 0 or u.grenade_cd > 0.00001:
@@ -204,7 +207,6 @@ func _throw(u: Fighter, point: Vector3) -> void:
 	var rest := thrower.landing(start, point)
 	if rest.distance_to(point) > 2.0 or u.position.distance_to(rest) <= 4.0 or not safe_throw(rest, u):
 		return
-	u.avatar.rotation.y = atan2(start.x - point.x, start.z - point.z)
 	thrower.launch(start, point, "grenade", false)
 	u.grenades -= 1
 	u.grenade_cd = 6.0
@@ -228,10 +230,17 @@ func act(dt: float) -> void:
 		var target: Fighter = u.intent.get("fire_target")
 		if target and not _sees(u, target):
 			target = null
-		_aid(u, dt, target == null and u.toss_left <= 0 and not thrower.live_grenades.any(
+		var toss: Vector3 = u.intent.get("throw_target", Vector3.INF)
+		_aid(u, dt, target == null and not toss.is_finite() and u.toss_left <= 0 and not thrower.live_grenades.any(
 			func(bomb): return u.position.distance_to(bomb) < 4.7))
+		if toss.is_finite():
+			u.follow(dt, toss, true)
+			if u.facing(toss):
+				_throw(u, toss)
+				u.intent.erase("throw_target")
+			continue
 		u.follow(dt, target.position if target else u.position, target != null)
-		if target:
+		if target and u.facing(target.position):
 			_shoot(u, target)
 	_first = 1 - _first
 	_score(dt)

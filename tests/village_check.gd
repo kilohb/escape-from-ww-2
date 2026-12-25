@@ -29,6 +29,8 @@ func run() -> void:
 	expect(game.field.strength == [formation.attack, formation.defend], "Configured attack and defence sizes")
 	expect(not game.player.visible and not game.marker.visible and not game.veil.visible, "No phantom player in overview")
 	expect(game.camera.size >= 64 and game.scenery.houses.size() == 8, "Village framing and farmhouse shadows")
+	# F9 creates the first battle before switch_scene can seed the controller.
+	tap(KEY_T)
 	await frames(130)
 	expect(game.field.first_fire < 0, "Both sides deploy before contact")
 	await frames(550)

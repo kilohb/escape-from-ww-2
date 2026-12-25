@@ -108,7 +108,9 @@ func run() -> void:
 	b.grenades = 0
 	a.grace = 0.8
 	b.grace = 0.8
-	await frames(38)
+	await frames(13)
+	expect(a.shots + b.shots == 0, "No shot before either soldier has reacted")
+	await frames(39)
 	expect(a.shots > 0 and b.shots > 0 and game.first_fire >= 0, "1v1 autonomous crossfire")
 	expect(a.ammo == 4 and b.ammo == 4, "Shared Kar magazine and cycle")
 	await frames(360)

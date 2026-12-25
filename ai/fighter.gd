@@ -84,6 +84,9 @@ func can_shoot() -> bool:
 	braced = Guns.braced(self)
 	return Guns.can_fire(weapon, avatar.low_profile(), braced)
 
+func facing(point: Vector3) -> bool:
+	return -avatar.basis.z.dot(position.direction_to(point)) >= 0.98
+
 func follow(dt: float, target: Vector3, firing: bool) -> void:
 	var gun: Dictionary = Guns.GUNS[weapon]
 	heat = move_toward(heat, 0, dt * Guns.COOLING)
@@ -100,7 +103,7 @@ func follow(dt: float, target: Vector3, firing: bool) -> void:
 	nav.steer(intent.get("move_target", position), speed * gun.get("speed", 1.0) if active else 0.0)
 	var toward := target - position if firing else velocity
 	if toward.length_squared() > 0.01:
-		avatar.rotation.y = atan2(-toward.x, -toward.z)
+		avatar.rotation.y = rotate_toward(avatar.rotation.y, atan2(-toward.x, -toward.z), dt * 6.0)
 	if active:
 		if reload_left > 0:
 			reload_left = maxf(0, reload_left - dt)

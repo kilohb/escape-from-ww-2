@@ -6,7 +6,11 @@ const STEP := 1.0 / 60.0
 func run() -> void:
 	var map := Battle.Village.new()
 	root.add_child(map)
-	await frames(4)
+	for i in 120:
+		await physics_frame
+		var nav := map.region.get_navigation_map()
+		if NavigationServer3D.map_get_iteration_id(nav) > 0 and NavigationServer3D.map_get_closest_point_owner(nav, Vector3.ZERO).is_valid():
+			break
 	var options := Battle.formation_options(["--attack=6", "--defend=5", "--attack_commander=3", "--defend_commander=2"])
 	expect(Battle.formation_options(["--attack=0"]).is_empty() and Battle.formation_options(["--defend=13"]).is_empty(), "Invalid squad sizes")
 	game = Battle.new()
@@ -74,6 +78,12 @@ func grenades(a: Battle.Fighter, target: Battle.Fighter) -> void:
 	var ally: Battle.Fighter = game.fighters[1]
 	place(a, -5)
 	place(target, 5)
+	a.avatar.rotation.y = PI / 2
+	a.follow(STEP, target.position, true)
+	expect(a.avatar.rotation.y != PI / 2 and not a.facing(target.position), "Turning to a target behind takes time")
+	for i in 32:
+		a.follow(STEP, target.position, true)
+	expect(a.facing(target.position), "A completed turn brings the gun to bear")
 	place(ally, 1)
 	game._throw(a, target.position)
 	ally.down(false)
@@ -83,6 +93,10 @@ func grenades(a: Battle.Fighter, target: Battle.Fighter) -> void:
 	game._throw(a, a.position + Vector3.RIGHT * 16.1)
 	expect(a.grenades == 2, "Reject out-of-range throw")
 	game._decide(0)
+	expect(a.grenades == 2, "No instant throw at first contact")
+	game.remaining -= 0.8
+	game.act(STEP)
+	expect(a.grenades == 1 and game.throws == 1, "Astra throws after reacting to the target")
 	game._throw(a, target.position)
 	expect(a.grenades == 1 and a.grenade_cd == 6 and game.throws == 1, "Astra throws once and observes cooldown")
 	await frames(57)

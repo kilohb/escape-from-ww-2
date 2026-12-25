@@ -9,7 +9,7 @@ extends RefCounted
 #   manual, is_commander (slot 0), braced (low support), in_cover (crouched on it): bool,
 #   grenades: int, grenade_cd: float,
 #   condition: ready/down/stun/dead, ammo, kits, vest, helmet: int,
-#   weapon: int (index in WeaponData.GUNS),
+#   weapon: int (index in WeaponData.GUNS), motion, heat: float [0, 1],
 #   suppression: float [0, 1], visible: Array of enemy IDs in own sight.
 #   suppressed_from: last near-shot origin (Vector3.ZERO if none), suppressed_age: seconds or INF.
 # state.enemies: squad contacts with id, position, condition, in_cover (near low cover).
@@ -25,6 +25,7 @@ extends RefCounted
 #   move_target: Vector3 (own position to stop)
 #   stance: "stand" / "crouch" / "prone"
 #   fire_target: int (one of that soldier's visible IDs, or -1 to hold fire)
+#   delay: optional float, defer this shot by up to 0.2 s within the decision interval
 #   order: "attack" / "defend" / "ambush"
 #   throw_target: Vector3 or null, peek: bool (rise, burst, duck at low cover)
 # Approach a downed ally standing with fire_target = -1 to give aid.
