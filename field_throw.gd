@@ -1,19 +1,26 @@
 extends Node3D
 
-signal burst(point: Vector3, kind: String)
+signal burst(point: Vector3, kind: String, credit: bool)
 
 const STEPS := 20
+const FRAG_RANGE := 16.0
+const FUSE := 1.2
+var live_grenades: Array[Vector3] = []
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 
 # The range has a flat floor. Preview and flight use the very same segments
 # so a blocked throw ends on the near face of cover, never beyond it.
-func _path(origin: Vector3, desired: Vector3) -> PackedVector3Array:
+func _path(origin: Vector3, desired: Vector3, kind: String) -> PackedVector3Array:
+	var frag := kind == "grenade"
 	var flat := desired - origin
 	flat.y = 0.0
-	var end := origin + flat.limit_length(10.0)
-	end.y = 0.08
+	flat = flat.limit_length(FRAG_RANGE if frag else 10.0)
+	var end := origin + flat
+	end.y = 0.11 if frag else 0.08
+	# Reserve the final five percent of travel for two diminishing skips.
+	var touch := end - flat * 0.05 if frag else end
 	var lift := 0.68 + 0.11 * origin.distance_to(end)
 	var points := PackedVector3Array([origin])
 	var query := PhysicsRayQueryParameters3D.create(origin, end, 1)
@@ -22,19 +29,33 @@ func _path(origin: Vector3, desired: Vector3) -> PackedVector3Array:
 	for i in range(1, STEPS + 1):
 		var t := float(i) / STEPS
 		query.from = points[-1]
-		query.to = origin.lerp(end, t) + Vector3.UP * (4.0 * lift * t * (1.0 - t))
+		query.to = origin.lerp(touch, t) + Vector3.UP * (4.0 * lift * t * (1.0 - t))
 		var hit := space.intersect_ray(query)
 		if not hit.is_empty():
-			points.append(hit.position + hit.normal * 0.06)
+			points.append(hit.position + hit.normal * (0.11 if frag else 0.06))
+			if frag:
+				# Drop along the near face instead of hanging in mid-air after a wall hit.
+				query.from = points[-1]
+				query.to = Vector3(query.from.x, 0.11, query.from.z)
+				var floor_hit := space.intersect_ray(query)
+				end = floor_hit.position + Vector3.UP * 0.11 if floor_hit else query.to
+				if points[-1].y > end.y + 0.01:
+					points.append(end)
+				else:
+					end = points[-1]
 			break
 		points.append(query.to)
+	if frag:
+		query.from = points[-1]
+		query.to = end
+		points.append(end if query.from == end or space.intersect_ray(query).is_empty() else query.from)
 	return points
 
-func landing(origin: Vector3, desired: Vector3) -> Vector3:
-	return _path(origin, desired)[-1]
+func landing(origin: Vector3, desired: Vector3, kind := "grenade") -> Vector3:
+	return _path(origin, desired, kind)[-1]
 
-func launch(origin: Vector3, desired: Vector3, kind: String) -> void:
-	var path := _path(origin, desired)
+func launch(origin: Vector3, desired: Vector3, kind: String, credit := true) -> void:
+	var path := _path(origin, desired, kind)
 	var flash := kind == "flash"
 	var shell := MeshInstance3D.new()
 	var cylinder := CylinderMesh.new()
@@ -53,13 +74,31 @@ func launch(origin: Vector3, desired: Vector3, kind: String) -> void:
 	band.mesh = box
 	shell.add_child(band)
 	band.position.y = 0.11
-	var dt := (0.38 + minf(origin.distance_to(desired), 10.0) * 0.046) / STEPS
+	var dt := (0.38 + minf(origin.distance_to(desired), 10.0 if flash else FRAG_RANGE) * 0.046) / STEPS
 	var flight := shell.create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
-	for i in range(1, path.size()):
-		flight.tween_property(shell, "position", path[i], dt)
-		flight.parallel().tween_property(shell, "rotation:x", i * 0.54, dt)
+	var touch := path.size() - (1 if flash else 2)
+	for i in range(1, touch + 1):
+		var duration := dt
+		if not flash and i == touch and path[i-1].y - path[i].y > 0.6:
+			duration = sqrt(2.0 * (path[i-1].y - path[i].y) / 9.81)
+		flight.tween_property(shell, "position", path[i], duration)
+		flight.parallel().tween_property(shell, "rotation:x", i * 0.54, duration)
+	if not flash:
+		var rest := path[-1]
+		flight.tween_callback(func(): live_grenades.append(rest))
+		var delay := FUSE
+		var start := path[touch]
+		for half_time: float in [0.21, 0.12]:
+			var stop := start.lerp(rest, 0.72) if half_time > 0.15 else rest
+			var peak := start.lerp(stop, 0.5) + Vector3.UP * (4.905 * half_time * half_time)
+			flight.tween_property(shell, "position", peak, half_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			flight.tween_property(shell, "position", stop, half_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			start = stop
+			delay -= 2.0 * half_time
+		flight.tween_interval(delay)
+		flight.tween_callback(func(): live_grenades.erase(rest))
 	flight.tween_callback(shell.queue_free)
-	flight.tween_callback(_impact.bind(path[-1], kind))
+	flight.tween_callback(_impact.bind(path[-1], kind, credit))
 
 func _paint(tint: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
@@ -67,7 +106,7 @@ func _paint(tint: Color) -> StandardMaterial3D:
 	mat.albedo_color = tint
 	return mat
 
-func _impact(point: Vector3, kind: String) -> void:
+func _impact(point: Vector3, kind: String, credit: bool) -> void:
 	var flash := kind == "flash"
 	var tone := Color("c3efff") if flash else Color("ffbb52")
 	var light := OmniLight3D.new()
@@ -81,9 +120,11 @@ func _impact(point: Vector3, kind: String) -> void:
 	fade.tween_callback(light.queue_free)
 	_spray(point, tone, 0.074, 9.0, 0.38)
 	_spray(point, Color("f5f7ef") if flash else Color("b79b72"), 0.27, 3.8, 0.67)
-	burst.emit(point, kind)
+	if not flash:
+		_spray(point, Color("756b5a"), 0.6, 2.4, 1.25, true)
+	burst.emit(point, kind, credit)
 
-func _spray(point: Vector3, tint: Color, width: float, speed: float, duration: float) -> void:
+func _spray(point: Vector3, tint: Color, width: float, speed: float, duration: float, dust := false) -> void:
 	var p := CPUParticles3D.new()
 	p.one_shot = true
 	p.explosiveness = 1.0
@@ -91,20 +132,37 @@ func _spray(point: Vector3, tint: Color, width: float, speed: float, duration: f
 	p.lifetime = duration
 	p.direction = Vector3.UP
 	p.spread = 86.0
-	p.gravity = Vector3.DOWN * 12.0
+	p.gravity = Vector3.UP * 0.4 if dust else Vector3.DOWN * 12.0
 	p.initial_velocity_min = speed * 0.48
 	p.initial_velocity_max = speed
 	p.angular_velocity_max = 330.0
 	p.scale_amount_min = 0.4
 	p.scale_amount_max = 1.3
 	p.scale_amount_curve = Curve.new()
-	p.scale_amount_curve.add_point(Vector2(0, 1))
-	p.scale_amount_curve.add_point(Vector2(1, 0))
-	var box := BoxMesh.new()
-	box.size = Vector3(width, width * 1.5, width)
-	box.material = _paint(tint)
-	p.mesh = box
+	var mat := _paint(tint)
+	if dust:
+		p.scale_amount_curve.add_point(Vector2(0, 0.2))
+		p.scale_amount_curve.add_point(Vector2(1, 1))
+		var cloud := SphereMesh.new()
+		cloud.radial_segments = 8
+		cloud.rings = 4
+		cloud.radius = width
+		cloud.height = width * 1.4
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.vertex_color_use_as_albedo = true
+		p.color_ramp = Gradient.new()
+		p.color_ramp.colors = PackedColorArray([Color(1,1,1,0.55), Color(1,1,1,0)])
+		cloud.material = mat
+		p.mesh = cloud
+	else:
+		p.scale_amount_curve.add_point(Vector2(0, 1))
+		p.scale_amount_curve.add_point(Vector2(1, 0))
+		var box := BoxMesh.new()
+		box.size = Vector3(width, width * 1.5, width)
+		box.material = mat
+		p.mesh = box
 	p.finished.connect(p.queue_free)
-	add_child(p)
+	# One-shot particles can emit as soon as they enter the tree.
 	p.position = point
+	add_child(p)
 	p.emitting = true

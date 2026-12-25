@@ -237,7 +237,7 @@ func interact(dt: float) -> void:
 		return
 	var desired := _ground_aim()
 	if kit != "medkit":
-		target_point = thrower.landing(game.origin, desired)
+		target_point = thrower.landing(game.origin, desired, kit)
 	if not game.trigger and not game.tapped:
 		cancel_treatment()
 		return
@@ -250,6 +250,9 @@ func interact(dt: float) -> void:
 	if kit == "medkit":
 		_treat(dt)
 	elif game.tapped:
+		if kit == "grenade" and not safe_throw(target_point, me):
+			say("落點 4 米內有友軍", 0.9)
+			return
 		thrower.launch(game.origin, desired, kit)
 		stock[kit] -= 1
 		toss_left = 0.32
@@ -446,22 +449,41 @@ func _noise(source: Vector3, reach: float) -> void:
 		if source.distance_to(unit.position) <= reach:
 			_alert(unit)
 
-func _burst(point: Vector3, kind: String) -> void:
+func safe_throw(point: Vector3, thrower_unit: Soldier) -> bool:
+	for unit in units + [me]:
+		if not unit or unit == thrower_unit or unit.condition == "dead":
+			continue
+		if (unit.team == "enemy") == (thrower_unit.team == "enemy"):
+			var offset: Vector3 = point - unit.position
+			if Vector2(offset.x, offset.z).length_squared() <= 16.0:
+				return false
+	return true
+
+func _burst(point: Vector3, kind: String, credit := true) -> void:
 	var flash := kind == "flash"
 	_noise(point, 12.0)
 	for unit in units + [me]:
-		if unit.team not in ["player", "enemy"] or unit.condition == "dead":
+		if not unit or unit.condition == "dead" or (flash and unit.team not in ["player", "enemy"]):
 			continue
-		if point.distance_to(unit.position) > (4.1 if flash else 3.2):
+		var offset: Vector3 = point - unit.position
+		var distance := offset.length() if flash else Vector2(offset.x, offset.z).length()
+		if distance > (4.1 if flash else 3.5):
 			continue
 		if not _clear(point, unit.avatar.body_center()):
 			continue
 		if flash:
 			unit.stun(2.5)
-		elif unit == me:
-			me.hit(175 * _incoming(), false, false, false, 1.0, true)
 		else:
-			_strike(unit, 200, false, false, 1.0, true)
+			unit.suppression = 1.0
+			var credited: bool = credit and unit.team == "enemy"
+			if distance <= 2.0:
+				if unit.vest < 2:
+					unit.can_down = false
+				unit.hit(200, false, credited, false, 2.0, true)
+			elif unit.condition != "down":
+				unit.down(credited)
+			if credited and game:
+				game.hit_time = 0.18
 
 func _incoming() -> float:
 	return 0.6 if difficulty == 0 else 1.0

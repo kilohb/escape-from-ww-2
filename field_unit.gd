@@ -23,6 +23,7 @@ var grace := 0.0
 var alert := false
 var fire_delay := 0.0
 var muzzle_kick := 0.0
+var suppression := 0.0
 var player_credit := false
 var protection := 0.0
 var can_down := false
@@ -93,6 +94,7 @@ func aim_depth(contact: Dictionary, ray: Vector3) -> Vector3:
 	return contact.position - ray * contact.normal.dot(ray) * radius
 
 func tick(dt: float) -> void:
+	suppression = maxf(0, suppression - dt * 0.24)
 	grace = maxf(0, grace - dt)
 	fire_delay = preload("res://weapon_data.gd").cooldown_step(fire_delay, dt)
 	muzzle_kick = maxf(0, muzzle_kick - dt * 6)
