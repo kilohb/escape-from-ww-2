@@ -113,8 +113,6 @@ func _battle(f) -> void:
 
 func _training(f) -> void:
 	var title: String = "實戰訓練    ·    "+LEVELS[f.difficulty] if f else ("移動靶" if game.moving_targets else "固定靶")
-	if f and game.no_hp:
-		title += "    ·    無 HP"
 	if game.long_range:
 		title = "長距離    ·    " + title
 	var top := title+"     /     F1  操作     F2  "+("靶場" if f else "實戰訓練")+"     F9  波蘭一村"
@@ -191,14 +189,9 @@ func _field_status(f) -> void:
 	_label(x+190,y-1,"Q  切換",17,MUTED,heavy)
 	var me = f.me
 	x = size.x*0.54
-	if game.no_hp:
-		_label(x,y,"盔  %d     甲  %d" % [me.helmet,me.vest],21,LIGHT,heavy)
-		var status := "餘 %d 層" % (me.vest_hits_left + 1) if me.vest else "無甲"
-		_label(x+155,y,status,18,MINT if me.vest == 2 else GOLD,heavy)
-	else:
-		_label(x,y,"生命",20,LIGHT,heavy)
-		_label(x+52,y+1,str(maxi(0, ceili(me.hp))),28,MINT if me.hp>40 else DANGER,narrow)
-		_label(x+135,y,"盔  %d     甲  %d" % [me.helmet,me.vest],21,LIGHT,heavy)
+	_label(x,y,"盔  %d     甲  %d" % [me.helmet,me.vest],21,LIGHT,heavy)
+	var status := "餘 %d 層" % (me.vest_hits_left + 1) if me.vest else "無甲"
+	_label(x+155,y,status,18,MINT if me.vest == 2 else GOLD,heavy)
 	_label(size.x-349,y,"EXP  %d      RP  %d" % [f.exp,f.rp],25,GOLD,narrow,309,HORIZONTAL_ALIGNMENT_RIGHT)
 	match me.condition:
 		"dead":
@@ -344,11 +337,13 @@ func _reticle() -> void:
 	if game.blocked or game.on_target:
 		draw_circle(impact,5.4,SHADOW)
 		draw_circle(impact,3.5,Color("d9d9d2"))
-	var extent := clampf(mouse.distance_to(near)*tan(game.spread),6.0,75.0)
-	if game.field and game.no_hp:
+	var extent: float
+	if game.field:
 		extent = lerpf(29.0, 5.0, game.aim_chance())
 		draw_arc(mouse, extent, 0, TAU, 48, SHADOW, 2.5, true)
 		draw_arc(mouse, extent, 0, TAU, 48, LIGHT, 1.0, true)
+	else:
+		extent = clampf(mouse.distance_to(near)*tan(game.spread),6.0,75.0)
 	for dir in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
 		var a: Vector2 = mouse+dir*extent
 		var b: Vector2 = a+dir*10
@@ -362,7 +357,7 @@ func _reticle() -> void:
 		var dist: float = game.aim_distance
 		var side := 1.0 if mouse.x < size.x-155 else -1.0
 		var label := mouse + Vector2(side * maxf(87,extent+57), 6)
-		var beyond: bool = game.field != null and game.no_hp and dist > game.WeaponData.GUNS[game.weapon].max_range
+		var beyond: bool = game.field != null and dist > game.WeaponData.GUNS[game.weapon].max_range
 		var text := "%.1f m" % dist + ("   0%" if beyond else "")
 		_label(label.x-48,clampf(label.y, 20, size.y-78),text,17,LIGHT,narrow,96,HORIZONTAL_ALIGNMENT_CENTER)
 		_player_arrow(near)
@@ -400,7 +395,7 @@ func _overlay() -> void:
 				["3    Q","裝備副手、切換急救包或投擲物"],
 				["左鍵","按住救起圈內傷兵，或點一下投擲"],
 				["B    F3","更換護甲、切換難度，兩者均會重開訓練"],
-				["F6    F8","顯示命中範圍、切換原版 HP／無 HP 並重開"]])
+				["F6","顯示命中範圍"]])
 		else:
 			lines.append(["空白鍵","切換固定靶與移動靶"])
 		if game.village:

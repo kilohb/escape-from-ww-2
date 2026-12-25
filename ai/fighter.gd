@@ -38,7 +38,7 @@ func deploy(commander_gun: int, random: RandomNumberGenerator, model = null) -> 
 	peek_out = random.randf_range(0.22, 0.32)
 	ammo = Guns.GUNS[weapon].mag
 	reserve = Guns.GUNS[weapon].reserve
-	setup("player" if model else ("ally" if side == 0 else "enemy"), int(slot < 2), model, true, random)
+	setup("player" if model else ("ally" if side == 0 else "enemy"), int(slot < 2), model, random)
 	add_child(nav)
 	avatar.rotation.y = -PI / 2 if side == 0 else PI / 2
 	avatar.set_scope(weapon == 2)

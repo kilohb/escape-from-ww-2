@@ -303,7 +303,7 @@ func _shoot(u: Fighter, target: Fighter) -> void:
 	_suppress(u.side, start, end, u.weapon)
 	if victim and victim.position.distance_to(u.position) <= gun.max_range:
 		var head: bool = hit.shape == 0
-		victim.hit(gun.head_damage if head else gun.damage, head, false, false, gun.armor_power, gun.get("heavy", false))
+		victim.hit(head, false, false, gun.armor_power, gun.get("heavy", false))
 	if game:
 		if AudioServer.get_driver_name() != "Dummy":
 			game.sounds.enemy_fire(start)

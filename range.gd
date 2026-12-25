@@ -70,7 +70,6 @@ var start_in_field := true
 var field
 var armor_level := 1
 var difficulty := 1
-var no_hp := true
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -259,7 +258,7 @@ func _input(e: InputEvent) -> void:
 			if e.keycode == KEY_T:
 				switch_mode(true)
 				return
-			if spectating or field.winner >= 0 or e.keycode in [KEY_F2, KEY_F3, KEY_F4, KEY_F8, KEY_B]:
+			if spectating or field.winner >= 0 or e.keycode in [KEY_F2, KEY_F3, KEY_F4, KEY_B]:
 				return
 		match e.keycode:
 			KEY_F2:
@@ -273,12 +272,6 @@ func _input(e: InputEvent) -> void:
 			KEY_F6:
 				if field:
 					field.show_hitboxes = not field.show_hitboxes
-				return
-			KEY_F8:
-				if field:
-					no_hp = not no_hp
-					switch_mode(true)
-					field.say("無 HP" if no_hp else "原版 HP")
 				return
 			KEY_T:
 				switch_mode(field != null)
@@ -405,9 +398,9 @@ func switch_mode(active: bool) -> void:
 		camera.size = VIEW_WIDTH
 		if spectating:
 			var screen := get_viewport().get_visible_rect().size
-			camera.size = maxf(66.0, 36.0 * sin(deg_to_rad(PITCH)) * screen.x / screen.y)
+			camera.size = maxf(scenery.span.x + 2, (scenery.span.y + 2) * sin(deg_to_rad(PITCH)) * screen.x / screen.y)
 			player.position = Vector3.ZERO
-			camera.position = camera.basis.z * 32.0
+			camera.position = scenery.midpoint + camera.basis.z * 32.0
 		else:
 			_move_camera(1.0)
 		return
@@ -574,16 +567,15 @@ func _aim_at_cursor(dt: float) -> void:
 	# The preview trace excludes concealed soldiers. Never leak their range.
 	var offset: Vector3 = (trace.collider.position if trace.collider is Soldier else aim) - player.position
 	aim_distance = Vector2(offset.x, offset.z).length()
+	if field:
+		return
 	spread = (gun.aimed if observing else gun.spread) + stance_motion * gun.moving + heat * gun.hot
 	if gun.has("far_spread"):
-		# A level shot can reach a detected soldier well beyond the cursor.
 		spread += gun.far_spread * smoothstep(20.0, 30.0, aim_distance)
 	if avatar.low_profile() or braced:
 		spread *= gun.get("prone_spread", 1.0)
 	if crouching:
 		spread *= 0.76
-	if field and field.difficulty == 0:
-		spread *= 0.7
 
 func aim_chance() -> float:
 	if not WeaponData.can_fire(weapon, avatar.low_profile(), braced):
@@ -613,7 +605,7 @@ func fire() -> void:
 	var gun: Dictionary = WeaponData.GUNS[weapon]
 	cooldown = gun.rate + (minf(cooldown, 0.0) if gun.automatic and trigger else 0.0)
 	var actual: Dictionary
-	if field and no_hp:
+	if field:
 		actual = field.trial_shot(shot_trace(0), origin, true)
 	else:
 		actual = shot_trace(rng.randf_range(-spread, spread), rng.randf_range(-spread, spread))

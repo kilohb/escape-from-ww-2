@@ -12,10 +12,8 @@ signal died
 var avatar
 var team: String
 var condition := "ready"
-var no_hp := false
 var vest_hits_left := 0
 var rng: RandomNumberGenerator
-var hp := 100.0
 var vest := 0
 var helmet := 0
 var time_left := 0.0
@@ -25,23 +23,15 @@ var fire_delay := 0.0
 var muzzle_kick := 0.0
 var suppression := 0.0
 var player_credit := false
-var protection := 0.0
-var can_down := false
 var _head := CollisionShape3D.new()
 var _body := CollisionShape3D.new()
 
-func setup(side: String, tier: int, model = null, trial := false, random := RandomNumberGenerator.new()) -> void:
+func setup(side: String, tier: int, model = null, random := RandomNumberGenerator.new()) -> void:
 	team = side
 	helmet = tier
 	vest = tier
-	no_hp = trial
 	rng = random
-	if no_hp:
-		hp = 0
-		vest_hits_left = 3 if tier == 2 else 0
-	else:
-		protection = tier * 100.0
-		can_down = tier > 0
+	vest_hits_left = 3 if tier == 2 else 0
 	avatar = model
 	if not avatar:
 		avatar = preload("res://art_motion.gd").new()
@@ -124,23 +114,18 @@ func stun(duration: float) -> void:
 
 func down(credit: bool) -> void:
 	player_credit = credit
-	can_down = false
-	hp = 0
 	grace = 0.50
 	_state("down", 30.0)
 
 func _die() -> void:
 	if condition == "dead":
 		return
-	hp = 0
 	_state("dead")
 	died.emit()
 
 func revive() -> bool:
 	if condition != "down":
 		return false
-	if not no_hp:
-		hp = 60
 	grace = 0
 	player_credit = false
 	alert = team == "enemy"
@@ -149,7 +134,7 @@ func revive() -> bool:
 	return true
 
 # Damage belongs to a hit, kill credit belongs to the single transition to dead.
-func hit(amount: float, head: bool, credit: bool, silent_kill := false, armor_power := 1.0, heavy := false) -> String:
+func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, heavy := false) -> String:
 	if condition == "dead" or grace > 0:
 		return ""
 	player_credit = credit
@@ -164,45 +149,28 @@ func hit(amount: float, head: bool, credit: bool, silent_kill := false, armor_po
 			return "頭盔受損　暈眩"
 		down(credit)
 		return "爆頭　重傷"
-	if no_hp:
-		if head or vest == 0:
-			if not head and not heavy and rng.randf() < 0.30:
-				down(credit)
-				return "重傷"
-			_die()
-			return "爆頭擊殺" if head else "擊殺"
-		if armor_power < 1.0 and rng.randf() >= armor_power:
-			return "護甲抵擋"
-		# The last layer trades a lethal hit for a down. Excess power penetrates.
-		var layers := ceili(armor_power)
-		if layers <= vest_hits_left:
-			vest_hits_left -= layers
-			if vest_hits_left == 0:
-				vest = 1
-				avatar.set_gear(team, helmet, vest)
-			return "護甲抵擋"
-		var pierced := layers > vest_hits_left + 1
-		vest_hits_left = 0
-		vest = 0
-		avatar.set_gear(team, helmet, vest)
-		if pierced:
-			_die()
-			return "擊殺"
-		down(credit)
-		return "重傷"
-	if not head and protection > 0:
-		var stopped := minf(protection, amount)
-		protection -= stopped
-		amount -= stopped
-		vest = ceili(protection / 100.0)
-		avatar.set_gear(team, helmet, vest)
-		if amount <= 0:
-			return "護甲抵擋" if vest else "護甲破裂"
-	hp -= amount
-	if hp > 0:
-		return "命中"
-	if not head and can_down:
-		down(credit)
-		return "重傷"
-	_die()
-	return "爆頭擊殺" if head else "擊殺"
+	if head or vest == 0:
+		if not head and not heavy and rng.randf() < 0.30:
+			down(credit)
+			return "重傷"
+		_die()
+		return "爆頭擊殺" if head else "擊殺"
+	if armor_power < 1.0 and rng.randf() >= armor_power:
+		return "護甲抵擋"
+	# The last layer trades a lethal hit for a down. Excess power penetrates.
+	var layers := ceili(armor_power)
+	if layers <= vest_hits_left:
+		vest_hits_left -= layers
+		if vest_hits_left == 0:
+			vest = 1
+			avatar.set_gear(team, helmet, vest)
+		return "護甲抵擋"
+	var pierced := layers > vest_hits_left + 1
+	vest_hits_left = 0
+	vest = 0
+	avatar.set_gear(team, helmet, vest)
+	if pierced:
+		_die()
+		return "擊殺"
+	down(credit)
+	return "重傷"

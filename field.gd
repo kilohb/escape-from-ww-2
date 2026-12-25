@@ -54,7 +54,7 @@ func setup(controller, armor: int, mode: int) -> void:
 	me = Soldier.new()
 	add_child(me)
 	me.position = game.player.position
-	me.setup("player", level, game.avatar, game.no_hp, game.rng)
+	me.setup("player", level, game.avatar, game.rng)
 	# Each training station is reachable without firing a shot.
 	_spawn("ally", Vector3(1.60, 0, 4.15), 0, -0.95, true)
 	_spawn("enemy", Vector3(5.25, 0, 4.15), 0, 0.5, true)
@@ -77,7 +77,7 @@ func _spawn(team: String, pos: Vector3, tier: int, yaw: float, injured := false)
 	var unit := Soldier.new()
 	add_child(unit)
 	unit.position = pos
-	unit.setup(team, tier, null, game.no_hp, game.rng)
+	unit.setup(team, tier, null, game.rng)
 	unit.avatar.rotation.y = yaw
 	units.append(unit)
 	unit.died.connect(_on_death.bind(unit))
@@ -352,14 +352,14 @@ func _melee() -> void:
 		return
 	var behind: bool = (-best.avatar.basis.z).dot(best.position.direction_to(me.position)) < -0.25
 	var silent: bool = behind and not best.alert and best.condition == "ready"
-	_strike(best, 125, false, silent, 1.0, true)
+	_strike(best, false, silent, 1.0, true)
 	if silent:
 		say("無聲擊殺   +100 EXP")
 
-func _strike(unit: Soldier, amount: float, head: bool, silent := false, armor_power := 1.0, heavy := false) -> void:
+func _strike(unit: Soldier, head: bool, silent := false, armor_power := 1.0, heavy := false) -> void:
 	if unit.team != "enemy":
 		return
-	var result := unit.hit(amount, head, true, silent, armor_power, heavy)
+	var result := unit.hit(head, true, silent, armor_power, heavy)
 	if result == "":
 		return
 	game.hit_time = 0.18
@@ -439,8 +439,7 @@ func gunshot(actual: Dictionary) -> void:
 	if actual.collider is Soldier:
 		var head: bool = actual.shape == 0
 		var gun: Dictionary = game.WeaponData.GUNS[game.weapon]
-		var damage: float = gun.head_damage if head else gun.damage
-		_strike(actual.collider, damage, head, false, gun.armor_power, gun.get("heavy", false))
+		_strike(actual.collider, head, false, gun.armor_power, gun.get("heavy", false))
 	_noise(me.position, 11.0)
 
 func _noise(source: Vector3, reach: float) -> void:
@@ -476,16 +475,11 @@ func _burst(point: Vector3, kind: String, credit := true) -> void:
 			unit.suppression = 1.0
 			var credited: bool = credit and unit.team == "enemy"
 			if distance <= 2.0:
-				if unit.vest < 2:
-					unit.can_down = false
-				unit.hit(200, false, credited, false, 2.0, true)
+				unit.hit(false, credited, false, 2.0, true)
 			elif unit.condition != "down":
 				unit.down(credited)
 			if credited and game:
 				game.hit_time = 0.18
-
-func _incoming() -> float:
-	return 0.6 if difficulty == 0 else 1.0
 
 func _pose(unit: Soldier, dt: float) -> void:
 	unit.avatar.update_pose(dt, unit.avatar.basis.inverse() * unit.velocity,
@@ -523,18 +517,10 @@ func _guard(unit: Soldier) -> void:
 	unit.muzzle_kick = 1
 	var start: Vector3 = unit.position + Vector3.UP * unit.avatar.STANDING_BORE
 	var aim := face if game.rng.randf() < 0.12 else me.torso_aim_from(start)
-	if not game.no_hp:
-		var error: float = [0.105, 0.065, 0.045][difficulty] * distance
-		if game.avatar.low_profile():
-			error *= 1.35
-		aim += Vector3(game.rng.randf_range(-error, error), game.rng.randf_range(-error, error),
-			game.rng.randf_range(-error, error))
 	var end := start + start.direction_to(aim) * (distance + 1.5)
 	var query := PhysicsRayQueryParameters3D.create(start, end, 1 | Soldier.PLAYER)
 	query.hit_from_inside = true
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if game.no_hp:
-		hit = trial_shot(hit, start, false)
+	var hit := trial_shot(get_world_3d().direct_space_state.intersect_ray(query), start, false)
 	var impact: Vector3 = hit.get("position", end)
 	game.sounds.enemy_fire(start)
 	game._tracer(start if unit.visible else impact.move_toward(start, 2.0), impact)
@@ -543,8 +529,7 @@ func _guard(unit: Soldier) -> void:
 	if hit.get("collider") == me:
 		var head: bool = hit.shape == 0
 		var rifle: Dictionary = game.WeaponData.GUNS[0]
-		var damage: float = rifle.head_damage if head else rifle.damage
-		var result := me.hit(damage * _incoming(), head, false, false, rifle.armor_power)
+		var result := me.hit(head, false, false, rifle.armor_power)
 		say("中彈　" + result, 0.9)
 
 func _rescue(dt: float) -> void:
