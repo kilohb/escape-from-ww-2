@@ -1,7 +1,7 @@
 extends "res://tests/accuracy_probe.gd"
 
 # Compare first shots with a visible dummy and a fixed, centred camera. Velocity
-# feeds spread only. This isolates gun accuracy from tracking and sight range.
+# feeds the hit roll only. This isolates gun accuracy from tracking and sight range.
 const AXES := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 func run() -> void:
@@ -21,18 +21,18 @@ func run() -> void:
 
 	for gun in ["Kar98k", "MP40", "scope"]:
 		game.select_weapon(["Kar98k", "MP40", "scope"].find(gun))
-		game.observing = true # Hold the legacy aimed spread constant after each switch.
+		game.observing = true
 		for metres in ([20, 35, 40] if game.scoped else [5, 10, 15, 20]):
 			await _place(Vector3(0, 0, -1), Vector3.FORWARD * metres)
-			var standing_spread := 0.0
+			var standing_hits := 0
 			for moving in [false, true]:
 				game.player.velocity = Vector3.RIGHT * 4.55 if moving else Vector3.ZERO
 				game.stance_motion = float(moving)
 				_centres("N,%d,ADS,%s" % [metres, "speed" if moving else "still"], gun)
 				if moving:
-					_require(game.spread > standing_spread, gun + " no movement penalty")
+					_require(guard.contacts < standing_hits, gun + " no movement penalty")
 				else:
-					standing_spread = game.spread
+					standing_hits = guard.contacts
 	print("AIM PROBE  N=", N, " seed=", SEED, " failures=", failures)
 	quit(int(failures > 0))
 

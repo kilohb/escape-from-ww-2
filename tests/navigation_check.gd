@@ -9,7 +9,7 @@ func soldier(p: Vector3) -> Nav:
 	var unit := Soldier.new()
 	game.add_child(unit)
 	unit.position = p
-	unit.setup("ally", 0, null, true)
+	unit.setup("ally", 0)
 	unit.avatar.update_pose(0.2, Vector3.ZERO, false, false, 0.0)
 	unit.sync_pose()
 	var nav := Nav.new()

@@ -10,7 +10,6 @@ func fresh() -> void:
 
 func run() -> void:
 	game = preload("res://range.tscn").instantiate()
-	game.no_hp = false # Exercise the original HP and armour rules here.
 	root.add_child(game)
 	await frames(5)
 	var f = game.field
@@ -72,17 +71,17 @@ func run() -> void:
 	shoot(false)
 	await frames(4)
 	expect(enemy.condition == "dead" and f.exp == 100 and f.rp == 0, "Finisher gives kill EXP on death")
-	enemy.hit(100, true, true)
+	enemy.hit(true, true)
 	expect(f.exp == 100, "Death cannot pay a second time")
 	await fresh()
 	f = game.field
 	enemy = f.units[4]
 	f.started = true
-	enemy.hit(150, true, true)
+	enemy.hit(true, true)
 	expect(enemy.condition == "stun" and enemy.helmet == 1 and f.exp == 0, "Helmet II stun")
 	await frames(125)
 	expect(enemy.condition == "ready", "Stun wears off")
-	enemy.hit(150, true, true)
+	enemy.hit(true, true)
 	expect(enemy.condition == "down" and f.exp == 0, "Second headshot downs")
 	enemy.time_left = 0.05
 	await frames(6)
@@ -91,11 +90,9 @@ func run() -> void:
 	await frames(4)
 	expect(f.exp == 100, "Unrelated casualty awards nothing")
 	enemy = f.units[3]
-	enemy.hit(100, false, true)
-	expect(enemy.vest == 0 and enemy.hp == 100, "Vest absorbs one rifle round")
-	enemy.hit(100, false, true)
-	expect(enemy.condition == "down" and f.exp == 100, "Second rifle round downs, no EXP")
-	enemy.hit(100, false, true)
+	enemy.hit(false, true)
+	expect(enemy.vest == 0 and enemy.condition == "down" and f.exp == 100, "Light vest stops a lethal rifle hit without kill EXP")
+	enemy.hit(false, true)
 	expect(enemy.condition == "down", "Down grace prevents instant spray death")
 	enemy.revive()
 	await frames(8)
@@ -166,7 +163,7 @@ func run() -> void:
 	expect(f.kit == "flash" and f.units[3].condition == "stun" and f.exp == 0 and f.stock.flash == 1, "Flash stuns without kill")
 	await fresh()
 	f = game.field
-	f.me.hit(150,true,false)
+	f.me.hit(true, false)
 	key(KEY_A,true)
 	shoot(true)
 	await frames(23)
@@ -174,7 +171,7 @@ func run() -> void:
 	shoot(false)
 	expect(f.me.condition == "down" and game.shots == 0 and game.player.position.x < -0.2, "Player crawls but cannot fire")
 	await frames(215)
-	expect(f.me.condition == "ready" and f.me.hp == 60 and f.me.helmet == 0, "Medic rescues nearby player without replacing armor")
+	expect(f.me.condition == "ready" and f.me.helmet == 0 and f.me.vest == 1, "Medic rescues nearby player without replacing armor")
 	tap(KEY_B)
 	await frames(3)
 	expect(game.field.level == 2 and game.field.me.helmet == 2 and game.field.me.vest == 2, "Armor reset")
@@ -182,12 +179,12 @@ func run() -> void:
 	tap(KEY_F3)
 	await frames(3)
 	expect(game.field.difficulty == 2 and game.field.me.helmet == 0, "Hard recruit")
-	game.field.me.hit(100,false,false)
-	expect(game.field.me.condition == "dead", "Unarmored recruit can die immediately")
+	var hard: float = game.field.trial_chance(20, false)
+	game.field.me.hit(true, false)
+	expect(game.field.me.condition == "dead", "Unprotected recruit dies from a headshot")
 	tap(KEY_F3)
 	await frames(3)
-	game.field.me.hit(100 * game.field._incoming(),false,false)
-	expect(game.field.difficulty == 0 and game.field.me.hp == 40, "Easy takes 60 percent")
+	expect(game.field.difficulty == 0 and game.field.trial_chance(20, false) < hard, "Easy lowers guard accuracy")
 	tap(KEY_F2)
 	await frames(5)
 	expect(not game.field and game.props.plates[0].is_visible_in_tree(), "Restore steel plates")
@@ -212,6 +209,6 @@ func run() -> void:
 	f.units[2].alert = true
 	f.me.down(false)
 	await frames(230)
-	expect(f.me.condition == "ready" and f.me.hp == 60, "Brief chance to escape medic after revival")
+	expect(f.me.condition == "ready" and f.units[2].fire_delay > 0, "Brief chance to escape medic after revival")
 	print("FIELD CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()

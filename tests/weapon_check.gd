@@ -7,7 +7,7 @@ func run() -> void:
 	root.add_child(TestPointer.new())
 	aim_screen(root.get_visible_rect().size * Vector2(0.62, 0.45))
 	await frames(5)
-	expect(game.no_hp and game.ammo == [5, 30, 5, 60], "Four separate magazines on spawn")
+	expect(game.ammo == [5, 30, 5, 60], "Four separate magazines on spawn")
 	# Measure actual physics ticks. This lane is outside guard fire.
 	game.player.position = Vector3(4.25, 0, 24)
 	tap(KEY_5)

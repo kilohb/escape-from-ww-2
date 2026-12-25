@@ -4,11 +4,11 @@ const Field := preload("res://field.gd")
 const Soldier := preload("res://field_unit.gd")
 var events := []
 
-func soldier(x: float, z: float, tier := 0, side := "enemy", no_hp := true) -> Soldier:
+func soldier(x: float, z: float, tier := 0, side := "enemy") -> Soldier:
 	var unit := Soldier.new()
 	game.add_child(unit)
 	unit.position = Vector3(x, 0, z)
-	unit.setup(side, tier, null, no_hp)
+	unit.setup(side, tier)
 	unit.sync_pose()
 	unit.died.connect(game._on_death.bind(unit))
 	if side == "player":
@@ -81,7 +81,6 @@ func run() -> void:
 	var bare := soldier(-1, 0)
 	var light := soldier(-2, 0, 1)
 	var heavy := soldier(-1, 1, 2)
-	var legacy := soldier(0, -1, 1, "enemy", false)
 	var edge := soldier(0, 3.5)
 	var distant := soldier(0, 3.51)
 	var hidden := soldier(3, 0)
@@ -94,7 +93,7 @@ func run() -> void:
 	expect(game.safe_throw(p, player), "Enemies do not block a safe throw")
 	expect(not game.safe_throw(p, bare), "Defenders check own teammates too")
 	game._burst(p, "grenade", false)
-	expect(bare.condition == "dead" and light.condition == "dead" and legacy.condition == "dead", "Lethal inner 2 m penetrates light armour")
+	expect(bare.condition == "dead" and light.condition == "dead", "Lethal inner 2 m penetrates light armour")
 	expect(heavy.condition == "ready" and heavy.vest_hits_left == 1, "Heavy armour expends two layers")
 	expect(edge.condition == "down" and edge.suppression == 1, "Outer limit downs and fully suppresses")
 	expect(distant.condition == "ready" and distant.suppression == 0, "Outside 3.5 m safe")

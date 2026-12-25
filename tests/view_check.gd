@@ -93,13 +93,13 @@ func run() -> void:
 		await frames(4)
 		expect(game.shot_trace(0).collider == far, "Right button leaves 30 m line of fire unchanged")
 		game.rng.seed = 1939
-		var s: float = game.spread
+		var contact: Dictionary = game.shot_trace(0)
 		for n in 1000:
-			var ray: Dictionary = game.shot_trace(game.rng.randf_range(-s,s), game.rng.randf_range(-s,s))
+			var ray: Dictionary = game.field.trial_shot(contact, game.origin, true)
 			hits[slot] += int(ray.collider == far)
 		observe(false)
 		await frames(20)
-	print("30 m first rounds with angular spread: rifle ", hits[0], "/1000, SMG ", hits[1], "/1000")
+	print("30 m first rounds: rifle ", hits[0], "/1000, SMG ", hits[1], "/1000")
 	expect(hits[0] > hits[1] * 2 and hits[1] > 0, "SMG can reach 30 m but is less accurate")
 	# Same distance as the camouflaged guard, a clear spot to the side.
 	concealed.position.x += 3

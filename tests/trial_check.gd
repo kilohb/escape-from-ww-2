@@ -24,7 +24,7 @@ func lane(metres: float, chance: float) -> void:
 		contacts += int(landed)
 		expected += int(predicted)
 		different += int(landed != predicted)
-	print("F8 rifle ", metres, " m  ", contacts, "/1000, predicted ", expected)
+	print("Rifle ", metres, " m  ", contacts, "/1000, predicted ", expected)
 	expect(different == 0 and absf(contacts - chance * 1000) < 50, "One roll, no second scatter")
 	expect(game.rng.state == sample.state, "No extra draws, no streak protection")
 	var guard: Dictionary = {"position": f.me.avatar.body_center(), "collider": f.me, "shape": 1}
@@ -112,6 +112,6 @@ func run() -> void:
 	await picture("no_spare")
 	tap(KEY_F2)
 	await frames(4)
-	expect(game.field.me.no_hp, "F2 retains the field trial")
+	expect(game.field and game.field.me.condition == "ready" and game.field.me.vest_hits_left == 3, "F2 restores the heavy vest in the drill")
 	print("TRIAL CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()

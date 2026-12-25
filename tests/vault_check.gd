@@ -131,7 +131,7 @@ func run() -> void:
 	tap(KEY_SPACE)
 	await frames(8)
 	expect(f.vaulting, "Return over wooden rail")
-	f.me.hit(150, true, false)
+	f.me.hit(true, false)
 	await frames(3)
 	expect(f.me.condition == "down" and not f.vaulting and game.player.position.x > 7.5 and game.player.position.y == 0, "Downed mid-vault returns to clear ground")
 	tap(KEY_SPACE)
