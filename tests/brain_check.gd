@@ -104,13 +104,24 @@ func _initialize() -> void:
 		for slot in n:
 			var post: Vector3 = a[40 + slot].move_target
 			expect(post not in posts and post.length() < state.radius, "Unique objective post per slot")
+			expect(posts.is_empty() or post.z >= posts[-1].z, "Reinforcements keep their flank into the square")
 			posts.append(post)
 	team[0].position = Vector3(1.2, 0, -1.4)
 	team[1].position = Vector3(23, 0, 3)
 	team[1].braced = true
 	a = brain.decide(state)
 	expect(a[40].move_target == team[0].position, "Hold the square without crossing teammates for an exact post")
+	team[3].position = Vector3(-2.3, 0, -3.8)
+	team[3].weapon = 3
+	team[3].braced = true
+	var guard: Dictionary = brain.decide(state)[43]
+	expect(guard.move_target == team[3].position and guard.stance == "crouch" and not guard.peek, "Garrison keeps its prepared gun position before contact")
 	expect(a[41].move_target != team[1].position, "A distant last sighting cannot pin a defender at spawn")
+	state.attacking = true
+	state.held = 1.0
+	team[1].position = Vector3(-3.6, 0, 0)
+	a = brain.decide(state)
+	expect(a[41].move_target == team[1].position and a[42].move_target == team[2].position, "Two soldiers hold the point while reserves guard the approach")
 	check_roles(before)
 	print("BRAIN CHECK  ", count - failures, "/", count, "  failures=", failures)
 	quit(1 if failures else 0)

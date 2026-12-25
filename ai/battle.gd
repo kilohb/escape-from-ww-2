@@ -186,8 +186,6 @@ func _decide(side: int) -> void:
 			u.intent.move_target = Vector3(goal.x, 0, goal.z)
 		if order.get("stance") in ["stand", "crouch", "prone"]:
 			u.intent.stance = order.stance
-		if order.get("order") in ["attack", "defend", "ambush"]:
-			u.intent.order = order.order
 		var id = order.get("fire_target")
 		if id is int and id in state.squad[u.slot].visible:
 			u.intent.fire_target = fighters[id]
