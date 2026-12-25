@@ -1,0 +1,132 @@
+extends "res://tests/range_check.gd"
+
+const Battle := preload("res://ai/battle.gd")
+const Astra := preload("res://ai/brain_astra.gd")
+
+class Guess extends "res://ai/brain_base.gd":
+	var decisions := 0
+
+	func decide(state: Dictionary) -> Dictionary:
+		decisions += 1
+		var u: Dictionary = state.squad[0]
+		return {u.id: {"move_target": u.position, "fire_target": 5 - u.id}}
+
+func place(unit: Battle.Fighter, x: float, z := 0.0) -> void:
+	unit.position = Vector3(x, 0, z)
+	unit.sync_pose()
+
+func run() -> void:
+	var map := Battle.Village.new()
+	root.add_child(map)
+	await frames(3)
+	game = Battle.new()
+	root.add_child(game)
+	var guess := Guess.new()
+	game.start(map, [guess, Guess.new()], 1939, null, 1)
+	var a: Battle.Fighter = game.fighters[0]
+	var b: Battle.Fighter = game.fighters[1]
+	place(a, -17)
+	place(b, -7)
+	await frames(60)
+	expect(guess.decisions == 5, "Decide every 0.2 s")
+	expect(game.snapshot(0).enemies.is_empty() and a.shots + b.shots == 0, "Guessing IDs cannot shoot through house")
+	b.fire_delay = 0.2
+	game._noise(a.position, 11.0)
+	expect(b.alert and b.fire_delay == 0.2, "Gun noise cannot postpone an AI shot")
+	game.set_physics_process(false)
+	place(a, -5)
+	place(b, 5)
+	var state: Dictionary = game.snapshot(0)
+	expect(state.squad[0].visible == [5] and state.enemies.size() == 1, "Own sight and shared contacts")
+	expect(state.is_read_only() and state.squad.is_read_only() and state.squad[0].is_read_only()
+		and state.squad[0].visible.is_read_only() and state.enemies[0].is_read_only()
+		and state.covers.is_read_only() and state.last_seen.is_read_only(), "Nested read-only snapshot")
+	game._decide(0)
+	place(b, 17)
+	game.act(1.0 / 60.0)
+	state = game.snapshot(0)
+	expect(a.shots == 0 and state.enemies.is_empty(), "Recheck line of sight before shot")
+	expect(state.last_seen[5] == Vector3(5, 0, 0), "Hidden enemy cannot update last seen")
+	place(a, -22.6, 3.5)
+	place(b, 22.6, 3.5)
+	expect(game.snapshot(0).enemies.is_empty(), "No contact past 45 m")
+	place(a, -22.4, 3.5)
+	place(b, 22.4, 3.5)
+	expect(game.snapshot(0).enemies.size() == 1, "Contact inside 45 m")
+	place(a, -4)
+	place(b, 0, 2.4)
+	var start := Vector3(-4, 1.1, 0)
+	var end := Vector3(4, 1.1, 0)
+	game._suppress(0, start, end)
+	expect(b.suppression == 0, "Distant shot does not suppress")
+	place(b, 0, 1.6)
+	for i in 5:
+		game._suppress(0, start, end)
+	expect(b.suppression == 1 and a.suppression == 0, "Near passes cap at one")
+	game.advance(0.5, false)
+	expect(b.suppression > 0 and b.suppression < 1, "Suppression decays")
+	game.advance(6.0, false)
+	expect(b.suppression == 0, "Suppression clears")
+	game.queue_free()
+	await frames(2)
+
+	game = Battle.new()
+	root.add_child(game)
+	game.start(map, [Astra.new(), Astra.new()], 1942, null, 1)
+	a = game.fighters[0]
+	b = game.fighters[1]
+	place(a, -5)
+	place(b, 5)
+	# Keep both alive long enough to observe the first exchange, regardless of aim rolls.
+	a.grace = 0.35
+	b.grace = 0.35
+	await frames(18)
+	expect(a.shots > 0 and b.shots > 0 and game.first_fire >= 0, "1v1 autonomous crossfire")
+	expect(a.ammo == 4 and b.ammo == 4, "Shared Kar magazine and cycle")
+	await frames(360)
+	expect(a.condition != "ready" or b.condition != "ready", "Physical hit causes a casualty")
+	game.queue_free()
+	await frames(2)
+
+	game = Battle.new()
+	root.add_child(game)
+	game.start(map, [Astra.new(), Astra.new()], 1943)
+	game.set_physics_process(false)
+	for u in game.fighters:
+		expect(u.no_hp and u.nav.avoidance_enabled, "Shared no-HP and navigation for %d" % u.id)
+	a = game.fighters[0]
+	b = game.fighters[5]
+	place(b, 3)
+	b.grace = 2
+	for slot in [1, 3]:
+		var shooter: Battle.Fighter = game.fighters[slot]
+		place(shooter, -3)
+		for frame in 60:
+			shooter.tick(1.0 / 60.0)
+			if shooter.fire_delay <= 0:
+				game._shoot(shooter, b)
+		expect(shooter.shots == (10 if slot == 1 else 11), "Automatic rate over one second, slot %d" % slot)
+		place(shooter, -20)
+	place(a, 0)
+	place(b, 1)
+	game._score(3)
+	expect(game.held == 0 and game.winner == -1, "Contested objective gives no control")
+	place(b, 6)
+	game._score(2.9)
+	expect(game.winner == -1, "Short visit cannot win")
+	place(b, 1)
+	game._score(0.1)
+	expect(game.held == 0, "Contested objective resets timer")
+	place(b, 6)
+	game._score(3)
+	expect(game.winner == 0, "Three uninterrupted seconds break through")
+	game.queue_free()
+	await frames(2)
+	game = Battle.new()
+	root.add_child(game)
+	game.start(map, [Astra.new(), Astra.new()], 1943)
+	game.set_physics_process(false)
+	game._score(Battle.LIMIT)
+	expect(game.winner == 1, "Defence wins at 90 seconds even without contact")
+	print("BATTLE CHECK  %d/%d" % [count - problems.size(), count])
+	quit(int(not problems.is_empty()))

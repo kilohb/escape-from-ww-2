@@ -94,7 +94,7 @@ func aim_depth(contact: Dictionary, ray: Vector3) -> Vector3:
 
 func tick(dt: float) -> void:
 	grace = maxf(0, grace - dt)
-	fire_delay = maxf(0, fire_delay - dt)
+	fire_delay = preload("res://weapon_data.gd").cooldown_step(fire_delay, dt)
 	muzzle_kick = maxf(0, muzzle_kick - dt * 6)
 	if condition == "down" or condition == "stun":
 		time_left = maxf(0, time_left - dt)

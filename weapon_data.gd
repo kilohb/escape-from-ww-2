@@ -36,6 +36,11 @@ const GUNS := [
 	},
 ]
 
+# Carry the fractional tick across a burst (0.09 s is 5.4 ticks at 60 Hz).
+static func cooldown_step(left: float, dt: float) -> float:
+	var next := left - dt if left > 0 else 0.0
+	return 0.0 if absf(next) < 0.00001 else next
+
 static func settle_time(slot: int, prone: bool) -> float:
 	var gun: Dictionary = GUNS[slot]
 	return gun.get("prone_settle", gun.settle) if prone else gun.settle
