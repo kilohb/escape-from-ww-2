@@ -3,17 +3,17 @@ extends "res://tests/observation_check.gd"
 func run() -> void:
 	game = preload("res://range.tscn").instantiate()
 	game.pause_on_focus_loss = false
-	game.rng.seed = 1939
 	root.add_child(game)
+	game.rng.seed = 1939
 	root.add_child(TestPointer.new())
 	await frames(6)
 	var actor = game.avatar
 	var f = game.field
 	# Keep gait timing independent of sentries (rendering a preview costs frames).
-	game.player.position = Vector3(-5,0,-22)
+	game.player.position = Vector3(-5,0,-38)
 	game.zoom = 17.0
 	await frames(40)
-	aim_screen(root.get_visible_rect().size * Vector2(0.86,0.6))
+	aim_screen(root.get_visible_rect().size * Vector2(0.68,0.6))
 	key(KEY_D, true)
 	await frames(10)
 	expect(is_equal_approx(game.player.velocity.length(), 4.55), "WASD runs by default")
@@ -58,6 +58,7 @@ func run() -> void:
 	await frames(20)
 	expect(not actor.crawling and game.origin.y > 1.3 and actor.head_center().y > 1.5, "X stands up")
 	expect(is_equal_approx(f.me._head.shape.radius, f.me.HEAD_RADIUS), "Standing restores the original hitbox")
+	aim_screen(root.get_visible_rect().size * 0.5)
 	tap(KEY_T)
 	await frames(5)
 	f = game.field
@@ -100,7 +101,7 @@ func run() -> void:
 	await frames(18)
 	tap(KEY_F8)
 	await frames(20)
-	expect(not actor.crawling and game.no_hp and actor._rifle.visible, "Restart clears voluntary prone")
+	expect(not actor.crawling and not game.no_hp and actor._rifle.visible, "F8 restores HP and clears voluntary prone")
 	tap(KEY_F1)
 	await frames(3)
 	await picture("movement_help")

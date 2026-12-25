@@ -6,7 +6,7 @@ class Target extends "res://field_unit.gd":
 	var contacts := 0
 	var heads := 0
 
-	func hit(_amount: float, head: bool, _credit: bool, _silent_kill := false) -> String:
+	func hit(_amount: float, head: bool, _credit: bool, _silent_kill := false, _armor_power := 1.0, _heavy := false) -> String:
 		contacts += 1
 		heads += int(head)
 		return ""
@@ -35,6 +35,7 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func prepare() -> void:
+	game.no_hp = false # Legacy angular-spread control group.
 	game.start_in_field = false
 	root.add_child(game)
 	game.set_physics_process(false)

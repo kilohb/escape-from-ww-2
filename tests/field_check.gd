@@ -10,6 +10,7 @@ func fresh() -> void:
 
 func run() -> void:
 	game = preload("res://range.tscn").instantiate()
+	game.no_hp = false # Exercise the original HP and armour rules here.
 	root.add_child(game)
 	await frames(5)
 	var f = game.field

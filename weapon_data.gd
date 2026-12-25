@@ -10,21 +10,21 @@ const GUNS := [
 		"settle": 0.40, "max_range": 52.0, "armor_power": 1.0, "automatic": false,
 		"damage": 100, "head_damage": 150, "heat": 0.29, "motion_loss": 0.60,
 		"accuracy": [85, 80, 62, 42, 18, 0],
-		"spread": 0.026, "aimed": 0.0165, "moving": 0.067, "hot": 0.048,
+		"rise": 15.0, "spread": 0.026, "aimed": 0.0165, "moving": 0.067, "hot": 0.048,
 	},
 	{
 		"name": "MP 40", "rate": 0.10, "mag": 30, "reserve": 90, "reload": 1.8,
 		"settle": 0.15, "max_range": 30.0, "armor_power": 0.5, "automatic": true,
 		"damage": 34, "head_damage": 105, "heat": 0.16, "motion_loss": 0.25,
 		"accuracy": [42, 26, 8, 2, 0],
-		"spread": 0.030, "aimed": 0.024, "moving": 0.009, "hot": 0.085,
+		"rise": 9.0, "spread": 0.030, "aimed": 0.024, "moving": 0.009, "hot": 0.085, "far_spread": 0.039,
 	},
 	{
 		"name": "Kar 98k 狙擊版", "rate": 1.25, "mag": 5, "reserve": 20, "reload": 2.2,
 		"settle": 0.70, "max_range": 85.0, "armor_power": 2.0, "automatic": false,
 		"heavy": true, "damage": 150, "head_damage": 180, "heat": 0.29, "motion_loss": 0.90,
 		"accuracy": [30, 45, 72, 82, 75, 62, 42],
-		"spread": 0.043, "aimed": 0.0088, "moving": 0.115, "hot": 0.057,
+		"rise": 22.0, "spread": 0.043, "aimed": 0.0088, "moving": 0.115, "hot": 0.057, "scope": true,
 	},
 	{
 		"name": "LMG 原型", "rate": 0.09, "mag": 60, "reserve": 120, "reload": 3.6,
@@ -32,7 +32,7 @@ const GUNS := [
 		"armor_power": 1.0, "automatic": true, "damage": 65, "head_damage": 125,
 		"heat": 0.11, "motion_loss": 0.75, "accuracy": [16, 16, 8, 5, 2, 0],
 		"prone_accuracy": [32, 32, 22, 15, 8, 0],
-		"spread": 0.046, "aimed": 0.036, "moving": 0.075, "hot": 0.060,
+		"rise": 15.0, "spread": 0.046, "aimed": 0.036, "moving": 0.075, "hot": 0.060, "prone_spread": 0.5,
 	},
 ]
 

@@ -39,12 +39,27 @@ func tap(code: Key) -> void:
 	key(code, true)
 	key(code, false)
 
-func point(p: Vector3) -> void:
+func aim_screen(pos: Vector2) -> void:
 	var event := InputEventMouseMotion.new()
 	event.device = TEST_MOUSE
-	event.position = root.get_final_transform() * game.camera.unproject_position(p)
+	event.position = root.get_final_transform() * pos
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
+
+func point(p: Vector3) -> void:
+	aim_screen(game.camera.unproject_position(p))
+
+# The camera follows the pointer outside the central dead zone. Track a
+# stationary world target with small corrections, keeping the pointer on screen.
+func track(pos: Vector3) -> void:
+	var bounds := root.get_visible_rect()
+	for step in 70:
+		var target: Vector2 = game.camera.unproject_position(pos)
+		var cursor: Vector2 = game.mouse + (target - game.reticle()) * 0.12
+		aim_screen(cursor.clamp(Vector2.ONE, bounds.size - Vector2.ONE))
+		await physics_frame
+	expect(game.reticle().distance_to(game.camera.unproject_position(pos)) < 2.0, "Can settle reticle on %s" % pos)
+	expect(bounds.has_point(game.mouse), "Target reachable inside viewport")
 
 func shoot(held: bool) -> void:
 	var event := InputEventMouseButton.new()
@@ -72,11 +87,9 @@ func run() -> void:
 		await frames(8)
 		expect(game.on_target and not game.blocked, "Standing should clear the sandbags")
 	key(KEY_CTRL, true)
-	point(game.props.plates[4].global_position)
-	await frames(2)
+	await track(game.props.plates[4].global_position)
 	expect(game.shot_trace(0).collider == game.props.plates[4], "Crouched clear side shot should land where pointed")
-	point(middle)
-	await frames(2)
+	await track(middle)
 	expect(game.blocked, "Aimed plate cannot bypass sandbags")
 	shoot(true)
 	shoot(false)
@@ -91,12 +104,11 @@ func run() -> void:
 	tap(KEY_T)
 	await frames(3)
 	for plate in game.props.plates:
-		point(plate.global_position)
-		await frames(2)
+		await track(plate.global_position)
 		expect(game.shot_trace(0).collider == plate, "Preview over target " + str(plate.global_position))
 		shoot(true)
 		shoot(false)
-		await frames(37)
+		await frames(40)
 	expect(game.hits == 5 and game.shots == 5 and game.best[0] > 0, "Five steel targets and time recorded")
 	tap(KEY_SPACE)
 	await frames(2)
@@ -122,7 +134,7 @@ func run() -> void:
 	await frames(5)
 	expect(game.paused and game.elapsed == paused_time, "Pause freezes drill timer")
 	tap(KEY_ESCAPE)
-	await frames(108)
+	await frames(110)
 	expect(not game.paused and game.ammo[1] == 30 and game.heat == 0, "Resume, reload and spread recovery")
 	expect(game.reserve[1] == 90 - spent, "Only replace the rounds fired")
 	shoot(true)
@@ -140,13 +152,12 @@ func run() -> void:
 	tap(KEY_2)
 	game.reserve[1] = 7
 	tap(KEY_R)
-	await frames(104)
+	await frames(110)
 	tap(KEY_R)
 	expect(game.ammo[1] == 7 and game.reserve[1] == 0 and game.reload_time == 0, "Last partial magazine")
 	tap(KEY_SPACE)
 	await frames(2)
-	point(Vector3(-7.6, 1.32, 3.3))
-	await frames(2)
+	await track(Vector3(-7.6, 1.32, 3.3))
 	expect(game.blocked, "Tank stops bullets")
 	print("RANGE CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()

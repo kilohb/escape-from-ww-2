@@ -19,10 +19,9 @@ func run() -> void:
 		_require(guard.heads < heads.back(), label + " offset shots as accurate as centred shots")
 	_require(heads.max() - heads.min() <= N * 0.1, "Directional difference over 10 percentage points")
 
-	game.observing = true
 	for gun in ["Kar98k", "MP40", "scope"]:
-		game.weapon = int(gun == "MP40")
-		game.scoped = gun == "scope"
+		game.select_weapon(["Kar98k", "MP40", "scope"].find(gun))
+		game.observing = true # Hold the legacy aimed spread constant after each switch.
 		for metres in ([20, 35, 40] if game.scoped else [5, 10, 15, 20]):
 			await _place(Vector3(0, 0, -1), Vector3.FORWARD * metres)
 			var standing_spread := 0.0

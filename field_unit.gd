@@ -14,6 +14,7 @@ var team: String
 var condition := "ready"
 var no_hp := false
 var vest_hits_left := 0
+var rng: RandomNumberGenerator
 var hp := 100.0
 var vest := 0
 var helmet := 0
@@ -28,11 +29,12 @@ var can_down := false
 var _head := CollisionShape3D.new()
 var _body := CollisionShape3D.new()
 
-func setup(side: String, tier: int, model = null, trial := false) -> void:
+func setup(side: String, tier: int, model = null, trial := false, random := RandomNumberGenerator.new()) -> void:
 	team = side
 	helmet = tier
 	vest = tier
 	no_hp = trial
+	rng = random
 	if no_hp:
 		hp = 0
 		vest_hits_left = 3 if tier == 2 else 0
@@ -145,7 +147,7 @@ func revive() -> bool:
 	return true
 
 # Damage belongs to a hit, kill credit belongs to the single transition to dead.
-func hit(amount: float, head: bool, credit: bool, silent_kill := false) -> String:
+func hit(amount: float, head: bool, credit: bool, silent_kill := false, armor_power := 1.0, heavy := false) -> String:
 	if condition == "dead" or grace > 0:
 		return ""
 	player_credit = credit
@@ -161,18 +163,29 @@ func hit(amount: float, head: bool, credit: bool, silent_kill := false) -> Strin
 		down(credit)
 		return "爆頭　重傷"
 	if no_hp:
-		# The shot already hit. Only equipment on that body part can save us.
 		if head or vest == 0:
+			if not head and not heavy and rng.randf() < 0.30:
+				down(credit)
+				return "重傷"
 			_die()
 			return "爆頭擊殺" if head else "擊殺"
-		if vest_hits_left > 0:
-			vest_hits_left -= 1
+		if armor_power < 1.0 and rng.randf() >= armor_power:
+			return "護甲抵擋"
+		# The last layer trades a lethal hit for a down. Excess power penetrates.
+		var layers := ceili(armor_power)
+		if layers <= vest_hits_left:
+			vest_hits_left -= layers
 			if vest_hits_left == 0:
 				vest = 1
 				avatar.set_gear(team, helmet, vest)
 			return "護甲抵擋"
+		var pierced := layers > vest_hits_left + 1
+		vest_hits_left = 0
 		vest = 0
 		avatar.set_gear(team, helmet, vest)
+		if pierced:
+			_die()
+			return "擊殺"
 		down(credit)
 		return "重傷"
 	if not head and protection > 0:

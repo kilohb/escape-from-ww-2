@@ -1,0 +1,116 @@
+extends "res://tests/observation_check.gd"
+
+func run() -> void:
+	game = preload("res://range.tscn").instantiate()
+	game.pause_on_focus_loss = false
+	root.add_child(game)
+	root.add_child(TestPointer.new())
+	aim_screen(root.get_visible_rect().size * Vector2(0.62, 0.45))
+	await frames(5)
+	expect(game.no_hp and game.ammo == [5, 30, 5, 60], "Four separate magazines on spawn")
+	# Measure actual physics ticks. This lane is outside guard fire.
+	game.player.position = Vector3(4.25, 0, 24)
+	tap(KEY_5)
+	key(KEY_D, true)
+	await frames(5)
+	expect(game.weapon == 3 and game.avatar._smg.visible and game.avatar._smg.scale.z > 1.3, "Distinct LMG model")
+	expect(is_equal_approx(game.player.velocity.length(), 4.55 * 0.82), "LMG movement weight")
+	key(KEY_D, false)
+	await frames(44)
+	expect(game.stance_motion > 0, "Standing LMG not settled early")
+	await frames(1)
+	expect(game.stance_motion == 0 and is_equal_approx(game.field.trial_chance(20, true), 0.08), "Standing LMG settles at tick 45")
+	await picture("lmg_standing")
+	await physics_frame
+	tap(KEY_X)
+	key(KEY_D, true)
+	await frames(22)
+	key(KEY_D, false)
+	await frames(14)
+	expect(game.avatar.low_profile() and game.stance_motion > 0, "Prone LMG does not settle early")
+	await frames(1)
+	expect(game.stance_motion == 0 and is_equal_approx(game.field.trial_chance(20, true), 0.22), "Prone LMG settles at tick 15")
+	await picture("lmg_prone")
+	await physics_frame
+	shoot(true)
+	await frames(55)
+	shoot(false)
+	expect(game.ammo[3] == 49 and game.shots == 11, "LMG fires 11 rounds over ten 0.09 s intervals")
+	tap(KEY_R)
+	await frames(215)
+	expect(game.ammo[3] == 49 and game.reload_time > 0, "LMG reload does not finish early")
+	await frames(1)
+	expect(game.ammo[3] == 60 and game.reserve[3] == 109, "LMG reload at 3.6 s")
+	tap(KEY_2)
+	await frames(14)
+	expect(game.avatar._smg.scale.z == 1.0, "Normal MP 40 restored")
+	shoot(true)
+	await frames(61)
+	shoot(false)
+	expect(game.ammo[1] == 19 and game.heat > 0.8, "MP 40 fires every six ticks and builds heat")
+	expect(game.field.trial_chance(10, true) < 0.14, "Sustained MP 40 loses accuracy")
+	tap(KEY_4)
+	await frames(45)
+	shoot(true)
+	await frames(80)
+	shoot(false)
+	expect(game.scoped and game.ammo[2] == 4 and game.ammo[0] == 5, "Sniper is bolt action with its own rounds")
+	tap(KEY_R)
+	await frames(131)
+	expect(game.ammo[2] == 4 and game.reload_time > 0, "Sniper reload not finished early")
+	await frames(1)
+	expect(game.ammo[2] == 5 and game.reserve[2] == 19, "Sniper reload at 2.2 s")
+	tap(KEY_3)
+	tap(KEY_5)
+	expect(not game.field.equipped and game.weapon == 3 and not game.scoped, "Return from kit to LMG")
+	tap(KEY_2)
+	tap(KEY_T)
+	await check_range()
+	print("WEAPON CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
+	await finish_checks()
+
+func check_range() -> void:
+	var f = game.field
+	var enemy = f.units[7]
+	var back = f.units[11]
+	game.player.position = Vector3(4.25, 0, 25)
+	enemy.position = game.player.position + Vector3.FORWARD * 45
+	back.position = enemy.position + Vector3.FORWARD * 3
+	var wall = game.props._body(game.player.position + Vector3.FORWARD * 51)
+	game.props._box_collision(wall, Vector3(8, 6, 0.25))
+	aim_screen(root.get_visible_rect().size * Vector2(0.5, 0.04))
+	await frames(45)
+	await track(enemy.avatar.head_center())
+	print("45 m cursor ", game.reticle(), " projected ", game.camera.unproject_position(enemy.avatar.head_center()))
+	var first: Dictionary = game.shot_trace(0)
+	expect(first.collider == enemy and game.on_target and game.aim_chance() == 0, "Visible 45 m contact, MP 40 has zero chance")
+	var before: int = game.rng.state
+	var result: Dictionary = f.trial_shot(first, game.origin, true)
+	expect(result.collider == wall and game.rng.state == before, "No out-of-range roll and the wall behind both targets still takes the shot")
+	f.difficulty = 0
+	game.crouching = true
+	expect(f.trial_chance(30.01, true) == 0, "Difficulty and crouch cannot bypass range")
+	game.crouching = false
+	f.difficulty = 1
+	await picture("mp40_limit")
+	enemy.position = game.player.position + Vector3.FORWARD * 20
+	back.position = game.player.position + Vector3.FORWARD * 34 + Vector3.RIGHT * 0.66
+	await frames(5)
+	await track(enemy.avatar.head_center())
+	first = game.shot_trace(0)
+	expect(first.collider == enemy and is_equal_approx(game.aim_chance(), 0.08), "Reticle and 20 m MP 40 chance agree")
+	game.rng.seed = 1939
+	var misses := 0
+	var grazes := 0
+	for i in 200:
+		result = f.trial_shot(first, game.origin, true)
+		if result.collider == enemy:
+			continue
+		misses += 1
+		var path: Vector3 = result.position - game.origin
+		var pass_at: Vector3 = game.origin + path * ((enemy.position.z - game.origin.z) / path.z)
+		var offset: float = absf(pass_at.x - enemy.position.x)
+		if result.collider == wall and offset > 0.30 and offset < 0.55:
+			grazes += 1
+	expect(misses > 150 and grazes == misses, "Misses skim the silhouette and cannot wound a distant bystander")
+	print("MP 40 grazes ", grazes, "/", misses, " misses")

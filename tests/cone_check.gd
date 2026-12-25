@@ -55,6 +55,8 @@ func run() -> void:
 	await frames(4)
 	expect(scout.visible, "Rounding a corner restores nearby sight")
 	await check_shadow(scout)
+	if DisplayServer.get_name() != "headless":
+		await check_range_fade()
 	print("CONE CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()
 
@@ -64,22 +66,34 @@ func check_shadow(scout) -> void:
 	game.player.position = Vector3(17.6,0,0)
 	scout.position = Vector3(17.6,0,-12.5)
 	await frames(48)
-	point(scout.avatar.body_center())
-	await frames(4)
+	await track(scout.avatar.body_center())
 	expect(not scout.visible and game.blocked, "House hides sentry and blocks shot")
 	await picture("house_shadow")
 	var sample := Vector3(18.95,0,-14.1)
 	var shaded := brightness(sample)
 	game.player.position = Vector3(24,0,-10)
 	await frames(4)
-	point(scout.avatar.body_center())
-	await frames(4)
+	await track(scout.avatar.body_center())
 	expect(scout.visible, "Open side of the same house reveals sentry")
 	await picture("house_side")
 	if DisplayServer.get_name() != "headless":
 		var lit := brightness(sample)
 		print("House ground shaded / clear: ", shaded, " / ", lit)
 		expect(shaded < lit * 0.75 and shaded > lit * 0.15, "Blind ground dimmed without a blackout")
+
+func check_range_fade() -> void:
+	# Observe the same unoccluded patch of ground at 44.6, 46.1 and 47.6 m.
+	game.zoom = game.MAX_VIEW
+	aim_screen(root.get_visible_rect().size * Vector2(0.5,0.02))
+	await frames(65)
+	var levels: Array[float] = []
+	for z in [14, 16, 18]:
+		game.player.position = Vector3(13,0,z)
+		await frames(3)
+		await picture("range_fade_%d" % z)
+		levels.append(brightness(Vector3(-17,0,-19)))
+	print("Ground at 44.6 / 46.1 / 47.6 m: ", levels)
+	expect(levels[0] > levels[1] and levels[1] > levels[2] and levels[2] < levels[0] * 0.75, "Gradual dimming beyond the spotting boundary")
 
 func brightness(at: Vector3) -> float:
 	if DisplayServer.get_name() == "headless":

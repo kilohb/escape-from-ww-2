@@ -31,10 +31,10 @@ func _delay(seconds: float, voice: AudioStreamPlayer) -> Timer:
 	add_child(timer)
 	return timer
 
-func fired(slot: int, hit_steel: bool) -> void:
+func fired(automatic: bool, hit_steel: bool) -> void:
 	if not can_process():
 		return
-	if slot == 0:
+	if not automatic:
 		rifle.play()
 		cycle.start()
 	else:
@@ -55,9 +55,9 @@ func enemy_fire(at: Vector3) -> void:
 	shot.global_position = at
 	shot.play()
 
-func load_rounds(slot: int) -> void:
+func load_rounds(automatic: bool) -> void:
 	cancel_handling()
-	if slot == 0:
+	if not automatic:
 		rifle_reload.play()
 	else:
 		mag_reload.play()

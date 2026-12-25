@@ -1,42 +1,90 @@
 extends "res://tests/range_check.gd"
 
+# Repeat clear contacts, resetting only the target between independent hits.
+func sample_mp40(contact: Dictionary) -> void:
+	var f = game.field
+	var bare = contact.collider
+	game.rng.seed = 1939
+	var downs := 0
+	var deaths := 0
+	for i in 1000:
+		bare._state("ready")
+		bare.grace = 0
+		f.gunshot(contact)
+		downs += int(bare.condition == "down")
+		deaths += int(bare.condition == "dead")
+	expect(downs + deaths == 1000 and absi(downs - 300) <= 45, "Unarmored body hits split 30/70")
+	expect(f.exp == deaths * 100, "Only deaths award EXP")
+	var heavy = f.units[4]
+	var chips := 0
+	var valid := true
+	for i in 1000:
+		heavy.vest_hits_left = 3
+		f.gunshot({"collider": heavy, "shape": 1})
+		valid = valid and heavy.vest_hits_left in [2, 3]
+		chips += int(heavy.vest_hits_left == 2)
+	expect(valid and absi(chips - 500) <= 50, "MP 40 takes at most one layer half the time")
+	print("MP 40 seed=1939  bare/1000 down=", downs, " dead=", deaths, "  vest/1000 chipped=", chips)
+
 # Feed the same collision through both damage modes, independent of spread.
 func run() -> void:
 	game = preload("res://range.tscn").instantiate()
 	root.add_child(game)
 	await frames(5)
-	expect(not game.field.me.no_hp and game.field.me.hp == 100, "Default drill keeps HP")
-	tap(KEY_F8)
-	await frames(4)
 	var f = game.field
-	expect(f.me.no_hp and f.units.all(func(u): return u.no_hp), "F8 changes both teams")
+	expect(f.me.no_hp and f.units.all(func(u): return u.no_hp), "Default drill uses no HP for both teams")
 	tap(KEY_2)
 	var bare = f.units[2]
 	point(bare.avatar.body_center())
 	await frames(3)
 	var contact: Dictionary = game.shot_trace(0)
 	expect(contact.collider == bare and contact.shape == 1, "Clear MP 40 torso shot")
-	f.gunshot(contact)
-	expect(bare.condition == "dead" and f.exp == 100, "One hit kills unarmored enemy")
+	sample_mp40(contact)
+	tap(KEY_T)
+	await frames(4)
+	f = game.field
+	bare = f.units[2]
+	f.gunshot({"collider": bare, "shape": 0})
+	expect(bare.condition == "dead" and f.exp == 100, "Unprotected head hit kills")
 	bare.hit(34, false, true)
 	expect(f.exp == 100, "Repeated collision cannot award EXP again")
 	var light = f.units[3]
-	light.hit(34, false, true)
+	tap(KEY_1)
+	f.gunshot({"collider": light, "shape": 1})
 	expect(light.condition == "down" and light.vest == 0 and light.helmet == 1 and f.exp == 100, "Light vest trades for a down")
 	light.hit(100, false, true)
 	expect(light.condition == "down", "Initial down grace")
 	expect(light.revive() and not light.player_credit and light.vest == 0 and light.hp == 0, "Rescue without new vest or HP")
-	light.hit(34, false, true)
-	expect(light.condition == "dead" and f.exp == 200, "Spent vest cannot save a second time")
+	tap(KEY_4)
+	var prior: int = game.rng.state
+	f.gunshot({"collider": light, "shape": 1})
+	expect(light.condition == "dead" and f.exp == 200 and game.rng.state == prior, "Bare sniper hit kills without rolling")
 	var heavy = f.units[4]
 	expect(heavy.vest_hits_left == 3, "Heavy vest starts with three stops")
 	for i in 3:
-		heavy.hit(34 if i == 1 else 100, false, true)
+		tap(KEY_5 if i == 1 else KEY_1)
+		f.gunshot({"collider": heavy, "shape": 1})
 		expect(heavy.condition == "ready" and heavy.vest_hits_left == 2 - i and heavy.helmet == 2, "Blocked hit %d" % (i + 1))
 	heavy.hit(100, false, true)
 	expect(heavy.condition == "down" and heavy.vest == 0 and f.exp == 200, "Fourth hit downs without kill credit")
 	heavy.tick(30.1)
 	expect(heavy.condition == "dead" and f.exp == 300, "Bleeding out awards once")
+	tap(KEY_T)
+	await frames(4)
+	f = game.field
+	tap(KEY_4)
+	heavy = f.units[4]
+	f.gunshot({"collider": f.units[3], "shape": 1})
+	expect(f.units[3].condition == "dead" and f.units[3].vest == 0, "Sniper penetrates light vest")
+	f.gunshot({"collider": heavy, "shape": 1})
+	expect(heavy.vest_hits_left == 1 and heavy.helmet == 2, "Sniper removes two vest layers")
+	f.gunshot({"collider": heavy, "shape": 1})
+	expect(heavy.vest == 0 and heavy.condition == "down", "Last two layers spent together prevent penetration")
+	f.units[8].hit(125, false, true, true)
+	expect(f.units[8].condition == "dead" and f.units[8].vest == 1, "Silent kill bypasses vest")
+	prior = game.rng.state
+	f._burst(f.units[7].position + Vector3.UP, "grenade")
+	expect(f.units[7].condition == "dead" and game.rng.state == prior, "Explosion kills bare target without rolling")
 	tap(KEY_B)
 	await frames(4)
 	var me = game.field.me
@@ -64,15 +112,18 @@ func run() -> void:
 	await frames(4)
 	f = game.field
 	f.me.hit(100 * f._incoming(), false, false)
-	expect(f.difficulty == 0 and f.me.vest == 0 and f.me.condition == "dead", "Easy does not protect an unarmored torso in trial")
+	expect(f.difficulty == 0 and f.me.vest == 0 and f.me.condition in ["down", "dead"], "Easy does not absorb an unarmored hit")
 	tap(KEY_F8)
 	await frames(4)
 	f = game.field
-	expect(not f.me.no_hp and not f.units[2].no_hp and f.exp == 0, "F8 restores original drill")
+	expect(not f.me.no_hp and f.me.hp == 100 and not f.units[2].no_hp and f.exp == 0, "F8 restores original drill")
 	f.me.hit(100 * f._incoming(), false, false)
 	expect(f.me.condition == "ready" and f.me.hp == 40, "Easy HP reduction restored")
 	tap(KEY_2)
 	f.gunshot({"collider": f.units[2], "shape": 1})
 	expect(f.units[2].condition == "ready" and f.units[2].hp == 66, "Original MP 40 damage restored")
+	tap(KEY_F8)
+	await frames(4)
+	expect(game.field.me.no_hp and game.field.me.hp == 0, "F8 switches back to no HP")
 	print("NO HP CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()

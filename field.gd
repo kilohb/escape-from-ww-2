@@ -54,7 +54,7 @@ func setup(controller, armor: int, mode: int) -> void:
 	me = Soldier.new()
 	add_child(me)
 	me.position = game.player.position
-	me.setup("player", level, game.avatar, game.no_hp)
+	me.setup("player", level, game.avatar, game.no_hp, game.rng)
 	# Each training station is reachable without firing a shot.
 	_spawn("ally", Vector3(1.60, 0, 4.15), 0, -0.95, true)
 	_spawn("enemy", Vector3(5.25, 0, 4.15), 0, 0.5, true)
@@ -77,7 +77,7 @@ func _spawn(team: String, pos: Vector3, tier: int, yaw: float, injured := false)
 	var unit := Soldier.new()
 	add_child(unit)
 	unit.position = pos
-	unit.setup(team, tier, null, game.no_hp)
+	unit.setup(team, tier, null, game.no_hp, game.rng)
 	unit.avatar.rotation.y = yaw
 	units.append(unit)
 	unit.died.connect(_on_death.bind(unit))
@@ -282,7 +282,7 @@ func update_sight() -> void:
 		# The prone head can reach past the thin rail at the edge of the walk collider.
 		eye = Vector3(game.player.position.x, eye.y, game.player.position.z)
 	var peek: bool = game.crouching and me.condition == "ready"
-	var screen := get_viewport().get_visible_rect().size
+	var reach: float = game.sight_range()
 	unseen.clear()
 	for unit in units:
 		if unit.team != "enemy":
@@ -291,10 +291,9 @@ func update_sight() -> void:
 		delta.y = 0.0
 		var distance := delta.length()
 		# Local awareness relaxes direction only. Solid cover still wins.
-		var in_view: bool = distance <= NEAR_SIGHT or delta.dot(forward) >= distance * boundary
+		var in_view := distance <= NEAR_SIGHT or (distance <= reach and delta.dot(forward) >= distance * boundary)
 		if in_view and distance > 12.0 and unit.position.distance_squared_to(BRUSH) < 1.25 * 1.25:
-			var pixel: Vector2 = game.camera.unproject_position(unit.avatar.head_center())
-			in_view = game.lens_amount > 0.95 and pixel.distance_to(screen * 0.5) < screen.y * 0.42
+			in_view = game.extended
 		unit.visible = in_view and (_clear(eye, unit.avatar.head_center(), peek) or _clear(eye, unit.avatar.body_center(), peek))
 		if not unit.visible:
 			unseen.append(unit.get_rid())
@@ -350,14 +349,14 @@ func _melee() -> void:
 		return
 	var behind: bool = (-best.avatar.basis.z).dot(best.position.direction_to(me.position)) < -0.25
 	var silent: bool = behind and not best.alert and best.condition == "ready"
-	_strike(best, 125, false, silent)
+	_strike(best, 125, false, silent, 1.0, true)
 	if silent:
 		say("無聲擊殺   +100 EXP")
 
-func _strike(unit: Soldier, amount: float, head: bool, silent := false) -> void:
+func _strike(unit: Soldier, amount: float, head: bool, silent := false, armor_power := 1.0, heavy := false) -> void:
 	if unit.team != "enemy":
 		return
-	var result := unit.hit(amount, head, true, silent)
+	var result := unit.hit(amount, head, true, silent, armor_power, heavy)
 	if result == "":
 		return
 	game.hit_time = 0.18
@@ -373,57 +372,73 @@ func _alert(unit: Soldier) -> void:
 		unit.alert = true
 		unit.fire_delay = [1.8, 1.3, 0.9][difficulty]
 
-# F8 only. One independent roll on a clear aim, in place of angular scatter.
+# Both sides use the same clear-shot table. Guards carry the basic rifle.
 func trial_chance(distance: float, player_shot: bool) -> float:
-	var smg: bool = player_shot and game.weapon == 1
-	var optic: bool = player_shot and not smg and game.scoped and game.observing
-	# A settled rifle is 80% at 10 m, 50% at 20 m. Keep point-blank shots reliable.
-	var chance := 1.0 - 0.03 * maxf(0, distance - 10.0 / 3.0)
-	if smg:
-		chance = 1.0 - 0.052 * maxf(0, distance - 6.0)
-	elif optic:
-		chance = 1.0 - 0.012 * maxf(0, distance - 10.0)
+	var slot: int = game.weapon if player_shot else 0
+	var chance: float = game.WeaponData.chance(slot, distance, player_shot and game.avatar.low_profile(),
+		game.stance_motion if player_shot else 0.0, game.heat if player_shot else 0.0)
+	if chance <= 0:
+		return 0.0
 	if player_shot:
-		chance -= game.stance_motion * (0.10 if smg else 0.32) + game.heat * 0.34
-		if not game.observing:
-			chance -= 0.08
 		if game.crouching:
-			chance += 0.05
+			chance *= 1.05
 		if difficulty == 0:
-			chance += 0.08
+			chance *= 1.08
 	else:
 		chance += [-0.27, 0.0, 0.10][difficulty]
 		if game.avatar.low_profile():
 			chance *= 0.75
-	return clampf(chance, 0.05, 1.0)
+	return clampf(chance, 0.0, 1.0)
 
 func trial_shot(contact: Dictionary, start: Vector3, player_shot: bool) -> Dictionary:
 	var target := contact.get("collider") as Soldier
 	if not target:
 		return contact
-	var delta: Vector3 = target.position - (game.player.position if player_shot else start)
+	var feet: Vector3 = game.player.position if player_shot else start
+	var delta := target.position - feet
 	delta.y = 0
 	var chance := trial_chance(delta.length(), player_shot)
-	var roll: float = game.rng.randf()
-	if roll < chance or chance >= 1.0:
-		return contact
-	# Miss to one side, tracing the new path against terrain and other soldiers.
-	var side := delta.cross(Vector3.UP).normalized()
-	var offset := 1.0 if target.condition == "ready" and not target.avatar.crawling else 2.25
-	var miss := target.position + side * (offset if roll > (1 + chance) * 0.5 else -offset)
-	miss.y = contact.position.y
-	var end: Vector3 = start + start.direction_to(miss) * game.MAX_RANGE
-	var mask := 1 | (HIT_MASK if player_shot else Soldier.PLAYER)
+	var direction: Vector3 = start.direction_to(contact.position)
+	var mask := 1
+	if chance > 0:
+		var roll: float = game.rng.randf()
+		if roll < chance or chance >= 1.0:
+			return contact
+		# Use the same roll to choose a side. Aim just outside the projected
+		# head and capsule, including a prone soldier lying across the lane.
+		var side := delta.cross(Vector3.UP).normalized()
+		if roll < (1.0 + chance) * 0.5:
+			side = -side
+		var body := target._body
+		var reach: float = (body.shape.height * 0.5 - body.shape.radius) * absf(body.global_basis.y.dot(side))
+		var edge := maxf((body.global_position - target.position).dot(side) + reach + body.shape.radius,
+			(target._head.global_position - target.position).dot(side) + target._head.shape.radius)
+		var miss := target.position + side * (edge + 0.06)
+		miss.y = contact.position.y
+		direction = start.direction_to(miss)
+		mask |= HIT_MASK if player_shot else Soldier.PLAYER
+	# Outside effective range, keep the physical wall impact without a damage roll.
+	var end: Vector3 = start + direction * game.MAX_RANGE
 	var ray := PhysicsRayQueryParameters3D.create(start, end, mask)
+	ray.exclude = [target.get_rid()]
 	ray.hit_from_inside = true
-	var result := get_world_3d().direct_space_state.intersect_ray(ray)
+	var space := get_world_3d().direct_space_state
+	var result := space.intersect_ray(ray)
+	var other := result.get("collider") as Soldier
+	if other:
+		var offset := other.position - feet
+		offset.y = 0
+		if trial_chance(offset.length(), player_shot) <= 0:
+			ray.collision_mask = 1
+			result = space.intersect_ray(ray)
 	return {"position": end, "collider": null} if result.is_empty() else result
 
 func gunshot(actual: Dictionary) -> void:
 	if actual.collider is Soldier:
 		var head: bool = actual.shape == 0
-		var damage := (150 if head else 100) if game.weapon == 0 else (105 if head else 34)
-		_strike(actual.collider, damage, head)
+		var gun: Dictionary = game.WeaponData.GUNS[game.weapon]
+		var damage: float = gun.head_damage if head else gun.damage
+		_strike(actual.collider, damage, head, false, gun.armor_power, gun.get("heavy", false))
 	_noise(me.position, 11.0)
 
 func _noise(source: Vector3, reach: float) -> void:
@@ -444,9 +459,9 @@ func _burst(point: Vector3, kind: String) -> void:
 		if flash:
 			unit.stun(2.5)
 		elif unit == me:
-			me.hit(175 * _incoming(), false, false)
+			me.hit(175 * _incoming(), false, false, false, 1.0, true)
 		else:
-			_strike(unit, 200, false)
+			_strike(unit, 200, false, false, 1.0, true)
 
 func _incoming() -> float:
 	return 0.6 if difficulty == 0 else 1.0
@@ -506,7 +521,9 @@ func _guard(unit: Soldier) -> void:
 		game._sparks(impact, false)
 	if hit.get("collider") == me:
 		var head: bool = hit.shape == 0
-		var result := me.hit((150 if head else 100) * _incoming(), head, false)
+		var rifle: Dictionary = game.WeaponData.GUNS[0]
+		var damage: float = rifle.head_damage if head else rifle.damage
+		var result := me.hit(damage * _incoming(), head, false, false, rifle.armor_power)
 		say("中彈　" + result, 0.9)
 
 func _rescue(dt: float) -> void:

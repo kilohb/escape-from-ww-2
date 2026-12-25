@@ -2,14 +2,11 @@ extends Node3D
 
 const SPAWN := Vector3(0, 0, 3.65)
 const PITCH := 52.0
-const MAG := [5, 30]
-const RESERVE := [30, 90]
-const RELOAD := [1.4, 1.65]
-const RATE := [0.59, 0.095]
+const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
-const MAX_RANGE := 58.0
+const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 01.3"
+const VERSION := "ALPHA 01.4"
 const VIEW_WIDTHS := [29.0, 35.0, 42.0]
 const MAX_VIEW := 88.0
 
@@ -22,23 +19,16 @@ var sounds := preload("res://weapon_audio.gd").new()
 var listener := AudioListener3D.new()
 var veil := MeshInstance3D.new()
 var shade := ShaderMaterial.new()
-var lens := ColorRect.new()
-var glass := ShaderMaterial.new()
-var lens_amount := 0.0
-var look_phase := 0.0
-var look_offset := Vector3.ZERO
+var extended := false
 var pan := Vector3.ZERO
-var pan_start := Vector3.ZERO
-var glass_start := 0.0
-var raising := false
 var view_width := 27.5
 var view_preset := 0
 var view_notice := 0.0
 var pause_on_focus_loss := true
 var hud := preload("res://hud.gd").new()
 var weapon := 0
-var ammo := MAG.duplicate()
-var reserve := RESERVE.duplicate()
+var ammo: Array[int] = []
+var reserve: Array[int] = []
 var crouching := false
 var moving_targets := false
 var motion_time := 0.0
@@ -65,6 +55,7 @@ var aim_dir := Vector3.FORWARD
 var endpoint := Vector3.ZERO
 var blocked := false
 var on_target := false
+var aim_distance := 0.0
 var spread := 0.0
 var zoom := 27.5
 var mouse := Vector2.ZERO
@@ -75,7 +66,7 @@ var start_in_field := true
 var field
 var armor_level := 1
 var difficulty := 1
-var no_hp := false
+var no_hp := true
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -86,7 +77,7 @@ func _ready() -> void:
 	add_child(props)
 	add_child(player)
 	add_child(sounds)
-	# Positional fire follows the soldier, independent of the 35 m camera pan.
+	# Positional fire follows the soldier, independent of the camera pan.
 	player.add_child(listener)
 	listener.position.y = avatar.STANDING_BORE
 	listener.make_current()
@@ -127,7 +118,7 @@ func _ready() -> void:
 	_move_camera(1.0)
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	# Read scene depth before drawing the lens or HUD so the mask follows roofs
+	# Read scene depth before drawing the HUD so the mask follows roofs
 	# and the ground independently, even with the camera tilted and panned.
 	var quad := QuadMesh.new()
 	quad.size = Vector2(2, 2)
@@ -140,12 +131,6 @@ func _ready() -> void:
 	veil.material_override = shade
 	camera.add_child(veil)
 	veil.hide()
-	lens.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	glass.shader = preload("res://scope.gdshader")
-	lens.material = glass
-	layer.add_child(lens)
-	lens.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	lens.hide()
 	hud.game = self
 	layer.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -153,6 +138,8 @@ func _ready() -> void:
 	rng.randomize()
 	if start_in_field:
 		switch_mode(true)
+	else:
+		restart(false)
 
 func _lighting() -> void:
 	var sky := WorldEnvironment.new()
@@ -182,65 +169,39 @@ func _lighting() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 
 func sight_angle() -> float:
-	return 120.0
+	return 60.0 if extended else 120.0
+
+func sight_range() -> float:
+	return 80.0 if extended else 45.0
 
 func _move_camera(dt: float) -> void:
 	var size := get_viewport().get_visible_rect().size
 	var aspect_scale := maxf(1.0, size.aspect() / 1.78)
 	view_width = lerpf(view_width, zoom, minf(1, dt * 11))
-	# Keep distant targets equally readable from all three field views.
-	var scope_width := maxf(12, minf(view_width, VIEW_WIDTHS[0]) * 0.78)
+	camera.size = view_width * aspect_scale
 	var bias := 1.45 if field else 3.37
 	var home := Vector3.FORWARD * bias * clampf((view_width - 12) / 15.5, 0, 1)
-	var optical := weapon == 0 and scoped
-	# A new press can interrupt a return, even with a different weapon.
-	if observing != raising:
-		raising = observing
-		pan_start = pan
-		glass_start = lens_amount
-		look_phase = 0.0 if raising else 1.0
+	# Measure from the fixed screen centre, so a stationary cursor cannot drift.
+	var offset := mouse - size * 0.5
+	var edge := (offset * 2.0 / size).abs()
+	var push := smoothstep(0.50, 0.96, maxf(edge.x, edge.y))
+	observing = pointer_seen and push > 0 and (not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting))
+	extended = observing and scoped and stance_motion <= 0
+	var target := home
 	if observing:
-		# The mouse sets range and direction relative to the screen, never to
-		# the panning camera. Only the initial raise uses the long ease.
-		var offset := mouse - size * 0.5
-		var axis := Vector3(offset.x, 0, offset.y / sin(deg_to_rad(PITCH)))
-		var push := clampf((offset.length() / size.y - 0.015) / 0.365, 0, 1)
-		var reach := 35.5 if optical else 29.0 - 18.0 * smoothstep(42.0, MAX_VIEW, view_width)
-		var target := axis.normalized() * push * reach
-		if optical:
-			# Transfer the cursor's former off-centre distance to the pan so
-			# that the centre crosshair can still reach the very same targets.
-			target += axis * (scope_width * aspect_scale / size.x)
-		if look_phase == 0:
-			look_offset = target
-		else:
-			var tracking := look_offset.lerp(target, 1.0 - exp(-24.0 * dt))
-			look_offset = look_offset.move_toward(tracking, 108.0 * dt)
-		look_phase = minf(1.0, look_phase + dt / (0.55 if optical else 0.40))
-		var ease_in := smoothstep(0.0, 1.0, look_phase)
-		pan = pan_start.lerp(look_offset, ease_in)
-		lens_amount = lerpf(glass_start, float(optical), ease_in)
-	else:
-		look_phase = maxf(0.0, look_phase - dt / 0.25)
-		var ease_out := smoothstep(0.0, 1.0, look_phase)
-		pan = home.lerp(pan_start, ease_out)
-		lens_amount = glass_start * ease_out
-	# Switching weapons also releases observation. Finish the same eased return.
-	camera.size = lerpf(view_width, scope_width, lens_amount) * aspect_scale
+		# The cursor already covers part of the ground distance at this zoom.
+		var ground := Vector3(offset.x, 0, offset.y / sin(deg_to_rad(PITCH))) * camera.size / size.x
+		# Allow for the height of a head at the boundary of the ground circle.
+		target = home.lerp(ground.normalized() * maxf(0, sight_range() + 0.6 - ground.length()), push)
+	pan = pan.move_toward(pan.lerp(target, 1.0 - exp(-18.0 * dt)), 108.0 * dt)
 	marker.position = Vector3(player.position.x, 0, player.position.z)
 	marker.scale = Vector3.ONE * maxf(1.0, 20.0 * camera.size / size.x)
 	camera.position = Vector3(player.position.x, avatar.STANDING_BORE, player.position.z) + camera.basis.z * 32.0 + pan
-	lens.visible = lens_amount > 0.0
-	if lens.visible:
-		glass.set_shader_parameter("amount", lens_amount)
-		glass.set_shader_parameter("aim_uv", reticle() / size)
 
 func reticle() -> Vector2:
-	var size := get_viewport().get_visible_rect().size
-	var point := mouse.lerp(size * 0.5, lens_amount)
+	var point := mouse
 	# Kick after the shot. The crosshair and the next aim ray recover together.
-	var rise := 9.0 if weapon == 1 else lerpf(15, 22, lens_amount)
-	point.y = maxf(0, point.y - kick * kick * rise)
+	point.y = maxf(0, point.y - kick * kick * WeaponData.GUNS[weapon].rise)
 	return point
 
 func sight_direction() -> Vector3:
@@ -257,6 +218,7 @@ func _shade_terrain() -> void:
 	var direction := sight_direction()
 	shade.set_shader_parameter("feet", Vector2(player.position.x, player.position.z))
 	shade.set_shader_parameter("nearby", field.NEAR_SIGHT)
+	shade.set_shader_parameter("sight_range", sight_range())
 	shade.set_shader_parameter("facing", Vector2(direction.x, direction.z))
 	shade.set_shader_parameter("edge", cos(deg_to_rad(sight_angle() * 0.5)))
 
@@ -299,7 +261,7 @@ func _input(e: InputEvent) -> void:
 				if field:
 					no_hp = not no_hp
 					switch_mode(true)
-					field.say("無 HP 試玩" if no_hp else "原版 HP")
+					field.say("無 HP" if no_hp else "原版 HP")
 				return
 			KEY_T:
 				switch_mode(field != null)
@@ -327,19 +289,15 @@ func _input(e: InputEvent) -> void:
 				avatar.crawling = false
 			KEY_1: select_weapon(0)
 			KEY_2: select_weapon(1)
-			KEY_F5:
-				select_weapon(0)
-				scoped = not scoped
-				avatar.set_scope(scoped)
-				observing = false
-				cooldown = maxf(cooldown, 0.35)
+			KEY_4, KEY_F5: select_weapon(2)
+			KEY_5: select_weapon(3)
 			KEY_R:
 				if not field or not field.equipped:
 					reload()
 			_:
 				if field:
 					field.key_pressed(e.keycode)
-	if e is InputEventMouseButton and not paused:
+	if e is InputEventMouseButton and not paused and e.button_index != MOUSE_BUTTON_RIGHT:
 		pointer_seen = true
 		mouse = e.position
 		if field and field.vaulting:
@@ -348,8 +306,6 @@ func _input(e: InputEvent) -> void:
 			trigger = e.pressed
 			if trigger:
 				tapped = true
-		elif e.button_index == MOUSE_BUTTON_RIGHT:
-			observing = e.pressed and (not field or (field.me.condition == "ready" and not field.equipped))
 		elif e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			view_notice = 0.0
 			var step := maxf(2.0, roundf(zoom * 0.09))
@@ -366,6 +322,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_MOUSE_EXIT:
 		trigger = false
 		tapped = false
+		pointer_seen = false
 		observing = false
 
 func _pause(value: bool) -> void:
@@ -392,6 +349,11 @@ func select_weapon(slot: int) -> void:
 	tapped = false
 	trigger = false
 	weapon = slot
+	scoped = WeaponData.GUNS[slot].get("scope", false)
+	avatar.set_scope(scoped)
+	avatar.set_lmg(slot == 3)
+	stance_motion = 1.0
+	extended = false
 	sounds.cancel_handling()
 	reload_time = 0
 	heat = 0
@@ -399,9 +361,10 @@ func select_weapon(slot: int) -> void:
 	cooldown = maxf(cooldown, 0.18)
 
 func reload() -> void:
-	if reload_time <= 0 and ammo[weapon] < MAG[weapon] and reserve[weapon] > 0:
-		reload_time = RELOAD[weapon]
-		sounds.load_rounds(weapon)
+	var gun: Dictionary = WeaponData.GUNS[weapon]
+	if reload_time <= 0 and ammo[weapon] < gun.mag and reserve[weapon] > 0:
+		reload_time = gun.reload
+		sounds.load_rounds(gun.automatic)
 
 func switch_mode(active: bool) -> void:
 	veil.visible = active
@@ -433,7 +396,7 @@ func restart(moving: bool) -> void:
 	sounds.reset()
 	moving_targets = moving
 	observing = false
-	stance_motion = 0
+	stance_motion = float(scoped)
 	motion_time = 0
 	props.reset(moving)
 	for mark in impacts:
@@ -442,8 +405,11 @@ func restart(moving: bool) -> void:
 	props.set_swing(0, moving)
 	player.position = SPAWN
 	player.velocity = Vector3.ZERO
-	ammo = MAG.duplicate()
-	reserve = RESERVE.duplicate()
+	ammo.clear()
+	reserve.clear()
+	for gun in WeaponData.GUNS:
+		ammo.append(gun.mag)
+		reserve.append(gun.reserve)
 	elapsed = 0
 	shots = 0
 	hits = 0
@@ -477,19 +443,23 @@ func _physics_process(dt: float) -> void:
 		speed = 2.1
 	elif avatar.crawling:
 		speed = 1.05
-	if observing:
-		speed *= 0.87 if weapon == 1 else (0.38 if scoped else 0.66)
+	var gun: Dictionary = WeaponData.GUNS[weapon]
+	if not field or not field.equipped:
+		speed *= gun.get("speed", 1.0)
 	if kick > 0:
-		speed *= 0.91 if weapon == 1 else 0.64
+		speed *= 0.91 if gun.automatic else 0.64
 	if field and field.me.condition != "ready":
 		speed = 1.15 if field.me.condition == "down" else 0.0
 	if not field or not field.move_vault(dt, direction):
 		player.velocity = direction * speed
 		player.move_and_slide()
 		player.position.y = 0.0
-	var settle := 0.15 if weapon == 1 else (0.65 if scoped else 0.4)
+	var armed: bool = not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting)
+	var settle := WeaponData.settle_time(weapon, avatar.low_profile())
 	# Taking a step spoils a steady shot immediately. Only accuracy eases back.
-	stance_motion = maxf(player.velocity.length() / 4.55, stance_motion - dt / settle)
+	stance_motion = 1.0 if direction != Vector3.ZERO or not armed else maxf(0, stance_motion - dt / settle)
+	if stance_motion < 0.00001:
+		stance_motion = 0.0
 	kick = move_toward(kick, 0, dt * 6.3)
 	_move_camera(dt)
 	if not finished and not field:
@@ -498,14 +468,18 @@ func _physics_process(dt: float) -> void:
 		if moving_targets:
 			motion_time += dt
 			props.set_swing(motion_time, true)
-	heat = move_toward(heat, 0, dt * 0.84)
-	cooldown = maxf(0, cooldown - dt)
+	heat = move_toward(heat, 0, dt * WeaponData.COOLING)
+	# Carry the fractional tick across a burst (0.09 s is 5.4 ticks at 60 Hz).
+	cooldown = cooldown - dt if cooldown > 0 else 0.0
+	if absf(cooldown) < 0.00001:
+		cooldown = 0.0
 	hit_time = maxf(0, hit_time - dt)
 	flash_time = maxf(0, flash_time - dt)
 	if reload_time > 0:
 		reload_time = maxf(0, reload_time - dt)
-		if reload_time == 0:
-			var added := mini(MAG[weapon] - ammo[weapon], reserve[weapon])
+		if reload_time < 0.00001:
+			reload_time = 0
+			var added := mini(gun.mag - ammo[weapon], reserve[weapon])
 			ammo[weapon] += added
 			reserve[weapon] -= added
 	if not pointer_seen:
@@ -516,11 +490,10 @@ func _physics_process(dt: float) -> void:
 	_aim_at_cursor(dt)
 	if field:
 		field.interact(dt)
-	var armed: bool = not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting)
 	if armed and not finished and reload_time <= 0:
 		if tapped and ammo[weapon] == 0:
 			sounds.dry.play()
-		elif (tapped or (trigger and weapon == 1)) and ammo[weapon] > 0 and cooldown <= 0:
+		elif (tapped or (trigger and gun.automatic)) and ammo[weapon] > 0 and cooldown <= 0:
 			fire()
 	if field:
 		field.act(dt)
@@ -551,8 +524,9 @@ func _aim_at_cursor(dt: float) -> void:
 			avatar.rotation.y = atan2(-player.velocity.x, -player.velocity.z)
 	elif flat.length() > 0.2:
 		avatar.rotation.y = atan2(-flat.x, -flat.z) + asin(0.13 / flat.length())
+	var gun: Dictionary = WeaponData.GUNS[weapon]
 	avatar.update_pose(dt, avatar.basis.inverse() * player.velocity, crouching,
-		weapon == 1, kick, reload_time > 0)
+		gun.automatic, kick, reload_time > 0)
 	# Gameplay ray stays stable while the visible gun kicks. Include the section
 	# from the shoulder to the muzzle, so a barrel can't shoot through cover.
 	origin = player.position + avatar.basis.x * 0.13 + Vector3.UP * y
@@ -561,18 +535,23 @@ func _aim_at_cursor(dt: float) -> void:
 	endpoint = trace.position
 	blocked = trace.collider != null and trace.collider.collision_layer == 1
 	on_target = trace.collider != null and not blocked
-	if weapon == 1:
-		spread = (0.024 if observing else 0.030) + stance_motion * 0.009 + heat * 0.085
-		# Distant targets stay visible. Beyond 20 m, groups open up quickly.
-		spread += 0.039 * smoothstep(20.0, 30.0, origin.distance_to(aim))
-	elif scoped:
-		spread = (0.0088 if observing else 0.043) + stance_motion * 0.115 + heat * 0.057
-	else:
-		spread = (0.0165 if observing else 0.026) + stance_motion * 0.067 + heat * 0.048
+	# The preview trace excludes concealed soldiers. Never leak their range.
+	var offset: Vector3 = (trace.collider.position if trace.collider is Soldier else aim) - player.position
+	aim_distance = Vector2(offset.x, offset.z).length()
+	spread = (gun.aimed if observing else gun.spread) + stance_motion * gun.moving + heat * gun.hot
+	if gun.has("far_spread"):
+		spread += gun.far_spread * smoothstep(20.0, 30.0, origin.distance_to(aim))
+	if avatar.low_profile():
+		spread *= gun.get("prone_spread", 1.0)
 	if crouching:
 		spread *= 0.76
 	if field and field.difficulty == 0:
 		spread *= 0.7
+
+func aim_chance() -> float:
+	if blocked and origin.distance_squared_to(endpoint) < origin.distance_squared_to(aim):
+		return 0.0
+	return field.trial_chance(aim_distance, true)
 
 func shot_trace(angle: float, elevation := 0.0, preview := false) -> Dictionary:
 	var dir := aim_dir.rotated(Vector3.UP, angle)
@@ -589,23 +568,22 @@ func shot_trace(angle: float, elevation := 0.0, preview := false) -> Dictionary:
 func fire() -> void:
 	ammo[weapon] -= 1
 	shots += 1
-	cooldown = 1.0 if weapon == 0 and scoped else RATE[weapon]
+	var gun: Dictionary = WeaponData.GUNS[weapon]
+	cooldown = gun.rate + (minf(cooldown, 0.0) if gun.automatic and trigger else 0.0)
 	var actual: Dictionary
 	if field and no_hp:
 		actual = field.trial_shot(shot_trace(0), origin, true)
 	else:
 		actual = shot_trace(rng.randf_range(-spread, spread), rng.randf_range(-spread, spread))
 	kick = 1
-	if lens.visible:
-		glass.set_shader_parameter("aim_uv", reticle() / get_viewport().get_visible_rect().size)
 	flash_time = 0.065
-	heat = minf(1.0, heat + (0.29 if weapon == 0 else 0.215))
+	heat = minf(1.0, heat + gun.heat)
 	var layer: int = actual.collider.collision_layer if actual.collider else 0
-	sounds.fired(weapon, layer == 2)
+	sounds.fired(gun.automatic, layer == 2)
 	var end: Vector3 = actual.position
 	var start := avatar.muzzle_position()
 	if origin.distance_to(end) > origin.distance_to(start) + 1.0:
-		_tracer(start, end, weapon == 0 or ammo[1] % 3 == 2)
+		_tracer(start, end, not gun.automatic or ammo[weapon] % 3 == 2)
 	if layer == 1 or layer == 2:
 		_sparks(end, layer == 2)
 		if layer == 1:

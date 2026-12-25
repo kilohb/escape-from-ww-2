@@ -6,6 +6,7 @@ uniform vec2 feet;
 uniform vec2 facing;
 uniform float edge;
 uniform float nearby;
+uniform float sight_range;
 uniform vec4 houses[8]; // Ground centre and local X direction of each training house.
 uniform vec2 half_size;
 
@@ -39,7 +40,7 @@ void fragment() {
 	vec2 direction = offset / max(d, 0.001);
 	float front = smoothstep(edge - 0.024, edge + 0.024, dot(direction, facing));
 	float local = 1.0 - smoothstep(nearby - 0.30, nearby + 0.30, d);
-	float light = max(front, local);
+	float light = max(front, local) * (1.0 - smoothstep(sight_range, sight_range + 2.0, d));
 	for (int i = 0; i < houses.length(); i++) {
 		light = min(light, 1.0 - house_shadow(point, direction, houses[i]));
 	}

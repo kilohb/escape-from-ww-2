@@ -80,6 +80,12 @@ func set_scope(enabled: bool) -> void:
 		_scope.visible = enabled
 
 
+func set_lmg(enabled: bool) -> void:
+	# The muzzle node scales with the barrel, leaving the body hitbox alone.
+	_smg.scale.z = 1.55 if enabled else 1.0
+	_smg.scale.y = 1.24 if enabled else 1.0
+
+
 func set_gear(team: String, helmet: int, vest: int) -> void:
 	if not _body:
 		ready.connect(set_gear.bind(team, helmet, vest), CONNECT_ONE_SHOT)
