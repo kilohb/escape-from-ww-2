@@ -1,5 +1,8 @@
 extends "res://tests/range_check.gd"
 
+const Battle := preload("res://ai/battle.gd")
+var formation := Battle.formation_options(OS.get_cmdline_user_args())
+
 func switch_scene() -> void:
 	tap(KEY_F9)
 	await scene_changed
@@ -21,10 +24,14 @@ func run() -> void:
 	current_scene = game
 	await frames(4)
 	await switch_scene()
-	expect(game.village and game.spectating and game.field.units.size() == 10, "F9 opens 5v5 spectator match")
+	var total: int = formation.attack + formation.defend
+	expect(game.village and game.spectating and game.field.units.size() == total, "F9 opens spectator match")
+	expect(game.field.strength == [formation.attack, formation.defend], "Configured attack and defence sizes")
 	expect(not game.player.visible and not game.marker.visible and not game.veil.visible, "No phantom player in overview")
-	expect(game.camera.size == 45 and game.scenery.houses.size() == 8, "Village framing and farmhouse shadows")
+	expect(game.camera.size >= 64 and game.scenery.houses.size() == 8, "Village framing and farmhouse shadows")
 	await frames(130)
+	expect(game.field.first_fire < 0, "Both sides deploy before contact")
+	await frames(550)
 	await picture("watch")
 	check_autonomy()
 	tap(KEY_F1)
@@ -34,10 +41,12 @@ func run() -> void:
 	tap(KEY_F1)
 	tap(KEY_TAB)
 	await frames(4)
-	expect(not game.spectating and game.field.fighters.size() == 10 and game.field.units.size() == 9, "Tab replaces one attacker")
+	expect(not game.spectating and game.field.fighters.size() == total and game.field.units.size() == total - 1, "Tab replaces one attacker")
+	expect(game.camera.size == 45, "Player view returns to 45 m")
+	expect(game.field.me == game.field.commanders[0] and game.weapon == formation.attack_commander, "Tab takes command with the assigned weapon")
 	expect(game.veil.visible and game.marker.visible and game.player.visible, "Player sight and marker")
 	var start: Vector3 = game.player.position
-	await frames(150)
+	await frames(680)
 	expect(game.player.position == start and game.field.me.position == start, "Idle player holds spawn")
 	check_autonomy()
 	await picture("play")
@@ -48,9 +57,11 @@ func run() -> void:
 	expect(game.field.me.condition == "down" and game.field.remaining < 89.5, "Injury does not stop the clock")
 	await frames(105)
 	expect(game.field.rescues > 0 and game.field.me.condition == "ready", "Autonomous ally revives player")
+	await frames(530)
 	check_autonomy()
 	tap(KEY_T)
 	await frames(2)
+	tap(KEY_1)
 	key(KEY_D, true)
 	await frames(15)
 	key(KEY_D, false)
@@ -81,13 +92,14 @@ func run() -> void:
 	await finish_checks()
 
 func check_autonomy() -> void:
+	expect(game.field.first_fire > 3.0, "First fire after three seconds")
 	for side in 2:
 		var far := 0.0
 		var shots := 0
 		for u in game.field.fighters:
 			if u.side != side or u == game.field.me:
 				continue
-			var spawn: Vector3 = game.scenery.spawn(side, u.id % 5)
+			var spawn: Vector3 = game.scenery.spawn(side, u.slot, formation.attack if side == 0 else formation.defend)
 			far = maxf(far, u.position.distance_to(spawn))
 			shots += u.shots
 		expect(far > 1.0, "Side %d advanced without player" % side)
