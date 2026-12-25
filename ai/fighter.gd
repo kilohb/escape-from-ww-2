@@ -11,6 +11,8 @@ var grenades: int
 var grenade_cd := 0.0
 var toss_left := 0.0
 var braced := false
+var suppressed_from := Vector3.ZERO
+var suppressed_age := INF
 var peek_in := 0.33
 var peek_out := 0.27
 var phase := Peek.COVER
@@ -79,7 +81,8 @@ func can_shoot() -> bool:
 		return false
 	if phase != Peek.FIRE and (phase != Peek.COVER or (braced and intent.get("peek", false))):
 		return false
-	return Guns.can_fire(weapon, avatar.low_profile(), Guns.braced(self) if Guns.GUNS[weapon].get("needs_support", false) else false)
+	braced = Guns.braced(self)
+	return Guns.can_fire(weapon, avatar.low_profile(), braced)
 
 func follow(dt: float, target: Vector3, firing: bool) -> void:
 	var gun: Dictionary = Guns.GUNS[weapon]

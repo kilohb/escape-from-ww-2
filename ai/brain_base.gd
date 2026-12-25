@@ -11,9 +11,12 @@ extends RefCounted
 #   condition: ready/down/stun/dead, ammo, kits, vest, helmet: int,
 #   weapon: int (index in WeaponData.GUNS),
 #   suppression: float [0, 1], visible: Array of enemy IDs in own sight.
+#   suppressed_from: last near-shot origin (Vector3.ZERO if none), suppressed_age: seconds or INF.
 # state.enemies: squad contacts with id, position, condition, in_cover (near low cover).
 # state.last_seen: enemy ID -> last observed position. Never a fire solution.
+# state.last_seen_age: enemy ID -> seconds since sighting (0 if in sight).
 # state.covers: Array of known cover positions.
+# state.safe_covers: Array[Vector3] screened at crouch height against current or recent threats (3 s).
 # state.live_grenades: Array of Vector3 explosion points from touchdown to detonation.
 # state.objective: centre, state.radius: float, state.remaining: float,
 # state.attacking: bool, state.held: float. Hold a local majority for 15 s within 90 s.

@@ -13,6 +13,8 @@ var commanders: Array[Fighter] = []
 var brains: Array
 var random := RandomNumberGenerator.new()
 var last_seen := [{}, {}]
+var last_seen_age := [{}, {}]
+const THREAT_WINDOW := 3.0
 var remaining := LIMIT
 var held := 0.0
 var winner := -1
@@ -85,6 +87,11 @@ func _physics_process(dt: float) -> void:
 		act(dt)
 
 func advance(dt: float, moving: bool) -> void:
+	for ages in last_seen_age:
+		for id in ages:
+			ages[id] += dt
+	for u in fighters:
+		u.suppressed_age += dt
 	if me:
 		super.advance(dt, moving)
 		me.nav.avoidance_enabled = me.condition == "ready"
@@ -108,9 +115,12 @@ func snapshot(side: int) -> Dictionary:
 	var squad := []
 	var enemies := []
 	var seen := {}
+	var threats: Array[Vector3] = []
 	for u in fighters:
 		if u.side != side:
 			continue
+		if u.suppressed_age <= THREAT_WINDOW and u.suppressed_from not in threats:
+			threats.append(u.suppressed_from)
 		var visible: Array[int] = []
 		for other in fighters:
 			if _sees(u, other):
@@ -124,17 +134,35 @@ func snapshot(side: int) -> Dictionary:
 			"weapon": game.weapon if u == me else u.weapon, "manual": u == me,
 			"kits": stock.medkit if u == me else u.kits,
 			"ammo": game.ammo[game.weapon] if u == me else u.ammo, "visible": visible,
+			"suppressed_from": u.suppressed_from, "suppressed_age": u.suppressed_age,
 			"suppression": u.suppression, "vest": u.vest, "helmet": u.helmet})
 	for u: Fighter in seen.values():
 		last_seen[side][u.id] = u.position
+		last_seen_age[side][u.id] = 0.0
+		if u.condition == "ready":
+			threats.append(u.position + Vector3.UP * 1.45)
 		enemies.append({"id": u.id, "position": u.position, "condition": u.condition,
 			"in_cover": Guns.braced(u)})
+	if threats.is_empty():
+		for id in last_seen_age[side]:
+			if id not in seen and last_seen_age[side][id] <= THREAT_WINDOW:
+				threats.append(last_seen[side][id] + Vector3.UP * 1.45)
 	var state := {"squad": squad, "enemies": enemies, "last_seen": last_seen[side].duplicate(),
+		"last_seen_age": last_seen_age[side].duplicate(), "safe_covers": _safe_covers(threats),
 		"covers": map.covers.duplicate(), "objective": Vector3.ZERO, "radius": Village.RADIUS,
 		"remaining": remaining, "attacking": side == 0, "held": held,
 		"live_grenades": thrower.live_grenades.duplicate()}
 	_freeze(state)
 	return state
+
+func _safe_covers(threats: Array[Vector3]) -> Array[Vector3]:
+	var safe: Array[Vector3] = []
+	if not threats.is_empty():
+		for point in map.covers:
+			# Test the top of a crouching soldier against every known firing line.
+			if not threats.any(func(origin): return _clear(origin, point + Vector3.UP * 0.9)):
+				safe.append(point)
+	return safe
 
 func _freeze(value: Variant) -> void:
 	if value is Dictionary or value is Array:
@@ -232,7 +260,7 @@ func _shoot(u: Fighter, target: Fighter) -> void:
 	if not u.can_shoot():
 		return
 	var distance := u.position.distance_to(target.position)
-	var chance := Guns.chance(u.weapon, distance, u.avatar.low_profile(), u.motion, u.heat)
+	var chance := Guns.chance(u.weapon, distance, u.avatar.low_profile(), u.motion, u.heat, u.braced, u.crouched)
 	if chance <= 0:
 		return
 	var start: Vector3 = u.position + Vector3.UP * u.avatar.bore_height(u.crouched)
@@ -297,6 +325,8 @@ func _suppress(side: int, start: Vector3, end: Vector3, weapon := 0) -> void:
 		var body: Vector3 = u.avatar.body_center()
 		var near := Geometry3D.get_closest_point_to_segment(body, start, end)
 		if near.distance_squared_to(body) <= 4.0 and _clear(near, body):
+			u.suppressed_from = start
+			u.suppressed_age = 0.0
 			u.suppression = minf(1.0, u.suppression + amount)
 
 func _score(dt: float) -> void:
