@@ -137,7 +137,7 @@ func _find_vault(direction: Vector3) -> bool:
 		return false
 	var rail: StaticBody3D = hit.collider
 	# Only cross a long face, never jump along a fence from its end.
-	if absf(hit.normal.dot(rail.basis.z)) < 0.95 or hit.normal.dot(direction) > -0.45:
+	if absf(hit.normal.dot(rail.global_basis.z)) < 0.95 or hit.normal.dot(direction) > -0.45:
 		return false
 	var panel := rail.get_child(0).shape as BoxShape3D
 	var player: CharacterBody3D = game.player
@@ -153,7 +153,7 @@ func _find_vault(direction: Vector3) -> bool:
 	# the landing and clearance overhead. Only this one rail can be crossed.
 	_clearance.size = Vector3(hull.radius * 2, hull.height + VAULT_HEIGHT, feet.distance_to(_landing) + hull.radius * 2)
 	_passage.shape = _clearance
-	_passage.transform = Transform3D(rail.basis, feet.lerp(_landing, 0.5) + Vector3.UP * _clearance.size.y * 0.5)
+	_passage.transform = Transform3D(rail.global_basis, feet.lerp(_landing, 0.5) + Vector3.UP * _clearance.size.y * 0.5)
 	_passage.collision_mask = player.collision_mask | Soldier.PRONE
 	_passage.exclude = [rail.get_rid()]
 	return true

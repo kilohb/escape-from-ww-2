@@ -1,0 +1,96 @@
+extends "res://tests/range_check.gd"
+
+const Village := preload("res://ai/village_map.gd")
+const Nav := preload("res://ai/navigation.gd")
+const Soldier := preload("res://field_unit.gd")
+
+
+func soldier(p: Vector3) -> Nav:
+	var unit := Soldier.new()
+	game.add_child(unit)
+	unit.position = p
+	unit.setup("ally", 0, null, true)
+	unit.avatar.update_pose(0.2, Vector3.ZERO, false, false, 0.0)
+	unit.sync_pose()
+	var nav := Nav.new()
+	unit.add_child(nav)
+	return nav
+
+
+func run() -> void:
+	game = Village.new()
+	root.add_child(game)
+	await frames(4)
+	expect(game.region.navigation_mesh.get_polygon_count() > 0, "Baked village navmesh")
+	var scout := soldier(Vector3(18, 0, 0))
+	var destination := Vector3(6, 0, 0)
+	var detour := 0.0
+	for i in 360:
+		scout.steer(destination, 3.6)
+		await physics_frame
+		detour = maxf(detour, absf(scout.unit.position.z))
+		if scout.unit.position.distance_to(destination) < 0.42:
+			break
+	expect(detour > 2.2, "Scout detours around farmhouse")
+	expect(scout.unit.position.distance_to(destination) < 0.5 and scout.stalls == 0, "Scout arrives without stall")
+	scout.unit.queue_free()
+	await physics_frame
+	var squad: Array[Nav] = []
+	var goals: Array[Vector3] = []
+	for i in 4:
+		squad.append(soldier(Village.GATE + Vector3(-5 - i % 2, 0, i - 1.5)))
+		goals.append(Village.GATE + Vector3(4, 0, (i - 1.5) * 1.5))
+	var crossed := {}
+	var closest := INF
+	for frame in 540:
+		var arrived := true
+		for i in 4:
+			var nav := squad[i]
+			nav.steer(goals[i], 3.6)
+			var p := nav.unit.position
+			arrived = arrived and p.distance_to(goals[i]) < 0.42
+			if absf(p.x - Village.GATE.x) < 0.1 and absf(p.z - Village.GATE.z) < 0.7:
+				crossed[i] = true
+			for j in i:
+				closest = minf(closest, p.distance_to(squad[j].unit.position))
+		if arrived:
+			break
+		await physics_frame
+	expect(crossed.size() == 4, "All four use the 2 m gate")
+	expect(closest > 2 * Soldier.BODY_RADIUS, "No stacked soldiers during passage")
+	print("Detour %.2f m, minimum separation %.2f m" % [detour, closest])
+	for i in 4:
+		expect(squad[i].unit.position.distance_to(goals[i]) < 0.5 and squad[i].stalls == 0, "Disperse to slot %d" % i)
+		squad[i].unit.queue_free()
+	await physics_frame
+	for side in 2:
+		squad.clear()
+		for i in 5:
+			squad.append(soldier(game.spawn(side, i)))
+		for step in 760:
+			for i in 5:
+				squad[i].steer(Vector3(0, 0, (i - 2) * 1.4), 4.55)
+			await physics_frame
+			if squad.all(func(n): return n.unit.position.length() < Village.RADIUS):
+				break
+		for nav in squad:
+			expect(nav.unit.position.length() < Village.RADIUS and nav.stalls == 0, "Full squad reaches village centre")
+			nav.unit.queue_free()
+		await physics_frame
+	# A temporary roadblock after baking is absent from the path but solid to the body.
+	game._solid(Vector3(-2, 1, 0), Vector3(0.3, 2, 5))
+	var blocked := soldier(Vector3(-4, 0, 0))
+	for i in 280:
+		blocked.steer(Vector3.ZERO, 3.6)
+		await physics_frame
+	expect(blocked.stalls == 1 and blocked.unit.position.x < -2, "One continuous jam counts once")
+	blocked.steer(Vector3(-4, 0, 0), 0)
+	var stopped := blocked.unit.position
+	await frames(5)
+	expect(stopped == blocked.unit.position and blocked.unit.velocity == Vector3.ZERO, "Stop order brakes movement")
+	blocked.unit.down(false)
+	blocked.steer(Vector3(-4, 0, 0), 3.6)
+	await frames(5)
+	expect(stopped == blocked.unit.position and not blocked.avoidance_enabled, "Down stops steering and releases lane")
+	print("Navigation checks: %d/%d" % [count - problems.size(), count])
+	quit(int(not problems.is_empty()))
