@@ -102,9 +102,9 @@
 
 ## 後續設計討論 · 五類武器
 
-《Running with Rifles》開發團隊喺 Pacific 1.80 公告有提及衝鋒槍同卡賓槍嘅移動準度、部分武器跑停後回穩，以及狙擊槍視距同射速取捨。[開發者更新紀錄](https://store.steampowered.com/news/posts/?appids=270150&enddate=1608152907&feed=steam_community_announcements)
+《參考版》開發團隊喺 Pacific 1.80 公告有提及衝鋒槍同卡賓槍嘅移動準度、部分武器跑停後回穩，以及狙擊槍視距同射速取捨。[開發者更新紀錄](https://store.steampowered.com/news/posts/?appids=270150&enddate=1608152907&feed=steam_community_announcements)
 
-舊版 1.65 亦有講點解將負重懲罰改得漸進，避免玩家多執一把槍就突然覺得又慢又唔準。[負重改動說明](https://store.steampowered.com/oldnews/?appgroupname=RUNNING+WITH+RIFLES&appids=270150&enddate=1546329600&feed=steam_community_announcements)
+舊版 1.65 亦有講點解將負重懲罰改得漸進，避免玩家多執一把槍就突然覺得又慢又唔準。[負重改動說明](https://store.steampowered.com/oldnews/?appids=270150&enddate=1546329600&feed=steam_community_announcements)
 
 以下係戰役配裝提案。訓練四槍快捷鍵只供比較。戰役預計保留 1、2 兩個自由武器位，3 留畀急救包同投擲物，V 近戰。手槍同輕迫擊炮都要佔一個武器位。
 

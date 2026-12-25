@@ -1,16 +1,16 @@
-# RunningWithRifles AI 逆向研究
+# 參考版 AI 逆向研究
 
 2026-12-25　·　[STATUS](../STATUS.md)　·　[候選腦](../ai/brain_deepseek.gd)
 
-**對象** RunningWithRifles，Steam build `27653927`；`rwr_game.exe` SHA-256
+**對象**：參考版，Steam build `27653927`；`參考版主程式` SHA-256
 `59a2f97705aa2eb3965be117cef0d5348fe353bb7bc4293a604094c055e099e4`。WW2 模式由
 `ww2_base` 套件生效（`ww2_combined/package_config.xml:74`）。
 
-**證據等級**　`.ai`／`faction XML` 行號係原文；`rwr_game.exe` 嘅 RTTI、log string、
+**證據等級**　`.ai`／`faction XML` 行號係原文；`參考版主程式` 嘅 RTTI、log string、
 常量及 Ghidra 51xx–60xx 函數係靜態逆向；引擎未開源，cover 評分及 squad authority
 公式仍有未知。**可以抄嘅係規則同數值設計，唔係 C++ 原始碼。**
 
-RWR 唔係 GOAP、utility scoring 或 neural net，而係 **C++ 階層狀態機（FighterAi）＋
+參考版唔係 GOAP、utility scoring 或 neural net，而係 **C++ 階層狀態機（FighterAi）＋
 週期 polling ＋ 隨機 gate ＋ steering**。RTTI 有 `AttackingAndDefending`、`Fighting`、
 `TakingCover`、`UsingCover`、`LeavingCover`、`Shooting`、`Shielding`、`Guarding`、
 `Following`、`Healing`、`ExecutingObjective` 等一班細 state；移動用 `MoveTarget`、
@@ -61,7 +61,7 @@ RWR 唔係 GOAP、utility scoring 或 neural net，而係 **C++ 階層狀態機�
   （`banzai.ai:39`、`sniper.ai:26`、`sentry.ai:13`），tankhunter、flamethrower 設 1。
   Sniper 仲要 `ai_stand_manually_to_shoot_over_wall=1`（`sniper.ai:11`）。
 - **”安全面”唔在 `.ai` 度**：XML 只有距離／時間旋鈕，真正揀左右邊由引擎世界幾何計；
-  未 reconstruct 到實際公式，唔好當 RWR 有個現成 `safe_side` 值可以抄。
+  未 reconstruct 到實際公式，唔好當參考版有個現成 `safe_side` 值可以抄。
 - `prefer_roofs_probability=.85`，assault 只 `.2`（`banzai.ai:8`）；`shooting_expose_
   time`、`ai_stand_manually…` 都係角色差別。
 
@@ -73,7 +73,7 @@ RWR 唔係 GOAP、utility scoring 或 neural net，而係 **C++ 階層狀態機�
 - Alarm 會擴散：leader sight **35m**、member **30m**（`:22-23`），team monitor
   **1.5s**；`fighting_approach_alarm_spread_max_range=30`（`:50`）、`leading_inspect_
   alarm_spread_out_distance=25`、`…min_distance=40`（`:44-45`）。
-- **RWR 冇叫 `patrol` 嘅 AI parameter**。`Guarding` 係 leader 周圍挑 guard point；
+- **參考版冇叫 `patrol` 嘅 AI parameter**。`Guarding` 係 leader 周圍挑 guard point；
   路線上嘅大方向由 `CommanderAi`／script `soldier_objective` 下令。Fighter 只係
   `WaitingForTime` → `Guarding` → `Following`／`Fighting` 咁切 state。
 - 跟隊距離 hidden defaults：join **50**、following target **6**、slowdown **8**、
@@ -151,7 +151,7 @@ tankhunter .0075–.023、flamethrower .0135–.025。WW2 冇自己 squad_config
 ## 本作缺嘅關鍵 state（下一步應補 `brain_base.gd`／`battle.gd`）
 
 - **`last_suppressed_at` + `suppressed_from: Vector3`（或 near-miss 清單）**：現在
-  只有 suppression float；冇 event age 就做唔到 RWR 式 0.2/0.4s 延遲，亦唔知向邊
+  只有 suppression float；冇 event age 就做唔到參考版式 0.2/0.4s 延遲，亦唔知向邊
   個方向避。
 - **cover quality**：`state.covers` 現在只有 `Vector3`。要 `blocks_enemy_ids`／
   `exposed_to`／`height`／`occupant`（或用 `_clear()` 計 cover→enemy 的 LOS），
@@ -163,30 +163,30 @@ tankhunter .0075–.023、flamethrower .0135–.025。WW2 冇自己 squad_config
 - **patrol／guard post**：地圖只有 objective、covers；冇 per-squad patrol/guard point、
   alarm point、或 path reachability。Vehicle 更加未有 road graph／seat role data。
 
-## 武器數值對照（RWR 4 類 vs `weapon_data.gd`）
+## 武器數值對照（參考版 4 類 vs `weapon_data.gd`）
 
-> 兩邊唔同一 damage／accuracy model：RWR `kill_probability` 唔係 HP damage，
-> `accuracy_factor` 唔係我們嘅 hit %，只可比方向同相對比例。RWR reload 係由
+> 兩邊唔同一 damage／accuracy model：參考版 `kill_probability` 唔係 HP damage，
+> `accuracy_factor` 唔係我們嘅 hit %，只可比方向同相對比例。參考版 reload 係由
 > `soldier_animations.xml` 的 `end/speed` 推，唔係 weapon 欄位。
 
-- **Scoped Kar98k 最誇張**：我們 `rate 1.25s`（`weapon_data.gd:26`）對 RWR bolt
+- **Scoped Kar98k 最誇張**：我們 `rate 1.25s`（`weapon_data.gd:26`）對參考版 bolt
   cycle **≈0.60s**（`kar98k_s.weapon` 同 `kar98k.weapon:24-25,31-32`）慢 2.08×；5m
-  命中率我們 **30%**（步兵 K98 85%）、10m 45%（步兵80%），RWR scope 保持 near-rifle
+  命中率我們 **30%**（步兵 K98 85%）、10m 45%（步兵80%），參考版 scope 保持 near-rifle
   accuracy；值得先救 close-range hit（`weapon_data.gd:30`）。
-- **Movement penalty 缺三把**：RWR 步槍 −.10、SMG −.05、sniper −.10、MG42 −.15；
-  我們步槍／SMG／sniper 冇 `speed`（即 1.0），LMG .82 反而比 RWR .85 重。可先加
+- **Movement penalty 缺三把**：參考版步槍 −.10、SMG −.05、sniper −.10、MG42 −.15；
+  我們步槍／SMG／sniper 冇 `speed`（即 1.0），LMG .82 反而比參考版 .85 重。可先加
   `"speed": .90/.95/.90`，LMG 改 .85。
-- **LMG 身份要先定**：任 MG42 對照 → 我們 .095s/60 發 vs RWR .0525s/50 發；我們持續
-  火力長 2.17×。RWR 慢 LMG（M1919 .1/100、MG34 .0775/50）就合理，所以要寫明 identity。
+- **LMG 身份要先定**：任 MG42 對照 → 我們 .095s/60 發 vs參考版 .0525s/50 發；我們持續
+  火力長 2.17×。參考版慢 LMG（M1919 .1/100、MG34 .0775/50）就合理，所以要寫明 identity。
 - **Prone / support**：我們只有 LMG 有 `prone_accuracy`；K98/sniper prone 冇提升、
-  MP40 prone 冇降、supported LMG 準度仍比 prone 低 38–55%。RWR MG42 prone=over_wall
+  MP40 prone 冇降、supported LMG 準度仍比 prone 低 38–55%。參考版 MG42 prone=over_wall
   =1.25；K98/狙 prone 高過 standing、MP prone 略低（`kar98k.weapon:27-28`,
   `mp40.weapon:26,31`, `mg42.weapon:23-24`）。值得補 stance curve。
-- **Range**：現時 max_range 比 RWR projectile decay terminal 短 14.5–40.1%（K98 52 vs
+- **Range**：現時 max_range 比參考版 projectile decay terminal 短 14.5–40.1%（K98 52 vs
   81m、MP40 30 vs 50m、LMG 55 vs 80m、sniper 85 vs 99.4m）；若我們特登壓縮地圖距離，
-  就寫清楚，唔好直接抄 RWR 米數。
-- 順手：RWR K98 reload≈2.0s vs 我們1.6s、MP40≈2.0s vs1.8s；MG42 3.5 vs3.6 已近。
-  Scoped RWR 會有逐發 reload；現時 2.2s full mag 對 partial reload 係另一節奏。
+  就寫清楚，唔好直接抄參考版米數。
+- 順手：參考版 K98 reload≈2.0s vs 我們1.6s、MP40≈2.0s vs1.8s；MG42 3.5 vs3.6 已近。
+  Scoped參考版會有逐發 reload；現時 2.2s full mag 對 partial reload 係另一節奏。
 
 ## 已落地：`ai/brain_deepseek.gd` 候選腦（64 行）
 
