@@ -5,21 +5,21 @@ extends SceneTree
 const WeaponData := preload("res://weapon_data.gd")
 const N := 10000
 const SEED := 1939
-const CSV := "res://design/ttfh-alpha-01.4.csv"
+const CSV := "res://design/ttfh-alpha-02a2.csv"
 const DISTANCES := [5, 10, 20, 30, 45, 60]
 # Firing interval, magazine, reload, settle, range and armour power.
 const SPECS := [
 	[0.65, 5, 1.6, 0.40, 52.0, 1.0],
 	[0.10, 30, 1.8, 0.15, 30.0, 1.0],
 	[1.25, 5, 2.2, 0.70, 85.0, 2.0],
-	[0.09, 60, 3.6, 0.75, 55.0, 1.0],
+	[0.095, 60, 3.6, 0.75, 55.0, 1.0],
 ]
 const ANCHORS := [
 	{5: 85, 10: 80, 20: 62, 30: 42, 45: 18, 60: 0},
 	{5: 68, 10: 45, 20: 12, 30: 2, 45: 0},
 	{5: 30, 10: 45, 20: 72, 30: 82, 45: 75, 60: 62, 80: 42},
 	{10: 16, 20: 8, 30: 5, 45: 2},
-	{10: 32, 20: 22, 30: 15, 45: 8},
+	{5: 26, 10: 26, 20: 16, 30: 11, 45: 6},
 ]
 var checks := 0
 var failures := 0
@@ -43,7 +43,7 @@ func _initialize() -> void:
 		var prone := row == 4
 		var gun: Dictionary = WeaponData.GUNS[slot]
 		if prone:
-			expect(WeaponData.settle_time(slot, true) == 0.25, "Prone LMG settles in 0.25 s")
+			expect(WeaponData.settle_time(slot, true) == 0.50, "Prone LMG settles in 0.50 s")
 		else:
 			var spec := [gun.rate, gun.mag, gun.reload, WeaponData.settle_time(slot, false),
 				gun.max_range, gun.armor_power]
@@ -64,6 +64,7 @@ func _initialize() -> void:
 	for metres in [20, 30]:
 		expect(means[0][metres] < means[1][metres], "Kar 98k faster from stop at %d m" % metres)
 	expect(is_inf(means[1][45]), "MP 40 cannot hit at 45 m")
+	expect(absf(means[4][20] - 1.0) < 0.15, "Prone LMG 20 m TTFH near 1 s")
 	csv.close()
 	print("TTFH CHECK  ", checks - failures, "/", checks, "  N=", N, " seed=", SEED, " failures=", failures)
 	quit(1 if failures else 0)
@@ -72,7 +73,8 @@ func sample(csv: FileAccess, slot: int, metres: int, prone: bool) -> float:
 	var gun: Dictionary = WeaponData.GUNS[slot]
 	var settle := WeaponData.settle_time(slot, prone)
 	var first := WeaponData.chance(slot, metres, prone, 0, 0)
-	var prefix := "%s,%s,%d,%.4f,%d," % [gun.name, "prone" if prone else "standing", metres, first, N]
+	var stance := "prone" if prone else ("braced" if gun.get("needs_support", false) else "standing")
+	var prefix := "%s,%s,%d,%.4f,%d," % [gun.name, stance, metres, first, N]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED
 	var times := PackedFloat64Array()

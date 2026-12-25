@@ -11,6 +11,7 @@ const Astra := preload("res://ai/brain_astra.gd")
 const Props := preload("res://range_props.gd")
 const VIEW_WIDTH := 45.0
 const PAN_EDGE := 0.90
+const PAN_SPEED := 16.0
 
 var player := CharacterBody3D.new()
 var marker := Node3D.new()
@@ -29,6 +30,8 @@ var pan := Vector3.ZERO
 var pause_on_focus_loss := true
 var hud := preload("res://hud.gd").new()
 var weapon := 0
+var braced := false
+var support_hint := 0.0
 var ammo: Array[int] = []
 var reserve: Array[int] = []
 var crouching := false
@@ -176,30 +179,30 @@ func sight_angle() -> float:
 	return 60.0 if extended else 120.0
 
 func sight_range() -> float:
-	return 80.0 if extended else 45.0
+	var reach: float = WeaponData.GUNS[weapon].sight_range
+	return reach if extended else minf(WeaponData.NORMAL_SIGHT, reach)
 
 func _move_camera(dt: float) -> void:
 	var size := get_viewport().get_visible_rect().size
-	var home := Vector3.FORWARD * (1.45 if field else 3.37)
 	# Measure from the fixed screen centre, so a stationary cursor cannot drift.
 	var offset := mouse - size * 0.5
 	var edge := (offset * 2.0 / size).abs()
 	var extent := maxf(edge.x, edge.y)
 	# Preserve the range label and aimed spread without moving an ordinary gun's camera.
 	observing = pointer_seen and extent > 0.50 and (not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting))
-	var settled := scoped and stance_motion <= 0
-	var push := smoothstep(0.70, PAN_EDGE, extent)
-	extended = observing and settled and push > 0
-	var target := home
+	var can_pan: bool = WeaponData.GUNS[weapon].sight_range > WeaponData.NORMAL_SIGHT
+	extended = observing and can_pan and stance_motion <= 0 and extent > PAN_EDGE
+	var target := Vector3.ZERO
 	if extended:
-		# The last 5% on each side is for fine aim, without pulling the camera back.
-		offset *= minf(1.0, PAN_EDGE / extent)
+		# The last 1% on each side is for fine aim, without pulling the camera back.
+		var push := smoothstep(PAN_EDGE, 0.98, extent)
+		offset *= minf(1.0, 0.98 / extent)
 		var ground := Vector3(offset.x, 0, offset.y / sin(deg_to_rad(PITCH))) * camera.size / size.x
 		var direction := ground.normalized()
 		# Leave room for the head and reticle, plus the HUD when looking down.
 		var margin := 1.5 + maxf(0, direction.z) * 3.0
-		target = home.lerp(direction * maxf(0, sight_range() + margin - ground.length()), push)
-	pan = pan.move_toward(pan.lerp(target, 1.0 - exp(-18.0 * dt)), 108.0 * dt) if settled else home
+		target = direction * maxf(0, sight_range() + margin - ground.length()) * push
+	pan = pan.move_toward(pan.lerp(target, 1.0 - exp(-8.0 * dt)), PAN_SPEED * dt) if can_pan else Vector3.ZERO
 	marker.position = Vector3(player.position.x, 0, player.position.z)
 	marker.scale = Vector3.ONE * maxf(1.0, 20.0 * camera.size / size.x)
 	camera.position = Vector3(player.position.x, avatar.STANDING_BORE, player.position.z) + camera.basis.z * 32.0 + pan
@@ -355,6 +358,7 @@ func select_weapon(slot: int) -> void:
 	tapped = false
 	trigger = false
 	weapon = slot
+	support_hint = 0
 	scoped = WeaponData.GUNS[slot].get("scope", false)
 	avatar.set_scope(scoped)
 	avatar.set_lmg(slot == 3)
@@ -418,7 +422,9 @@ func restart(moving: bool) -> void:
 	sounds.reset()
 	moving_targets = moving
 	observing = false
-	stance_motion = float(scoped)
+	pan = Vector3.ZERO
+	support_hint = 0
+	stance_motion = float(WeaponData.GUNS[weapon].sight_range > WeaponData.NORMAL_SIGHT)
 	motion_time = 0
 	if props:
 		props.reset(moving)
@@ -512,6 +518,8 @@ func _physics_process(dt: float) -> void:
 		field.update_sight()
 		_shade_terrain()
 	_aim_at_cursor(dt)
+	braced = armed and gun.get("needs_support", false) and WeaponData.braced(player)
+	support_hint = 0.0 if not armed or WeaponData.can_fire(weapon, avatar.low_profile(), braced) else maxf(0, support_hint - dt)
 	if field:
 		field.interact(dt)
 	if armed and not finished and reload_time <= 0:
@@ -574,6 +582,8 @@ func _aim_at_cursor(dt: float) -> void:
 		spread *= 0.7
 
 func aim_chance() -> float:
+	if not WeaponData.can_fire(weapon, avatar.low_profile(), braced):
+		return 0.0
 	if blocked and origin.distance_squared_to(endpoint) < origin.distance_squared_to(aim):
 		return 0.0
 	return field.trial_chance(aim_distance, true)
@@ -591,6 +601,9 @@ func shot_trace(angle: float, elevation := 0.0, preview := false) -> Dictionary:
 	return {"position": end, "collider": null} if result.is_empty() else result
 
 func fire() -> void:
+	if not WeaponData.can_fire(weapon, avatar.low_profile(), braced):
+		support_hint = 1.2
+		return
 	ammo[weapon] -= 1
 	shots += 1
 	var gun: Dictionary = WeaponData.GUNS[weapon]

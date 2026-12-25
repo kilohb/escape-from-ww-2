@@ -53,9 +53,14 @@ func point(p: Vector3) -> void:
 # stationary world target with small corrections, keeping the pointer on screen.
 func track(pos: Vector3) -> void:
 	var bounds := root.get_visible_rect()
-	for step in (100 if game.scoped else 70):
+	var stable := 0
+	for step in (390 if game.scoped else 70):
 		var target: Vector2 = game.camera.unproject_position(pos)
-		var cursor: Vector2 = game.mouse + (target - game.reticle()) * 0.12
+		var delta: Vector2 = target - game.reticle()
+		stable = stable + 1 if delta.length() < 0.4 else 0
+		if game.scoped and stable >= 5:
+			break
+		var cursor: Vector2 = game.mouse + delta * (0.06 if game.scoped else 0.12)
 		aim_screen(cursor.clamp(Vector2.ONE, bounds.size - Vector2.ONE))
 		await physics_frame
 	expect(game.reticle().distance_to(game.camera.unproject_position(pos)) < 2.0, "Can settle reticle on %s" % pos)

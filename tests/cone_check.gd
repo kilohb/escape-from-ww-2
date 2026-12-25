@@ -59,7 +59,7 @@ func run() -> void:
 
 func check_shadow(scout) -> void:
 	# Same patch of ground behind the rotated eastern house, then around its side.
-	game.player.position = Vector3(17.6,0,0)
+	game.player.position = Vector3(17.6,0,-1.8)
 	scout.position = Vector3(17.6,0,-12.5)
 	await frames(48)
 	await track(scout.avatar.body_center())
@@ -81,14 +81,14 @@ func check_range_fade() -> void:
 	# At fixed width only the sniper can show the far edge of the sight mask.
 	tap(KEY_4)
 	aim_screen(root.get_visible_rect().size * Vector2(0.01,0.5))
-	await frames(110)
+	await frames(325)
 	var levels: Array[float] = []
-	for x in [27.6, 29.1, 30.4]:
+	for x in [27.6, 29.1, 29.7]:
 		game.player.position = Vector3(x,0,-19)
 		await frames(3)
 		await picture("range_fade_%.1f" % x)
 		levels.append(brightness(Vector3(-52,0,-19)))
-	print("Ground at 79.6 / 81.1 / 82.4 m: ", levels)
+	print("Ground at 79.6 / 81.1 / 81.7 m: ", levels)
 	expect(levels[0] > levels[1] and levels[1] > levels[2] and levels[2] < levels[0] * 0.75, "Gradual dimming beyond the spotting boundary")
 
 func brightness(at: Vector3) -> float:

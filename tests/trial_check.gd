@@ -96,7 +96,7 @@ func run() -> void:
 	await picture("loading")
 	tap(KEY_T)
 	tap(KEY_F5)
-	aim_screen(root.get_visible_rect().size * Vector2(0.5,0.08))
+	aim_screen(root.get_visible_rect().size * Vector2(0.5,0.04))
 	await frames(75)
 	game.ammo[2] = 1
 	shoot(true)
