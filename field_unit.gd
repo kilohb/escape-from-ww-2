@@ -155,8 +155,6 @@ func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, hea
 			return "重傷"
 		_die()
 		return "爆頭擊殺" if head else "擊殺"
-	if armor_power < 1.0 and rng.randf() >= armor_power:
-		return "護甲抵擋"
 	# The last layer trades a lethal hit for a down. Excess power penetrates.
 	var layers := ceili(armor_power)
 	if layers <= vest_hits_left:
