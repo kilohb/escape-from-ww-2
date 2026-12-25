@@ -6,7 +6,7 @@
 
 **現時 4 槍設定，以我們自己隻遊戲嚟講 OK；以「RWR 複製品」嚟講唔 OK。**
 它係一套自洽嘅「四角色」設定（步槍、衝鋒、慢狙、輕機），唔係 RWR 嗰套槍械模型。
-你話 RWR-like 唔使 copy-paste、自己玩，所以下面用「**保留我們四槍／hitscan／
+你話 RWR-like 唔使 copy-paste，所以下面用「**保留我們四槍／hitscan／
 無 HP／45 米視野，抄 RWR 嘅規律同比例**」做原則；建議改做 **RWR-aligned v1**，
 只加三樣最抵玩嘅資料層／少量 code，約半日。可直接借嘅 asset 清單見
 [RwrAssets.md](RwrAssets.md)。

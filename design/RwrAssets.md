@@ -1,10 +1,11 @@
-# RWR 可以直接借去 Godot 嘅資源（個人遊玩）
+# RWR 可以直接借去 Godot 嘅資源
 
 2026-12-25　·　[STATUS](../STATUS.md)　·　[RWR 槍械對齊](RwrParityPlan.md)
 
-**前提**：自己玩、唔發佈，所以唔使擔心商用授權。目標係「Godot 版、感覺似 RWR」，
-唔係搬引擎、亦唔係 copy-paste。以下全部由本機安裝
+目標係「Godot 版、感覺似 RWR」，唔係搬引擎、亦唔係 copy-paste。以下全部由本機安裝
 `D:\SteamLibrary\steamapps\common\RunningWithRifles\media\packages\` 實際點過。
+已 copy 到 `D:\App\AI stuff\escape from ww2\avaliable resources from user\`，入口見該處
+`README.md`。
 
 ## 一句結論
 
@@ -49,8 +50,8 @@
   `mus_cue_call_in_wh_infantry.wav`（9.6s）可以當增援 cue。
 
 **Godot 做法**：copy 去 `assets/sfx/rwr/`（或 `assets/music/`）→ 自動 import；
-`AudioStreamPlayer` 播。我們現時 `assets/sfx` 係 Freesound 轉 44.1k mono WAV，RWR 大部分
-都係 mono44.1，直接可用。想檔案細啲先用 ffmpeg 轉 OGG；個人玩唔急。
+  `AudioStreamPlayer` 播。我們現時 `assets/sfx` 係 Freesound 轉 44.1k mono WAV，RWR 大部分
+都係 mono44.1，直接可用。想檔案細啲先用 ffmpeg 轉 OGG；唔急。
 **工作**：改 `range.gd`/`ai/fighter.gd` 載入路徑或者 `AudioStreamPlayer` 指派；幾乎冇新 logic。
 
 ### 2）HUD 槍圖：copy PNG 即用
