@@ -49,6 +49,11 @@ func _initialize() -> void:
 	state.remaining -= 0.4
 	a = brain.decide(state)
 	expect(a[0].fire_target == 5 and a[2].fire_target == -1, "Only individual sight enables fire")
+	state.enemies[0].id = 6
+	team[0].visible = [6]
+	expect(brain.decide(state)[0].fire_target == 6, "An alerted rifleman can track a second exposed enemy without starting over")
+	state.enemies[0].id = 5
+	team[0].visible = [5]
 	expect(a[0].move_target == team[0].position and a[1].move_target != team[1].position, "MP closes where Kar holds")
 	expect(a[3].stance == "prone" and a[4].move_target == team[4].position, "LMG prone and sniper stops")
 	team[3].braced = true
@@ -167,3 +172,5 @@ func check_roles(s: Dictionary) -> void:
 	s.squad[2].suppression = 0
 	s.squad[2].suppressed_age = INF
 	expect(brain.decide(s)[3].move_target in s.safe_covers, "LMG seeks screened support")
+	s.remaining -= 2.0
+	expect(brain.decide(s)[0].fire_target == -1, "A fresh encounter requires a new reaction")

@@ -79,10 +79,10 @@ func decide(state: Dictionary) -> Dictionary:
 func _reaction(id: int, target: Dictionary, time: float, pace: float) -> float:
 	if not target:
 		return 0
-	var focus: Dictionary = _focus.get(id, {})
-	if not focus or focus.id != target.id or focus.seen - time > 1.6:
-		focus = {"id": target.id, "at": time - 0.25 - 0.3 * pace}
-		_focus[id] = focus
+	var focus: Dictionary = _focus.get_or_add(id, {})
+	if not focus or focus.seen - time > 1.6:
+		focus.at = time - 0.25 - 0.3 * pace
+	focus.id = target.id
 	focus.seen = time
 	return focus.at - time
 
