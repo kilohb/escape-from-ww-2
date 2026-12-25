@@ -17,15 +17,37 @@ func soldier(p: Vector3) -> Nav:
 	return nav
 
 
+func reachable(map: RID, point: Vector3) -> bool:
+	var path := NavigationServer3D.map_get_path(map, Vector3.ZERO, point, true)
+	return not path.is_empty() and path[-1].distance_to(point) < 0.4
+
+
 func run() -> void:
 	game = Village.new()
 	root.add_child(game)
 	await frames(4)
 	expect(game.region.navigation_mesh.get_polygon_count() > 0, "Baked village navmesh")
+	var map: RID = game.region.get_navigation_map()
+	for i in 120:
+		if NavigationServer3D.map_get_iteration_id(map) > 0 and NavigationServer3D.map_get_closest_point_owner(map, Vector3.ZERO).is_valid():
+			break
+		await physics_frame
+	var bounds: AABB = game.region.navigation_mesh.filter_baking_aabb
+	expect(bounds.size.x == 64 and bounds.size.z == 34, "Town measures 64 by 34 m")
+	expect(game.spawn(0, 0).distance_to(game.spawn(1, 0)) == 56, "56 m between commanders")
+	for side in 2:
+		var positions: Array[Vector3] = []
+		for i in 12:
+			var spawn: Vector3 = game.spawn(side, i, 12)
+			expect(reachable(map, spawn)
+				and positions.all(func(p): return p.distance_to(spawn) > 1), "Separate navigable spawn")
+			positions.append(spawn)
+	for p in game.covers:
+		expect(reachable(map, p), "Reachable cover %s" % p)
 	var scout := soldier(Vector3(18, 0, 0))
 	var destination := Vector3(6, 0, 0)
 	var detour := 0.0
-	for i in 360:
+	for i in 540:
 		scout.steer(destination, 3.6)
 		await physics_frame
 		detour = maxf(detour, absf(scout.unit.position.z))
@@ -38,8 +60,8 @@ func run() -> void:
 	var squad: Array[Nav] = []
 	var goals: Array[Vector3] = []
 	for i in 4:
-		squad.append(soldier(Village.GATE + Vector3(-5 - i % 2, 0, i - 1.5)))
-		goals.append(Village.GATE + Vector3(4, 0, (i - 1.5) * 1.5))
+		squad.append(soldier(Village.GATE + Vector3(-3 - i % 2, 0, i - 1.5)))
+		goals.append(Village.GATE + Vector3(2.5, 0, (i - 1.5) * 1.5))
 	var crossed := {}
 	var closest := INF
 	for frame in 540:
@@ -62,6 +84,28 @@ func run() -> void:
 	for i in 4:
 		expect(squad[i].unit.position.distance_to(goals[i]) < 0.5 and squad[i].stalls == 0, "Disperse to slot %d" % i)
 		squad[i].unit.queue_free()
+	await physics_frame
+	var approach: Array[Nav] = []
+	for side in 2:
+		for i in 2:
+			approach.append(soldier(game.spawn(side, i, 2)))
+	var contact := INF
+	var eye := Vector3.UP * 1.65
+	for tick in 600:
+		for i in 4:
+			approach[i].steer(Vector3(0, 0, -2 if i % 2 == 0 else 2), 4.55)
+		await physics_frame
+		for i in 2:
+			for j in [2, 3]:
+				var ray := PhysicsRayQueryParameters3D.create(approach[i].unit.position + eye, approach[j].unit.position + eye, 1)
+				if game.get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+					contact = (tick + 1) / 60.0
+		if is_finite(contact):
+			break
+	print("First unobstructed sightline at full run %.2f s" % contact)
+	expect(contact > 3 and contact < 8, "Both approaches delay contact without a timer")
+	for scout_nav in approach:
+		scout_nav.unit.queue_free()
 	await physics_frame
 	for side in 2:
 		squad.clear()
