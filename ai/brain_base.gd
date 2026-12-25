@@ -5,21 +5,25 @@ extends RefCounted
 # No nodes, physics calls or shared combat state in a brain.
 #
 # state.squad: own soldiers in slot order, including casualties:
-#   id: int (0–4 attacking, 5–9 defending), position, manual: bool,
+#   id: int (match-wide), slot: int (team index), position: Vector3,
+#   manual, is_commander (slot 0), braced (low support), in_cover (crouched on it): bool,
+#   grenades: int, grenade_cd: float,
 #   condition: ready/down/stun/dead, ammo, kits, vest, helmet: int,
 #   weapon: int (index in WeaponData.GUNS),
 #   suppression: float [0, 1], visible: Array of enemy IDs in own sight.
-# state.enemies: squad contacts, each with id, position and condition.
+# state.enemies: squad contacts with id, position, condition, in_cover (near low cover).
 # state.last_seen: enemy ID -> last observed position. Never a fire solution.
 # state.covers: Array of known cover positions.
+# state.live_grenades: Array of Vector3 explosion points from touchdown to detonation.
 # state.objective: centre, state.radius: float, state.remaining: float,
-# state.attacking: bool. Attackers need a local majority for 3 s within 90 s.
+# state.attacking: bool, state.held: float. Hold a local majority for 15 s within 90 s.
 #
 # Return a Dictionary keyed by ready AI soldier ID. Each intent has:
 #   move_target: Vector3 (own position to stop)
 #   stance: "stand" / "crouch" / "prone"
 #   fire_target: int (one of that soldier's visible IDs, or -1 to hold fire)
 #   order: "attack" / "defend" / "ambush"
+#   throw_target: Vector3 or null, peek: bool (rise, burst, duck at low cover)
 # Approach a downed ally standing with fire_target = -1 to give aid.
 func decide(_state: Dictionary) -> Dictionary:
 	return {}

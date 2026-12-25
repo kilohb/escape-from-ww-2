@@ -129,6 +129,7 @@ func run() -> void:
 		await physics_frame
 	expect(blocked.stalls == 1 and blocked.unit.position.x < -2, "One continuous jam counts once")
 	blocked.steer(Vector3(-4, 0, 0), 0)
+	expect(blocked.avoidance_priority == 1, "Moving soldiers give way to a stationary one")
 	var stopped := blocked.unit.position
 	await frames(5)
 	expect(stopped == blocked.unit.position and blocked.unit.velocity == Vector3.ZERO, "Stop order brakes movement")

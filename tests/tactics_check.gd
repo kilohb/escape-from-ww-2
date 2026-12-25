@@ -1,0 +1,99 @@
+extends "res://tests/battle_check.gd"
+
+const Peek := Battle.Fighter.Peek
+const STEP := 1.0 / 60.0
+
+func run() -> void:
+	var map := Battle.Village.new()
+	root.add_child(map)
+	await frames(4)
+	var options := Battle.formation_options(["--attack=6", "--defend=5", "--attack_commander=3", "--defend_commander=2"])
+	expect(Battle.formation_options(["--attack=0"]).is_empty() and Battle.formation_options(["--defend=13"]).is_empty(), "Invalid squad sizes")
+	game = Battle.new()
+	root.add_child(game)
+	game.start(map, [Astra.new(), Astra.new()], 1945, null, options)
+	game.set_physics_process(false)
+	var a: Battle.Fighter = game.commanders[0]
+	var b: Battle.Fighter = game.commanders[1]
+	expect(game.strength == [6, 5] and a.weapon == 3 and b.weapon == 2, "Variable teams and commander guns")
+	for side in 2:
+		for soldier in game.snapshot(side).squad:
+			expect(soldier.id == soldier.slot + (6 if side else 0) and soldier.is_commander == (soldier.slot == 0)
+				and soldier.grenades == (1 if side else 2), "Slot, commander and stock")
+	expect(a.peek_in >= 0.28 and a.peek_in <= 0.38 and b.peek_out >= 0.22 and b.peek_out <= 0.32
+		and a.peek_in != b.peek_in and a.peek_out != b.peek_out, "Individual rise and drop times")
+	peek(a, b)
+	var target: Battle.Fighter = game.fighters[7]
+	place(target, 0, 1)
+	for weapon in [0, 3]:
+		target.suppression = 0
+		game._suppress(0, Vector3(-4, 1, 0), Vector3(4, 1, 0), weapon)
+		expect(is_equal_approx(target.suppression, 0.238 if weapon == 0 else 0.476), "Commander bonus and LMG doubles pressure")
+	b._die()
+	target.suppression = 0
+	game._suppress(0, Vector3(-4, 1, 0), Vector3(4, 1, 0), 3)
+	expect(is_equal_approx(target.suppression, 0.68), "Dead commander removes protection")
+	await grenades(a, target)
+	print("TACTICS CHECK  %d/%d" % [count - problems.size(), count])
+	quit(int(not problems.is_empty()))
+
+func step_peek(a: Battle.Fighter, b: Battle.Fighter, steps: int) -> void:
+	for i in steps:
+		a.tick(STEP)
+		a.follow(STEP, b.position, true)
+		if game._sees(a, b):
+			game._shoot(a, b)
+
+func peek(a: Battle.Fighter, b: Battle.Fighter) -> void:
+	place(a, -7, 6.5)
+	place(b, 0, 6.5)
+	b.grace = 5
+	a.peek_in = 0.33
+	a.peek_out = 0.26
+	a.intent = {"stance": "crouch", "peek": true}
+	expect(game.snapshot(0).squad[0].braced, "LMG has real sandbag support")
+	step_peek(a, b, 8)
+	var low: float = a.avatar.head_center().y
+	expect(game.snapshot(0).squad[0].in_cover and not game._sees(b, a), "Crouched head and torso behind sandbags")
+	step_peek(a, b, 10)
+	var middle: float = a.avatar.head_center().y
+	expect(middle > low + 0.15 and a.phase == Peek.RISE and a.shots == 0, "Visible rise before firing")
+	expect(a._head.global_position.is_equal_approx(a.avatar.head_center()), "Head collider follows rising model")
+	step_peek(a, b, 9)
+	expect(a.shots == 0 and a.phase == Peek.RISE, "No shot before configured rise time")
+	step_peek(a, b, 1)
+	expect(a.avatar.head_center().y > middle + 0.15 and game._sees(b, a) and a.shots == 1, "Braced LMG shoots when fully exposed")
+	step_peek(a, b, 13)
+	expect(a.phase == Peek.LOWER and game.peek_rounds == 3, "Three-round burst then lower")
+	step_peek(a, b, 8)
+	expect(absf(a.avatar.head_center().y - middle) < 0.12 and a.phase == Peek.LOWER, "Gradual return to cover")
+	step_peek(a, b, 8)
+	expect(a.phase == Peek.COVER and not game._sees(b, a) and a.shots == 3, "Hidden again after configured drop time")
+
+func grenades(a: Battle.Fighter, target: Battle.Fighter) -> void:
+	var ally: Battle.Fighter = game.fighters[1]
+	place(a, -5)
+	place(target, 5)
+	place(ally, 1)
+	game._throw(a, target.position)
+	ally.down(false)
+	game._throw(a, target.position)
+	expect(a.grenades == 2 and game.throws == 0, "Even wounded friends veto a throw exactly four metres away")
+	place(ally, -20)
+	game._throw(a, a.position + Vector3.RIGHT * 16.1)
+	expect(a.grenades == 2, "Reject out-of-range throw")
+	game._decide(0)
+	game._throw(a, target.position)
+	expect(a.grenades == 1 and a.grenade_cd == 6 and game.throws == 1, "Astra throws once and observes cooldown")
+	await frames(57)
+	expect(game.snapshot(1).live_grenades.size() == 1, "A landed grenade appears in both snapshots")
+	game._decide(1)
+	expect(not target.intent.has("fire_target") and target.intent.move_target.distance_to(target.position) > 4.0, "Astra breaks contact to dodge")
+	for i in 70:
+		target.follow(STEP, target.position, false)
+		await physics_frame
+	expect(game.thrower.live_grenades.is_empty() and target.condition == "ready", "A real dodge escapes the explosion")
+	for i in 360:
+		a.follow(STEP, a.position, false)
+	game._throw(a, Vector3(5, 0, 0))
+	expect(game.throws == 2 and a.grenades == 0, "Second frag available after six seconds")

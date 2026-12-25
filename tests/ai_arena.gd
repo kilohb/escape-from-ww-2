@@ -23,8 +23,13 @@ func _brain(name: String) -> Script:
 	return script
 
 func run() -> void:
+	var formation := Battle.formation_options(OS.get_cmdline_user_args())
+	if formation.is_empty():
+		return _fail("Expected --attack=1..12 --defend=1..12 --attack_commander=0..3 --defend_commander=0..3")
 	for arg in OS.get_cmdline_user_args():
 		var pair := arg.trim_prefix("--").split("=", true, 1)
+		if pair[0] in formation:
+			continue
 		if pair.size() != 2 or pair[0] not in options:
 			return _fail("Expected --brain_a=astra --brain_b=astra --matches=2 --seed=1939 --csv=user://ai_arena.csv")
 		options[pair[0]] = pair[1]
@@ -38,7 +43,7 @@ func run() -> void:
 		return _fail("Cannot open CSV: " + options.csv)
 	file.store_csv_line(["match", "seed", "brain_a", "brain_b", "attacker", "winner", "breakthrough",
 		"seconds", "first_fire_s", "deaths_a", "deaths_b", "down_a", "down_b", "stalls_a", "stalls_b",
-		"shots_a", "shots_b", "rescues"])
+		"shots_a", "shots_b", "rescues", "attack", "defend", "attack_commander", "defend_commander", "throws", "peek_shots"])
 	var map := Battle.Village.new()
 	root.add_child(map)
 	await physics_frame
@@ -56,9 +61,9 @@ func run() -> void:
 		var match_seed := int(options.seed) + (index >> 1)
 		var game := Battle.new()
 		root.add_child(game)
-		game.start(map, [scripts[side].new(), scripts[1 - side].new()], match_seed)
-		if game.fighters.size() != 10:
-			return _fail("Expected ten deployed soldiers.")
+		game.start(map, [scripts[side].new(), scripts[1 - side].new()], match_seed, null, formation)
+		if game.fighters.size() != formation.attack + formation.defend:
+			return _fail("Unexpected number of deployed soldiers.")
 		for tick in ceili((Battle.LIMIT + 1) * Engine.physics_ticks_per_second):
 			await physics_frame
 			if game.winner >= 0:
@@ -87,7 +92,8 @@ func run() -> void:
 		var row := [index + 1, match_seed, options.brain_a, options.brain_b, "AB"[side], "AB"[winner],
 			int(winner == side), "%.2f" % (Battle.LIMIT - game.remaining),
 			"%.2f" % game.first_fire if game.first_fire >= 0 else ""]
-		row.append_array(dead + down + stuck + shots + [game.rescues])
+		row.append_array(dead + down + stuck + shots + [game.rescues, formation.attack, formation.defend,
+			formation.attack_commander, formation.defend_commander, game.throws, game.peek_rounds])
 		file.store_csv_line(PackedStringArray(row))
 		print("MATCH ", row)
 		game.queue_free()

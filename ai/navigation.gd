@@ -25,6 +25,7 @@ func steer(target: Vector3, speed: float) -> void:
 	_moving = false
 	avoidance_enabled = unit.condition == "ready"
 	var tasked := speed > 0 and avoidance_enabled and p.distance_to(target) > target_desired_distance
+	avoidance_priority = 0.5 if tasked else 1.0
 	if tasked:
 		if _goal.distance_to(target) > 0.15:
 			_goal = target
@@ -55,4 +56,6 @@ func _move(safe: Vector3) -> void:
 	if _moving and unit.condition == "ready":
 		unit.velocity = safe
 		unit.move_and_slide()
+		# The village floor is flat. Tilted hit capsules must not lift a soldier over a teammate.
+		unit.position.y = 0
 	_moving = false

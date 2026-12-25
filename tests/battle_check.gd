@@ -9,7 +9,7 @@ class Guess extends "res://ai/brain_base.gd":
 	func decide(state: Dictionary) -> Dictionary:
 		decisions += 1
 		var u: Dictionary = state.squad[0]
-		return {u.id: {"move_target": u.position, "fire_target": 5 - u.id}}
+		return {u.id: {"move_target": u.position, "fire_target": 1 - u.id}}
 
 func place(unit: Battle.Fighter, x: float, z := 0.0) -> void:
 	unit.position = Vector3(x, 0, z)
@@ -22,7 +22,8 @@ func run() -> void:
 	game = Battle.new()
 	root.add_child(game)
 	var guess := Guess.new()
-	game.start(map, [guess, Guess.new()], 1939, null, 1)
+	var duel := Battle.formation_options(["--attack=1", "--defend=1"])
+	game.start(map, [guess, Guess.new()], 1939, null, duel)
 	var a: Battle.Fighter = game.fighters[0]
 	var b: Battle.Fighter = game.fighters[1]
 	place(a, -17)
@@ -37,21 +38,21 @@ func run() -> void:
 	place(a, -5)
 	place(b, 5)
 	var state: Dictionary = game.snapshot(0)
-	expect(state.squad[0].visible == [5] and state.enemies.size() == 1, "Own sight and shared contacts")
+	expect(state.squad[0].visible == [1] and state.enemies.size() == 1, "Own sight and shared contacts")
 	expect(state.is_read_only() and state.squad.is_read_only() and state.squad[0].is_read_only()
 		and state.squad[0].visible.is_read_only() and state.enemies[0].is_read_only()
-		and state.covers.is_read_only() and state.last_seen.is_read_only(), "Nested read-only snapshot")
+		and state.live_grenades.is_read_only() and state.covers.is_read_only() and state.last_seen.is_read_only(), "Nested read-only snapshot")
 	game._decide(0)
 	place(b, 17)
 	game.act(1.0 / 60.0)
 	state = game.snapshot(0)
 	expect(a.shots == 0 and state.enemies.is_empty(), "Recheck line of sight before shot")
-	expect(state.last_seen[5] == Vector3(5, 0, 0), "Hidden enemy cannot update last seen")
-	place(a, -22.6, 3.5)
-	place(b, 22.6, 3.5)
+	expect(state.last_seen[1] == Vector3(5, 0, 0), "Hidden enemy cannot update last seen")
+	place(a, -22.6, 15.4)
+	place(b, 22.6, 15.4)
 	expect(game.snapshot(0).enemies.is_empty(), "No contact past 45 m")
-	place(a, -22.4, 3.5)
-	place(b, 22.4, 3.5)
+	place(a, -22.4, 15.4)
+	place(b, 22.4, 15.4)
 	expect(game.snapshot(0).enemies.size() == 1, "Contact inside 45 m")
 	place(a, -4)
 	place(b, 0, 2.4)
@@ -72,12 +73,14 @@ func run() -> void:
 
 	game = Battle.new()
 	root.add_child(game)
-	game.start(map, [Astra.new(), Astra.new()], 1942, null, 1)
+	game.start(map, [Astra.new(), Astra.new()], 1942, null, duel)
 	a = game.fighters[0]
 	b = game.fighters[1]
 	place(a, -5)
 	place(b, 5)
 	# Keep both alive long enough to observe the first exchange, regardless of aim rolls.
+	a.grenades = 0
+	b.grenades = 0
 	a.grace = 0.35
 	b.grace = 0.35
 	await frames(18)
@@ -101,6 +104,11 @@ func run() -> void:
 	for slot in [1, 3]:
 		var shooter: Battle.Fighter = game.fighters[slot]
 		place(shooter, -3)
+		if slot == 3:
+			game._shoot(shooter, b)
+			expect(shooter.shots == 0, "LMG cannot fire unsupported")
+			shooter.avatar.crawling = true
+			shooter._pose(0.4)
 		for frame in 60:
 			shooter.tick(1.0 / 60.0)
 			if shooter.fire_delay <= 0:
@@ -112,14 +120,14 @@ func run() -> void:
 	game._score(3)
 	expect(game.held == 0 and game.winner == -1, "Contested objective gives no control")
 	place(b, 6)
-	game._score(2.9)
+	game._score(14.9)
 	expect(game.winner == -1, "Short visit cannot win")
 	place(b, 1)
 	game._score(0.1)
 	expect(game.held == 0, "Contested objective resets timer")
 	place(b, 6)
-	game._score(3)
-	expect(game.winner == 0, "Three uninterrupted seconds break through")
+	game._score(15)
+	expect(game.winner == 0, "Fifteen uninterrupted seconds break through")
 	game.queue_free()
 	await frames(2)
 	game = Battle.new()

@@ -121,12 +121,15 @@ func bore_height(crouched: bool) -> float:
 	return lerpf(0.78 if crouched else STANDING_BORE, PRONE_BORE, _fallen)
 
 
+func is_crouched() -> bool:
+	return _stance >= 0.99
+
 func low_profile() -> bool:
 	return crawling and condition == "ready" and _fallen >= 0.95
 
 
 func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
-		smg: bool, kick: float, reloading: bool = false) -> void:
+		smg: bool, kick: float, reloading: bool = false, crouch_amount := -1.0) -> void:
 	var prone := condition in ["down", "dead", "stun"]
 	var held_item := "medkit" if treating else item
 	if held_item != _equipped:
@@ -145,7 +148,7 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 	_time += delta
 	_fallen = move_toward(_fallen, float(prone or crawling), delta * (6.5 if prone or vaulting else 4.0))
 	_aid = move_toward(_aid, float(treating), delta * 6.0)
-	_stance = move_toward(_stance, float(crouched or treating), delta * 9.0)
+	_stance = crouch_amount if crouch_amount >= 0.0 else move_toward(_stance, float(crouched or treating), delta * 9.0)
 	_lower = move_toward(_lower, float(reloading), delta * 6.0)
 	var speed := 0.0 if vaulting else Vector2(local_velocity.x, local_velocity.z).length()
 	var run := smoothstep(3.0, 4.5, speed)
