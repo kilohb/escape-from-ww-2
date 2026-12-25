@@ -2,7 +2,7 @@
 
 **2026-12-25 更新　·　Alpha 02A.2（`8bfc054`）＋ RWR 研究／DeepSeek 候選腦　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
 
-[啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[操作與快速上手](README.md)　·　[長期玩法規則](design/Direction.md)　·　[武器研究與 TTFH](design/WeaponStudy.md)　·　[RWR AI 研究](design/RwrAIStudy.md)　·　[AI 接手規則](AGENTS.md)
+[啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[操作與快速上手](README.md)　·　[長期玩法規則](design/Direction.md)　·　[武器研究與 TTFH](design/WeaponStudy.md)　·　[RWR AI 研究](design/RwrAIStudy.md)　·　[RWR 槍械對齊](design/RwrParityPlan.md)　·　[RWR 資源短名單](design/RwrAssets.md)　·　[AI 接手規則](AGENTS.md)
 
 ---
 
@@ -20,6 +20,7 @@
 ### Next（Alpha 02｜波蘭一村爭奪戰）
 - [x] **02A+ DeepSeek 候選腦**　[`brain_deepseek.gd`](ai/brain_deepseek.gd)（64 行；Astra 之上加反應延遲、壓制找 cover、last_seen 側移）。對 Astra 24 場：5v5 **14/24**、6v5 **11/24**；卡路 5v5 0、6v5 1（基準 3、6）。詳見 [RWR AI 研究](design/RwrAIStudy.md)、[5v5 CSV](design/arena-deepseek-5v5.csv)、[6v5 CSV](design/arena-deepseek-6v5.csv)。
 - [ ] **02A+ 修正**　6v5 守方 3/12 弱、全體攻方突破 70.8%<基準 79.2%；最後 30 秒 urgent 仍成隊衝；`_shelter` 未驗 LOS。等 Neon 補 `brain_neon.gd` 再兩兩互換攻守。
+- [ ] **02A+ RWR 對齊**　先去 [RWR 資源短名單](design/RwrAssets.md) 換 4 槍聲＋HUD icon（零 logic）；再跟 [槍械對齊](design/RwrParityPlan.md) 做 LMG 架槍 prone 準度、stance 比例、Scope 身份。Astra／Neon 用 parity matrix，唔好一次過搬 engine。
 - [ ] **02B 奪點**（圈內人數優勢 60s 奪點）→ **02C 前線重生與勝負**。
 
 ### Later（Alpha 03+）
