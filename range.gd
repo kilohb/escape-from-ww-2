@@ -17,6 +17,7 @@ var player := CharacterBody3D.new()
 var marker := Node3D.new()
 var avatar := preload("res://art_motion.gd").new()
 @export var village := false
+static var mirrored := false
 var spectating := false
 var scenery
 var props: Props
@@ -76,7 +77,10 @@ func _ready() -> void:
 	DisplayServer.window_set_title("ESCAPE FROM WW2   /   " + VERSION)
 	_lighting()
 	spectating = village
-	scenery = preload("res://ai/village_map.gd").new() if village else preload("res://scenery.gd").new()
+	if village:
+		scenery = preload("res://ai/mirror_map.gd").new() if mirrored else preload("res://ai/village_map.gd").new()
+	else:
+		scenery = preload("res://scenery.gd").new()
 	add_child(scenery)
 	if not village:
 		props = Props.new()
@@ -248,9 +252,14 @@ func _input(e: InputEvent) -> void:
 				hud.queue_redraw()
 			return
 		if e.keycode == KEY_F9:
+			mirrored = false
 			get_tree().change_scene_to_file("res://range.tscn" if village else "res://village.tscn")
 			return
 		if village:
+			if e.keycode == KEY_F10:
+				mirrored = not mirrored
+				get_tree().reload_current_scene()
+				return
 			if e.keycode == KEY_TAB:
 				spectating = not spectating
 				switch_mode(true)

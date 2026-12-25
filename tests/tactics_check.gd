@@ -49,16 +49,19 @@ func step_peek(a: Battle.Fighter, b: Battle.Fighter, steps: int) -> void:
 			game._shoot(a, b)
 
 func peek(a: Battle.Fighter, b: Battle.Fighter) -> void:
-	place(a, -7, 6.5)
-	place(b, 0, 6.5)
+	place(a, -7, 2.5)
+	place(b, 0, 2.5)
+	for u in game.fighters:
+		if u.side == 1 and u != b:
+			place(u, 18, u.slot)
 	b.grace = 5
 	a.peek_in = 0.33
 	a.peek_out = 0.26
 	a.intent = {"stance": "crouch", "peek": true}
-	expect(game.snapshot(0).squad[0].braced, "LMG has real sandbag support")
+	expect(game.snapshot(0).squad[0].braced, "LMG has real wall support")
 	step_peek(a, b, 8)
 	var low: float = a.avatar.head_center().y
-	expect(game.snapshot(0).squad[0].in_cover and not game._sees(b, a), "Crouched head and torso behind sandbags")
+	expect(game.snapshot(0).squad[0].in_cover and not game._sees(b, a), "Crouched head and torso behind stonework")
 	step_peek(a, b, 10)
 	var middle: float = a.avatar.head_center().y
 	expect(middle > low + 0.15 and a.phase == Peek.RISE and a.shots == 0, "Visible rise before firing")

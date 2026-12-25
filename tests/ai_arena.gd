@@ -3,7 +3,7 @@ extends SceneTree
 # godot --headless --fixed-fps 60 --script res://tests/ai_arena.gd -- --brain_a=astra --brain_b=astra --matches=4
 const Battle := preload("res://ai/battle.gd")
 const Brain := preload("res://ai/brain_base.gd")
-var options := {"brain_a": "astra", "brain_b": "astra", "matches": "2", "seed": "1939", "csv": "user://ai_arena.csv"}
+var options := {"map": "village", "brain_a": "astra", "brain_b": "astra", "matches": "2", "seed": "1939", "csv": "user://ai_arena.csv"}
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -31,10 +31,12 @@ func run() -> void:
 		if pair[0] in formation:
 			continue
 		if pair.size() != 2 or pair[0] not in options:
-			return _fail("Expected --brain_a=astra --brain_b=astra --matches=2 --seed=1939 --csv=user://ai_arena.csv")
+			return _fail("Expected --map=village|mirror --brain_a=astra --brain_b=astra --matches=2 --seed=1939 --csv=user://ai_arena.csv")
 		options[pair[0]] = pair[1]
 	if not options.matches.is_valid_int() or int(options.matches) < 1 or not options.seed.is_valid_int():
 		return _fail("Expected a positive match count and an integer seed.")
+	if options.map not in ["village", "mirror"]:
+		return _fail("Expected --map=village or --map=mirror.")
 	var scripts := [_brain(options.brain_a), _brain(options.brain_b)]
 	if null in scripts:
 		return _fail("Both brains must exist under ai/brain_NAME.gd and extend brain_base.gd.")
@@ -43,8 +45,8 @@ func run() -> void:
 		return _fail("Cannot open CSV: " + options.csv)
 	file.store_csv_line(["match", "seed", "brain_a", "brain_b", "attacker", "winner", "breakthrough",
 		"seconds", "first_fire_s", "deaths_a", "deaths_b", "down_a", "down_b", "stalls_a", "stalls_b",
-		"shots_a", "shots_b", "rescues", "attack", "defend", "attack_commander", "defend_commander", "throws", "peek_shots"])
-	var map := Battle.Village.new()
+		"shots_a", "shots_b", "rescues", "attack", "defend", "attack_commander", "defend_commander", "throws", "peek_shots", "map"])
+	var map := preload("res://ai/mirror_map.gd").new() if options.map == "mirror" else Battle.Village.new()
 	root.add_child(map)
 	await physics_frame
 	await physics_frame
@@ -93,7 +95,7 @@ func run() -> void:
 			int(winner == side), "%.2f" % (Battle.LIMIT - game.remaining),
 			"%.2f" % game.first_fire if game.first_fire >= 0 else ""]
 		row.append_array(dead + down + stuck + shots + [game.rescues, formation.attack, formation.defend,
-			formation.attack_commander, formation.defend_commander, game.throws, game.peek_rounds])
+			formation.attack_commander, formation.defend_commander, game.throws, game.peek_rounds, options.map])
 		file.store_csv_line(PackedStringArray(row))
 		print("MATCH ", row)
 		game.queue_free()

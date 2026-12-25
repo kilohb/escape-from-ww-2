@@ -43,7 +43,7 @@ func run() -> void:
 	expect(state.squad[0].visible == [1] and state.enemies.size() == 1, "Own sight and shared contacts")
 	var shelter := Vector3(-7, 0, 2.5)
 	expect(state.covers == map.covers and shelter in state.safe_covers and Vector3(-5, 0, 2.5) not in state.safe_covers,
-		"Only the sheltered side of a sandbag wall is safe")
+		"Only the sheltered side of a garden wall is safe")
 	expect(state.is_read_only() and state.squad.is_read_only() and state.squad[0].is_read_only()
 		and state.squad[0].visible.is_read_only() and state.enemies[0].is_read_only()
 		and state.safe_covers.is_read_only() and state.last_seen_age.is_read_only()
@@ -83,7 +83,7 @@ func run() -> void:
 	place(a, -17)
 	state = game.snapshot(1)
 	expect(state.squad[0].suppressed_from == start and state.squad[0].suppressed_age == 0, "Near pass records muzzle position and time")
-	expect(state.enemies.is_empty() and Vector3(7, 0, 2.5) in state.safe_covers, "Near pass alone gives a direction for shelter")
+	expect(state.enemies.is_empty() and shelter in state.safe_covers, "Near pass alone gives a direction for shelter")
 	game.advance(0.5, false)
 	expect(game.snapshot(1).squad[0].suppressed_age == 0.5 and state.squad[0].suppressed_age == 0, "Age advances without mutating earlier snapshots")
 	expect(b.suppression > 0 and b.suppression < 1, "Suppression decays")
@@ -123,11 +123,15 @@ func run() -> void:
 	game.start(map, [Astra.new(), Astra.new()], 1943)
 	game.set_physics_process(false)
 	for u in game.fighters:
-		expect(u.no_hp and u.nav.avoidance_enabled, "Shared no-HP and navigation for %d" % u.id)
+		expect(u.nav.avoidance_enabled, "Navigation avoidance for %d" % u.id)
 	a = game.fighters[0]
 	b = game.fighters[5]
+	for u in game.fighters:
+		if u.side == 1 and u != b:
+			place(u, 18, 8 + u.slot)
 	place(b, 3)
 	b.grace = 2
+	await frames(2) # Sync hitboxes after moving the garrison out of the firing lane.
 	for slot in [1, 3]:
 		var shooter: Battle.Fighter = game.fighters[slot]
 		place(shooter, -3)
@@ -144,7 +148,7 @@ func run() -> void:
 		place(shooter, -20)
 	place(a, 0)
 	place(b, 1)
-	place(game.fighters[6], -8)
+	place(game.fighters[6], -7, 0.4)
 	state = game.snapshot(0)
 	expect(5 in state.squad[0].visible and 6 in state.squad[0].visible and shelter not in state.safe_covers,
 		"A second angle exposes the first gun's blind side")

@@ -102,11 +102,11 @@ func _battle(f) -> void:
 		_label(x+84,55,"%d    防守" % f.strength[1],22,DANGER,heavy,110,HORIZONTAL_ALIGNMENT_RIGHT)
 		draw_rect(Rect2(x-215,70,430 * minf(1,f.held / f.HOLD),4),GOLD)
 		_card(26,22,230,40)
-		_label(44,49,"波蘭一村    /    " + ("觀戰" if game.spectating else "進攻"),18,LIGHT,heavy)
-		_card(size.x-301,22,275,40)
-		_label(size.x-301,49,"Tab  " + ("落場" if game.spectating else "觀戰") + "      T  重開      F9  返回",17,GOLD,heavy,275,HORIZONTAL_ALIGNMENT_CENTER)
+		_label(44,49,("對稱擂台" if game.mirrored else "波蘭一村") + "    /    " + ("觀戰" if game.spectating else "進攻"),18,LIGHT,heavy)
+		_card(size.x-388,22,362,40)
+		_label(size.x-388,49,"Tab  " + ("落場" if game.spectating else "觀戰") + "    T  重開    F10  換圖    F9  返回",17,GOLD,heavy,362,HORIZONTAL_ALIGNMENT_CENTER)
 	if game.spectating or f.winner >= 0:
-		var message := "攻方喺中央圈連續佔優 %d 秒即突破" % f.HOLD
+		var message := "攻方喺據點圈內連續佔優 %d 秒即突破" % f.HOLD
 		if f.winner >= 0:
 			message = ("攻方突破" if f.winner == 0 else "守方守住村莊") + "    /    T  再戰"
 		_label(0,size.y-34,message,23,LIGHT,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
@@ -399,8 +399,8 @@ func _overlay() -> void:
 		else:
 			lines.append(["空白鍵","切換固定靶與移動靶"])
 		if game.village:
-			lines[4] = ["Tab    T    F9","落場／觀戰（重開）、重試、返回實戰訓練"]
-			lines[8] = ["進攻","中央圈內連續 15 秒有更多可戰鬥士兵"]
+			lines[4] = ["Tab   T   F10   F9","落場／觀戰（重開）、重試、換圖、返回訓練"]
+			lines[8] = ["進攻","據點圈內連續 15 秒有更多可戰鬥士兵"]
 			lines[9] = ["防守","阻止攻方突破 90 秒，或令攻方失去戰力"]
 		for i in lines.size():
 			_label(x+33,y+130+i*32,lines[i][0],19,GOLD,heavy)

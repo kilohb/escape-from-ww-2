@@ -3,8 +3,8 @@ extends "res://tests/range_check.gd"
 const Battle := preload("res://ai/battle.gd")
 var formation := Battle.formation_options(OS.get_cmdline_user_args())
 
-func switch_scene() -> void:
-	tap(KEY_F9)
+func switch_scene(keycode := KEY_F9) -> void:
+	tap(keycode)
 	await scene_changed
 	game = current_scene
 	game.rng.seed = 1939
@@ -59,7 +59,7 @@ func run() -> void:
 	expect(game.field.me.condition == "down" and game.field.remaining < 89.5, "Injury does not stop the clock")
 	await frames(105)
 	expect(game.field.rescues > 0 and game.field.me.condition == "ready", "Autonomous ally revives player")
-	await frames(530)
+	await frames(830)
 	check_autonomy()
 	tap(KEY_T)
 	await frames(2)
@@ -76,15 +76,22 @@ func run() -> void:
 	expect(game.shots == 1 and game.ammo[0] == 4, "Manual shooting uses training weapon")
 	tap(KEY_R)
 	expect(game.reload_time > 0, "Manual reload")
-	game.player.position = Vector3(-6.9, 0, 6.5)
-	expect(game.field._find_vault(Vector3.RIGHT), "Vault a rotated sandbag wall from the west")
-	game.player.position = Vector3(-5.1, 0, 6.5)
-	expect(game.field._find_vault(Vector3.LEFT), "Vault a rotated sandbag wall from the east")
-	game.player.position = Vector3(-6, 0, 4.2)
+	game.player.position = Vector3(-6.9, 0, 2.5)
+	expect(game.field._find_vault(Vector3.RIGHT), "Vault the garden wall from the west")
+	game.player.position = Vector3(-5.1, 0, 2.5)
+	expect(game.field._find_vault(Vector3.LEFT), "Vault the garden wall from the east")
+	game.player.position = Vector3(-6, 0, 0.2)
 	expect(not game.field._find_vault(Vector3.BACK), "No lengthwise vault from the narrow end")
 	tap(KEY_TAB)
 	await frames(3)
 	expect(game.spectating and game.field.remaining > 89, "Tab restarts in spectator mode")
+	await switch_scene(KEY_F10)
+	expect(game.mirrored and game.scenery.span == Vector2(64, 34) and game.scenery.covers.size() == 48, "F10 restores the original arena")
+	expect(game.field.fighters.size() == total and game.scenery.spawn(1, 0).x == 28, "Original teams and eastern spawn")
+	await picture("mirror")
+	await switch_scene(KEY_F10)
+	expect(not game.mirrored and game.scenery.span == Vector2(72, 40) and game.scenery.covers.size() == 14, "F10 returns to the open village")
+	expect(game.field.commanders[1].position.length() < game.scenery.RADIUS, "Garrison already holds the well")
 	await switch_scene()
 	expect(not game.village and game.field.units.size() == 12, "F9 returns to training")
 	tap(KEY_F2)

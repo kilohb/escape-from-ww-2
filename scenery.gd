@@ -222,7 +222,7 @@ func _fence(origin: Vector3, length: float, yaw: float, boundary := false) -> vo
 	var spacing := length / count
 	if not boundary:
 		var rail := StaticBody3D.new()
-		add_child(rail)
+		cover.add_child(rail)
 		rail.transform = Transform3D(rot, origin + rot.x * (length * 0.5))
 		rail.add_to_group("vault_fence")
 		_solid(Vector3.UP * 0.56, Vector3(length,1.12,0.2), Basis.IDENTITY, rail)
@@ -373,16 +373,21 @@ func _homesteads() -> void:
 				_box(p+Vector3.RIGHT*side*1.4,Vector3(0.05,0.33,0.33),Color("deb17b"))
 
 
+func _stubble(centre: Vector3, rows: int, depth: float, yaw: float) -> void:
+	var rot := Basis(Vector3.UP, yaw)
+	for row in rows:
+		var p := centre + rot.x * ((row - (rows - 1) * 0.5) * 0.62)
+		_box(p + Vector3.UP * 0.014, Vector3(0.46, 0.02, depth + _r(-0.5, 0.4)), _shade(Color("b59453"), _r(0.82, 1.12)), rot)
+		for stalk in int(depth * 11):
+			var base := p + rot * Vector3(_r(-0.2, 0.2), 0, _r(-0.5, 0.5) * depth)
+			var tip := base + Vector3(_r(-0.09, 0.09), _r(0.18, 0.5), -0.06)
+			_tri(base, tip, base + rot.x * 0.10, _shade(Color("e1b955"), _r(0.88, 1.15)))
+
+
 func _fields() -> void:
 	# Short amber stubble runs through harvested land on both flanks.
 	for centre: Vector3 in [Vector3(-29,0,-36), Vector3(27,0,-32), Vector3(27,0,13), Vector3(-24,0,19.5)]:
-		for row in 14:
-			var start := centre + Vector3(row * 0.62 - 4,0.014,-4)
-			_box(start + Vector3.BACK * 4, Vector3(0.43,0.02,_r(7.5,8.4)),_shade(Color("b59453"),_r(0.82,1.12)))
-			for stalk in 95:
-				var p := start + Vector3(_r(-0.2,0.2),0,_r(0,8))
-				var tip := p + Vector3(_r(-0.09,0.09),_r(0.18,0.5),-0.06)
-				_tri(p, tip, p+Vector3.RIGHT*0.10, _shade(Color("e1b955"),_r(0.88,1.15)))
+		_stubble(centre, 14, 8, 0)
 		for step in [-2.4, 0.0, 2.4]:
 			var centre_bale := centre + Vector3(step,0.42,4.6)
 			_box(centre_bale,Vector3(1.7,0.84,1.1),Color("cb9d46"))
