@@ -1,6 +1,14 @@
 # Escape from WW2｜歷史交付、舊測試與開源評估存檔
 
-> **按需閱讀**：此檔存放 Alpha 01–01.4.2 歷史交付紀錄、舊版數據與開源資源評估。最新進度見 [STATUS.md](../STATUS.md)。
+> **按需閱讀**　歷史交付紀錄、舊版數據與開源資源評估。最新進度見 [STATUS.md](../STATUS.md)。
+
+## Alpha 02A
+
+| 版本 / Commit | 已交付 | 驗證結果與已知限制 |
+| --- | --- | --- |
+| **Alpha 02A**<br>`f79b18f`、`1f650fd`、`2dfe581` | [村戰](../village.tscn)、實地烘焙導航、共用頭身／無 HP／裝甲、四槍、2 米近彈壓制、救援、[Astra](../ai/brain_astra.gd) 同 [CSV 對戰](../tests/ai_arena.gd)。 | 無畫面 **977/977**、4 份 probe 零失敗。RTX 4080 Laptop D3D12 1366×768、1680×720 各 **435/435**，兩個場景各啟動 100 幀無錯。 |
+
+**02A.2 DeepSeek 候選腦**　[`brain_deepseek.gd`](../ai/brain_deepseek.gd)（64 行；Astra 之上加反應延遲、壓制找 cover、last_seen 側移）。對 Astra 24 場：5v5 **14/24**、6v5 **11/24**；卡路 5v5 0、6v5 1（基準 3、6）。詳見 [AI 研究](../design/AiStudy.md)、[5v5 CSV](../design/arena-deepseek-5v5.csv)、[6v5 CSV](../design/arena-deepseek-6v5.csv)。
 
 ## Alpha 01.4 至 01.4.2
 
