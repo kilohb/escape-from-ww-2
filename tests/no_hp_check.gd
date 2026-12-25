@@ -16,15 +16,34 @@ func sample_mp40(contact: Dictionary) -> void:
 	expect(downs + deaths == 1000 and absi(downs - 300) <= 45, "Unarmored body hits split 30/70")
 	expect(f.exp == deaths * 100, "Only deaths award EXP")
 	var heavy = f.units[4]
-	var chips := 0
-	var valid := true
-	for i in 1000:
-		heavy.vest_hits_left = 3
-		f.gunshot({"collider": heavy, "shape": 1})
-		valid = valid and heavy.vest_hits_left in [2, 3]
-		chips += int(heavy.vest_hits_left == 2)
-	expect(valid and absi(chips - 500) <= 50, "MP 40 takes at most one layer half the time")
-	print("MP 40 seed=1939  bare/1000 down=", downs, " dead=", deaths, "  vest/1000 chipped=", chips)
+	var prior: int = game.rng.state
+	f.gunshot({"collider": heavy, "shape": 1})
+	expect(heavy.vest_hits_left == 2 and game.rng.state == prior, "MP 40 removes one layer without rolling")
+	print("MP 40 seed=1939  bare/1000 down=", downs, " dead=", deaths)
+
+# Aligned torso throughout a moving burst, including follow-up shots after a down.
+func moving_burst(metres: int, tier: int) -> void:
+	var f = game.field
+	var target = f.units[2 + tier]
+	var gun: Dictionary = game.WeaponData.GUNS[game.weapon]
+	game.rng.seed = 1939
+	game.stance_motion = 1.0
+	var kills := 0
+	for trial in 1000:
+		target._state("ready")
+		target.vest = tier
+		target.grace = 0
+		game.heat = 0
+		for shot in 20:
+			if game.rng.randf() < f.trial_chance(metres, true):
+				f.gunshot({"collider": target, "shape": 1})
+				if target.condition == "dead":
+					kills += 1
+					break
+			target.tick(gun.rate)
+			game.heat = move_toward(minf(1, game.heat + gun.heat), 0, gun.rate * game.WeaponData.COOLING)
+	print("Moving MP 40 ", metres, " m tier ", tier, " kills within 20 rounds ", kills, "/1000")
+	expect(kills >= 900, "Moving MP 40 kills at %d m, tier %d" % [metres, tier])
 
 # Feed the same collision through both damage modes, independent of spread.
 func run() -> void:
@@ -40,6 +59,9 @@ func run() -> void:
 	var contact: Dictionary = game.shot_trace(0)
 	expect(contact.collider == bare and contact.shape == 1, "Clear MP 40 torso shot")
 	sample_mp40(contact)
+	for metres in [8, 10]:
+		for tier in [0, 1]:
+			moving_burst(metres, tier)
 	tap(KEY_T)
 	await frames(4)
 	f = game.field

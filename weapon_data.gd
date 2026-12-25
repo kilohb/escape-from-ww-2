@@ -14,9 +14,9 @@ const GUNS := [
 	},
 	{
 		"name": "MP 40", "rate": 0.10, "mag": 30, "reserve": 90, "reload": 1.8,
-		"settle": 0.15, "max_range": 30.0, "armor_power": 0.5, "automatic": true,
-		"damage": 34, "head_damage": 105, "heat": 0.16, "motion_loss": 0.25,
-		"accuracy": [42, 26, 8, 2, 0],
+		"settle": 0.15, "max_range": 30.0, "armor_power": 1.0, "automatic": true,
+		"damage": 34, "head_damage": 105, "heat": 0.16, "heat_loss": 0.35, "motion_loss": 0.25,
+		"accuracy": [68, 45, 12, 2, 0],
 		"rise": 9.0, "spread": 0.030, "aimed": 0.024, "moving": 0.009, "hot": 0.085, "far_spread": 0.039,
 	},
 	{
@@ -51,5 +51,6 @@ static func chance(slot: int, distance: float, prone: bool, motion: float, heat:
 		percent = lerpf(curve[i - 1], curve[i], clampf(t, 0, 1))
 		if t <= 1.0:
 			break
-	# Short bursts retain most accuracy. Sustained fire loses up to 68%.
-	return percent * 0.01 * (1.0 - motion * gun.motion_loss) * (1.0 - 0.68 * heat * heat)
+	# Short bursts retain most accuracy. Sustained fire loses up to 68% by default.
+	var heat_loss: float = gun.get("heat_loss", 0.68)
+	return percent * 0.01 * (1.0 - motion * gun.motion_loss) * (1.0 - heat_loss * heat * heat)

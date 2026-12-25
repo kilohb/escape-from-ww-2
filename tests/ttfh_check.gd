@@ -10,13 +10,13 @@ const DISTANCES := [5, 10, 20, 30, 45, 60]
 # Firing interval, magazine, reload, settle, range and armour power.
 const SPECS := [
 	[0.65, 5, 1.6, 0.40, 52.0, 1.0],
-	[0.10, 30, 1.8, 0.15, 30.0, 0.5],
+	[0.10, 30, 1.8, 0.15, 30.0, 1.0],
 	[1.25, 5, 2.2, 0.70, 85.0, 2.0],
 	[0.09, 60, 3.6, 0.75, 55.0, 1.0],
 ]
 const ANCHORS := [
 	{5: 85, 10: 80, 20: 62, 30: 42, 45: 18, 60: 0},
-	{5: 42, 10: 26, 20: 8, 30: 2, 45: 0},
+	{5: 68, 10: 45, 20: 12, 30: 2, 45: 0},
 	{5: 30, 10: 45, 20: 72, 30: 82, 45: 75, 60: 62, 80: 42},
 	{10: 16, 20: 8, 30: 5, 45: 2},
 	{10: 32, 20: 22, 30: 15, 45: 8},
@@ -52,11 +52,15 @@ func _initialize() -> void:
 			var chance := WeaponData.chance(slot, metres, prone, 0, 0)
 			expect(is_equal_approx(chance * 100, ANCHORS[row][metres]), "%s at %dm prone=%s" % [gun.name, metres, prone])
 		expect(WeaponData.chance(slot, gun.max_range + 0.01, prone, 0, 0) == 0, "%s range" % gun.name)
+		var hot := WeaponData.chance(slot, 10, prone, 0, 1)
+		var retained := 0.65 if slot == 1 else 0.32
+		expect(is_equal_approx(hot * 100, ANCHORS[row][10] * retained), "%s full heat prone=%s" % [gun.name, prone])
 		var by_distance := {}
 		for metres in DISTANCES:
 			by_distance[metres] = sample(csv, slot, metres, prone)
 		means.append(by_distance)
-	expect(means[1][10] < means[0][10], "MP 40 faster from stop at 10 m")
+	for metres in [5, 10]:
+		expect(means[1][metres] < means[0][metres], "MP 40 faster from stop at %d m" % metres)
 	for metres in [20, 30]:
 		expect(means[0][metres] < means[1][metres], "Kar 98k faster from stop at %d m" % metres)
 	expect(is_inf(means[1][45]), "MP 40 cannot hit at 45 m")

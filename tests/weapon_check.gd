@@ -48,7 +48,7 @@ func run() -> void:
 	await frames(61)
 	shoot(false)
 	expect(game.ammo[1] == 19 and game.heat > 0.8, "MP 40 fires every six ticks and builds heat")
-	expect(game.field.trial_chance(10, true) < 0.14, "Sustained MP 40 loses accuracy")
+	expect(is_equal_approx(game.field.trial_chance(10, true), 0.45 * (1.0 - 0.35 * game.heat * game.heat)), "Sustained MP 40 loses up to 35% accuracy")
 	tap(KEY_4)
 	await frames(45)
 	shoot(true)
@@ -98,7 +98,7 @@ func check_range() -> void:
 	await frames(5)
 	await track(enemy.avatar.head_center())
 	first = game.shot_trace(0)
-	expect(first.collider == enemy and is_equal_approx(game.aim_chance(), 0.08), "Reticle and 20 m MP 40 chance agree")
+	expect(first.collider == enemy and is_equal_approx(game.aim_chance(), 0.12), "Reticle and 20 m MP 40 chance agree")
 	game.rng.seed = 1939
 	var misses := 0
 	var grazes := 0
