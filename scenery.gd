@@ -282,13 +282,48 @@ func _range_dressing() -> void:
 			_box(mid, Vector3(0.36,0.48,0.041),PAINT if j==1 else Color("bf4227"), Basis(Vector3.BACK, -0.11))
 
 
-func _barn(p: Vector3, yaw: float, plaster: Color) -> void:
+func _well(p: Vector3) -> void:
+	for i in 8:
+		var rot := Basis(Vector3.UP, TAU * i / 8)
+		var mid := p + rot.z * 0.67
+		_solid(mid + Vector3.UP * 0.46, Vector3(0.68, 0.92, 0.30), rot)
+		for row in 3:
+			var stone := _shade(Color("938b79"), 0.90 + ((i + row * 3) % 5) * 0.05)
+			_box(mid + Vector3.UP * (0.125 + row * 0.25), Vector3(0.65, 0.248, 0.24), stone, rot)
+		_box(mid + Vector3.UP * 0.835, Vector3(0.68, 0.17 + (i % 2) * 0.01, 0.30), Color("c1b59c"), rot)
+		var water := p + Vector3.UP * 0.35
+		_tri(water, water + rot * Vector3(0.23, 0, 0.56), water + rot * Vector3(-0.23, 0, 0.56), Color("25454a"))
+	for side: float in [-1, 1]:
+		var post := p + Vector3(side * 0.67, 1.55, 0)
+		_box(post, Vector3(0.15, 1.35, 0.17), TIMBER)
+		_solid(post, Vector3(0.15, 1.35, 0.17))
+		var slope := Basis(Vector3.RIGHT, side * 0.54)
+		var tile := p + Vector3(0, 2.11, side * 0.32)
+		_box(tile, Vector3(1.84, 0.11, 0.78), Color("9b4630"), slope)
+		_solid(tile, Vector3(1.84, 0.11, 0.78), slope)
+		for i in 7:
+			_box(tile + slope.y * 0.06 + slope.x * (i - 3) * 0.28, Vector3(0.04, 0.03, 0.78), Color("bd6042"), slope)
+	_box(p + Vector3.UP * 2.32, Vector3(1.88, 0.12, 0.13), Color("d5794e"))
+	_box(p + Vector3.UP * 1.59, Vector3(1.72, 0.12, 0.12), BARK)
+	_solid(p + Vector3.UP * 1.59, Vector3(1.72, 0.12, 0.12))
+	_box(p + Vector3(0.84, 1.46, 0), Vector3(0.07, 0.33, 0.07), TIMBER)
+	_box(p + Vector3.UP * 1.59, Vector3(0.22, 0.16, 0.16), Color("c4985f"))
+	_box(p + Vector3(0, 1.40, 0.08), Vector3(0.035, 0.38, 0.035), PAINT)
+	var bucket := p + Vector3(0, 1.10, 0.08)
+	_box(bucket, Vector3(0.30, 0.31, 0.30), Color("aa7945"))
+	_solid(bucket, Vector3(0.30, 0.31, 0.30))
+	for y in [-0.11, 0.11]:
+		_box(bucket + Vector3.UP * y, Vector3(0.32, 0.04, 0.32), Color("49433b"))
+
+
+func _barn(p: Vector3, yaw: float, plaster: Color, roof: Color = Color("a04c36")) -> void:
 	var rot := Basis(Vector3.UP,yaw)
 	# The sight mask uses the same centre, local X axis and size as the solid wall.
 	houses.append(Vector4(p.x, p.z, rot.x.x, rot.x.z))
 	_solid(p + Vector3.UP * BARN_SIZE.y * 0.5, BARN_SIZE, rot)
 	_solid(p + Vector3.UP * 3.17, Vector3(6.2,1.5,1.93),rot)
-	var roof := Color("a04c36")
+	var batten := Color("b25c3c") if roof == Color("a04c36") else roof.lightened(0.09)
+	var ridge := Color("c26c45") if roof == Color("a04c36") else roof.lightened(0.18)
 	var dark := Color("403931")
 	_box(p + Vector3.UP * 1.21, Vector3(5.8,2.42,3.85),plaster,rot)
 	_box(p + Vector3.UP * 0.135, Vector3(5.92,0.27,3.96),Color("858175"),rot)
@@ -306,7 +341,7 @@ func _barn(p: Vector3, yaw: float, plaster: Color) -> void:
 		var centre := p + rot * Vector3(0,3.08,1.07*side)
 		_box(centre,Vector3(6.38,0.17,2.8),roof,angle)
 		for i in 10:
-			_box(centre + rot.x*(i*0.68-3.06) + angle.y*0.1,Vector3(0.056,0.04,2.79),Color("b25c3c"),angle)
+			_box(centre + rot.x*(i*0.68-3.06) + angle.y*0.1,Vector3(0.056,0.04,2.79),batten,angle)
 		for x in [-2.68, -0.77, 0.77, 2.68]:
 			_box(p + rot*Vector3(x,1.2,1.94*side),Vector3(0.14,2.4,0.09),BARK,rot)
 		_box(p+rot*Vector3(0,1,1.94*side),Vector3(1.4,2.0,0.1),TIMBER,rot)
@@ -315,7 +350,7 @@ func _barn(p: Vector3, yaw: float, plaster: Color) -> void:
 			_box(p+rot*Vector3(x,1.37,1.95*side),Vector3(0.85,0.93,0.082),dark,rot)
 			_box(p+rot*Vector3(x,1.37,2.005*side),Vector3(0.06,0.93,0.06),PAINT,rot)
 			_box(p+rot*Vector3(x,1.37,2.005*side),Vector3(0.85,0.058,0.04),PAINT,rot)
-	_box(p+Vector3.UP*3.96,Vector3(6.45,0.15,0.18), Color("c26c45"),rot)
+	_box(p+Vector3.UP*3.96,Vector3(6.45,0.15,0.18),ridge,rot)
 	_box(p+rot*Vector3(1.68,3.75,-0.49), Vector3(0.56,1.38,0.57),Color("ad8261"),rot)
 	_box(p+rot*Vector3(1.68,4.45,-0.49), Vector3(0.67,0.17,0.66),dark,rot)
 
