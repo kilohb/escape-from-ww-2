@@ -210,7 +210,7 @@ func run() -> void:
 		key(KEY_D,true)
 		await frames(12)
 		var full_speed: float = game.player.velocity.length()
-		expect(game.spread > base and full_speed > 4.5, "Walk and aim penalty")
+		expect(game.spread > base and is_equal_approx(full_speed, 4.55 * game.WeaponData.GUNS[gun].speed), "Walk and aim penalty")
 		shoot(true)
 		await frames(5)
 		shoot(false)

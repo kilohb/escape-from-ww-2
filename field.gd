@@ -379,12 +379,11 @@ func _alert(unit: Soldier) -> void:
 func trial_chance(distance: float, player_shot: bool) -> float:
 	var slot: int = game.weapon if player_shot else 0
 	var chance: float = game.WeaponData.chance(slot, distance, player_shot and game.avatar.low_profile(),
-		game.stance_motion if player_shot else 0.0, game.heat if player_shot else 0.0)
+		game.stance_motion if player_shot else 0.0, game.heat if player_shot else 0.0,
+		player_shot and game.braced, player_shot and game.crouching)
 	if chance <= 0:
 		return 0.0
 	if player_shot:
-		if game.crouching:
-			chance *= 1.05
 		if difficulty == 0:
 			chance *= 1.08
 	else:

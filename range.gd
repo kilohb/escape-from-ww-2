@@ -6,7 +6,7 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 02A.2"
+const VERSION := "ALPHA 02A.3"
 const Astra := preload("res://ai/brain_astra.gd")
 const Props := preload("res://range_props.gd")
 const VIEW_WIDTH := 45.0
@@ -521,8 +521,8 @@ func _physics_process(dt: float) -> void:
 	if field:
 		field.update_sight()
 		_shade_terrain()
+	braced = armed and WeaponData.braced(player)
 	_aim_at_cursor(dt)
-	braced = armed and gun.get("needs_support", false) and WeaponData.braced(player)
 	support_hint = 0.0 if not armed or WeaponData.can_fire(weapon, avatar.low_profile(), braced) else maxf(0, support_hint - dt)
 	if field:
 		field.interact(dt)
@@ -578,7 +578,7 @@ func _aim_at_cursor(dt: float) -> void:
 	if gun.has("far_spread"):
 		# A level shot can reach a detected soldier well beyond the cursor.
 		spread += gun.far_spread * smoothstep(20.0, 30.0, aim_distance)
-	if avatar.low_profile():
+	if avatar.low_profile() or braced:
 		spread *= gun.get("prone_spread", 1.0)
 	if crouching:
 		spread *= 0.76

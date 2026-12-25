@@ -5,9 +5,11 @@ extends RefCounted
 const COOLING := 0.84
 const NORMAL_SIGHT := 45.0
 const METRES := [5, 10, 20, 30, 45, 60, 80]
+# Stance multipliers in order: standing, crouched, prone, braced.
 const GUNS := [
 	{
 		"name": "Kar 98k", "rate": 0.65, "mag": 5, "reserve": 30, "reload": 1.6,
+		"speed": 0.95, "stance": [1.0, 1.09, 1.12, 1.12],
 		"sight_range": NORMAL_SIGHT,
 		"settle": 0.40, "max_range": 52.0, "armor_power": 1.0, "automatic": false,
 		"damage": 100, "head_damage": 150, "heat": 0.29, "motion_loss": 0.60,
@@ -16,6 +18,7 @@ const GUNS := [
 	},
 	{
 		"name": "MP 40", "rate": 0.10, "mag": 30, "reserve": 90, "reload": 1.8,
+		"speed": 0.97, "stance": [1.0, 1.04, 0.97, 1.04],
 		"sight_range": NORMAL_SIGHT,
 		"settle": 0.15, "max_range": 30.0, "armor_power": 1.0, "automatic": true,
 		"damage": 34, "head_damage": 105, "heat": 0.16, "heat_loss": 0.35, "motion_loss": 0.25,
@@ -23,17 +26,19 @@ const GUNS := [
 		"rise": 9.0, "spread": 0.030, "aimed": 0.024, "moving": 0.009, "hot": 0.085, "far_spread": 0.039,
 	},
 	{
-		"name": "Kar 98k 狙擊版", "rate": 1.25, "mag": 5, "reserve": 20, "reload": 2.2,
+		"name": "Kar 98k 狙擊版", "rate": 0.95, "mag": 5, "reserve": 20, "reload": 2.2,
+		"speed": 0.95, "stance": [1.0, 1.05, 1.16, 1.16],
 		"sight_range": 80.0,
 		"settle": 0.70, "max_range": 85.0, "armor_power": 2.0, "automatic": false,
 		"heavy": true, "damage": 150, "head_damage": 180, "heat": 0.29, "motion_loss": 0.90,
-		"accuracy": [30, 45, 72, 82, 75, 62, 42],
+		"accuracy": [55, 65, 72, 82, 75, 62, 42],
 		"rise": 22.0, "spread": 0.043, "aimed": 0.0088, "moving": 0.115, "hot": 0.057, "scope": true,
 	},
 	{
 		"name": "LMG 原型", "rate": 0.095, "mag": 60, "reserve": 120, "reload": 3.6,
+		"speed": 0.85, "stance": [1.0, 1.0, 1.0, 1.0],
 		"sight_range": NORMAL_SIGHT, "needs_support": true, "suppression": 2.0,
-		"settle": 0.75, "prone_settle": 0.50, "speed": 0.82, "max_range": 55.0,
+		"settle": 0.75, "prone_settle": 0.50, "max_range": 55.0,
 		"armor_power": 1.0, "automatic": true, "damage": 65, "head_damage": 125,
 		"heat": 0.11, "motion_loss": 0.75, "accuracy": [16, 16, 8, 5, 2, 0],
 		"prone_accuracy": [26, 26, 16, 11, 6, 0],
@@ -68,17 +73,19 @@ static func settle_time(slot: int, prone: bool) -> float:
 	var gun: Dictionary = GUNS[slot]
 	return gun.get("prone_settle", gun.settle) if prone else gun.settle
 
-static func chance(slot: int, distance: float, prone: bool, motion: float, heat: float) -> float:
+static func chance(slot: int, distance: float, prone: bool, motion: float, heat: float, supported := false, crouched := false) -> float:
 	var gun: Dictionary = GUNS[slot]
 	if distance > gun.max_range:
 		return 0.0
-	var curve: Array = gun.get("prone_accuracy", gun.accuracy) if prone else gun.accuracy
+	var curve: Array = gun.get("prone_accuracy", gun.accuracy) if prone or supported else gun.accuracy
 	var percent: float = curve[0]
 	for i in range(1, curve.size()):
 		var t := inverse_lerp(METRES[i - 1], METRES[i], distance)
 		percent = lerpf(curve[i - 1], curve[i], clampf(t, 0, 1))
 		if t <= 1.0:
 			break
+	var stance := 2 if prone else (3 if supported else int(crouched))
+	percent *= gun.stance[stance]
 	# Short bursts retain most accuracy. Sustained fire loses up to 68% by default.
 	var heat_loss: float = gun.get("heat_loss", 0.68)
 	return percent * 0.01 * (1.0 - motion * gun.motion_loss) * (1.0 - heat_loss * heat * heat)
