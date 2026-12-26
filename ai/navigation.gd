@@ -3,6 +3,7 @@ extends NavigationAgent3D
 const Soldier := preload("res://field_unit.gd")
 @onready var unit: Soldier = get_parent()
 var stalls := 0
+var terrain: Node3D
 var _anchor := Vector3.ZERO
 var _idle := 0.0
 var _moving := false
@@ -22,6 +23,12 @@ func _ready() -> void:
 
 func steer(target: Vector3, speed: float) -> void:
 	var p := unit.global_position
+	# The navigation plane continues under the raised timber steps.
+	if terrain:
+		path_desired_distance = 0.36 + p.y
+		path_max_distance = 1.2 + p.y
+		p.y = 0
+		target.y = 0
 	_moving = false
 	avoidance_enabled = unit.condition == "ready"
 	var tasked := speed > 0 and avoidance_enabled and p.distance_to(target) > target_desired_distance
@@ -56,6 +63,6 @@ func _move(safe: Vector3) -> void:
 	if _moving and unit.condition == "ready":
 		unit.velocity = safe
 		unit.move_and_slide()
-		# The village floor is flat. Tilted hit capsules must not lift a soldier over a teammate.
-		unit.position.y = 0
+		# Tilted hit capsules must not lift a soldier over a teammate.
+		unit.position.y = terrain.elevation(unit.position) if terrain else 0.0
 	_moving = false

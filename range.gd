@@ -6,11 +6,10 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 02A.3"
+const VERSION := "ALPHA 02B"
 const Brain := preload("res://ai/brain_base.gd")
 const Battle := preload("res://ai/battle.gd")
 const PRESETS := [5, 6, 8, 10]
-const SELECT_KEYS := [KEY_BRACKETLEFT, KEY_EQUAL, KEY_BRACKETRIGHT, KEY_BACKSLASH]
 const Props := preload("res://range_props.gd")
 const VIEW_WIDTH := 45.0
 const PAN_EDGE := 0.90
@@ -131,7 +130,7 @@ func _ready() -> void:
 		marker.add_child(ring)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.near = 0.5
-	camera.far = 70
+	camera.far = 110 if village else 70
 	camera.keep_aspect = Camera3D.KEEP_WIDTH
 	camera.size = VIEW_WIDTH
 	camera.rotation_degrees.x = -PITCH
@@ -217,9 +216,9 @@ func _move_camera(dt: float) -> void:
 		var margin := 1.5 + maxf(0, direction.z) * 3.0
 		target = direction * maxf(0, sight_range() + margin - ground.length()) * push
 	pan = pan.move_toward(pan.lerp(target, 1.0 - exp(-8.0 * dt)), PAN_SPEED * dt) if can_pan else Vector3.ZERO
-	marker.position = Vector3(player.position.x, 0, player.position.z)
+	marker.position = player.position
 	marker.scale = Vector3.ONE * maxf(1.0, 20.0 * camera.size / size.x)
-	camera.position = Vector3(player.position.x, avatar.STANDING_BORE, player.position.z) + camera.basis.z * 32.0 + pan
+	camera.position = player.position + Vector3.UP * avatar.STANDING_BORE + camera.basis.z * 32.0 + pan
 
 func reticle() -> Vector2:
 	var point := mouse
@@ -264,23 +263,45 @@ func _discover_brains() -> void:
 		if lineup[side] not in brain_names:
 			lineup[side] = brain_names[0]
 
-func _select(key: Key) -> void:
-	if key == KEY_BACKSLASH:
+func _battle_action(key: int) -> bool:
+	if key == KEY_F9:
+		mirrored = false
+		get_tree().change_scene_to_file("res://range.tscn" if village else "res://village.tscn")
+		return true
+	if not village:
+		return false
+	if key == KEY_F10:
+		mirrored = not mirrored
+		get_tree().reload_current_scene()
+		return true
+	if key == KEY_TAB:
+		spectating = not spectating
+	elif key == KEY_T:
+		pass
+	elif not spectating:
+		return false
+	elif key == hud.ROUTE:
+		var next := (Battle.APPROACHES.find(formation.approach) + 1) % Battle.APPROACHES.size()
+		formation.approach = Battle.APPROACHES[next]
+	elif key == KEY_BACKSLASH:
 		lineup.reverse()
 	elif key == KEY_EQUAL:
 		var index := PRESETS.find(formation.attack) if formation.defend == 5 else -1
 		formation.attack = PRESETS[(index + 1) % PRESETS.size()]
 		formation.defend = 5
-	else:
+	elif key in [KEY_BRACKETLEFT, KEY_BRACKETRIGHT]:
 		var side := int(key == KEY_BRACKETRIGHT)
 		lineup[side] = brain_names[(brain_names.find(lineup[side]) + 1) % brain_names.size()]
+	else:
+		return false
 	switch_mode(true)
+	return true
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
 		mouse = e.position
 		pointer_seen = true
-		if spectating and field.winner >= 0:
+		if village and field.winner >= 0:
 			hud.queue_redraw()
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_ESCAPE or e.keycode == KEY_F1:
@@ -295,26 +316,9 @@ func _input(e: InputEvent) -> void:
 				hud.credits = not hud.credits
 				hud.queue_redraw()
 			return
-		if e.keycode == KEY_F9:
-			mirrored = false
-			get_tree().change_scene_to_file("res://range.tscn" if village else "res://village.tscn")
+		if _battle_action(e.keycode):
 			return
 		if village:
-			if e.keycode == KEY_F10:
-				mirrored = not mirrored
-				get_tree().reload_current_scene()
-				return
-			if e.keycode == KEY_TAB:
-				spectating = not spectating
-				_update_cursor()
-				switch_mode(true)
-				return
-			if spectating and e.keycode in SELECT_KEYS:
-				_select(e.keycode)
-				return
-			if e.keycode == KEY_T:
-				switch_mode(true)
-				return
 			if spectating or field.winner >= 0 or e.keycode in [KEY_F2, KEY_F3, KEY_F4, KEY_B]:
 				return
 		match e.keycode:
@@ -365,12 +369,12 @@ func _input(e: InputEvent) -> void:
 				if field:
 					field.key_pressed(e.keycode)
 	if e is InputEventMouseButton and not paused and e.button_index == MOUSE_BUTTON_LEFT:
-		if spectating:
-			if e.pressed:
-				for i in SELECT_KEYS.size():
-					if hud.selector_rect(i).has_point(e.position):
-						_select(SELECT_KEYS[i])
-						break
+		if village and e.pressed:
+			for button in hud.battle_buttons():
+				if button[1].has_point(e.position):
+					_battle_action(button[0])
+					return
+		if spectating or (village and field.winner >= 0):
 			return
 		pointer_seen = true
 		mouse = e.position
@@ -392,7 +396,7 @@ func _notification(what: int) -> void:
 		observing = false
 
 func _update_cursor() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused or spectating else Input.MOUSE_MODE_HIDDEN
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused or spectating or (village and field and field.winner >= 0) else Input.MOUSE_MODE_HIDDEN
 
 func _pause(value: bool) -> void:
 	paused = value
@@ -462,12 +466,17 @@ func switch_mode(active: bool) -> void:
 		add_child(field)
 		var teams := lineup.map(func(id): return load("res://ai/brain_%s.gd" % id).new())
 		field.start(scenery, teams, rng.randi(), self, formation)
+		_update_cursor()
 		camera.size = VIEW_WIDTH
 		if spectating:
 			var screen := get_viewport().get_visible_rect().size
-			camera.size = maxf(scenery.span.x + 2, (scenery.span.y + 2) * sin(deg_to_rad(PITCH)) * screen.x / screen.y)
+			# Reserve space for the north approach below the spectator controls.
+			var height := screen.y if mirrored else screen.y - 156.0
+			camera.size = maxf(scenery.span.x + 2, (scenery.span.y + 2) * sin(deg_to_rad(PITCH)) * screen.x / height)
 			player.position = Vector3.ZERO
-			camera.position = scenery.midpoint + camera.basis.z * 32.0
+			camera.position = scenery.midpoint + camera.basis.z * 48.0
+			if not mirrored:
+				camera.position += camera.basis.y * (34.0 * camera.size / screen.x)
 		else:
 			_move_camera(1.0)
 		return
@@ -550,7 +559,7 @@ func _physics_process(dt: float) -> void:
 	if not field or not field.move_vault(dt, direction):
 		player.velocity = direction * speed
 		player.move_and_slide()
-		player.position.y = 0.0
+		player.position.y = scenery.elevation(player.position) if village else 0.0
 	var armed: bool = not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting)
 	var settle := WeaponData.settle_time(weapon, avatar.low_profile())
 	# Taking a step spoils a steady shot immediately. Only accuracy eases back.
@@ -593,6 +602,8 @@ func _physics_process(dt: float) -> void:
 			fire()
 	if field:
 		field.act(dt)
+		if village and field.winner >= 0:
+			_update_cursor()
 	tapped = false
 	hud.queue_redraw()
 
@@ -601,7 +612,7 @@ func _aim_at_cursor(dt: float) -> void:
 	var ray := camera.project_ray_normal(pixel)
 	var start := camera.project_ray_origin(pixel)
 	var y := avatar.bore_height(crouching)
-	aim = start + ray * ((y - start.y) / ray.y)
+	aim = start + ray * ((player.position.y + y - start.y) / ray.y)
 	# A crouching shooter can still point upwards at a visible plate. Picking
 	# the plate does not override the following muzzle obstruction check.
 	var pick := PhysicsRayQueryParameters3D.create(start, start + ray * camera.far, (1 | field.HIT_MASK) if field else 2)
@@ -649,7 +660,7 @@ func aim_chance() -> float:
 		return 0.0
 	if blocked and origin.distance_squared_to(endpoint) < origin.distance_squared_to(aim):
 		return 0.0
-	return field.trial_chance(aim_distance, true)
+	return field.trial_chance(aim_distance, true, field.thrower.obscured(origin, endpoint if on_target else aim))
 
 func shot_trace(angle: float, elevation := 0.0, preview := false) -> Dictionary:
 	var dir := aim_dir.rotated(Vector3.UP, angle)

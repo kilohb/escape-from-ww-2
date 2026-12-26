@@ -14,12 +14,24 @@ func soldier(p: Vector3) -> Nav:
 	unit.sync_pose()
 	var nav := Nav.new()
 	unit.add_child(nav)
+	nav.terrain = game
 	return nav
 
 
 func reachable(map: RID, point: Vector3) -> bool:
 	var path := NavigationServer3D.map_get_path(map, Vector3.ZERO, point, true)
 	return not path.is_empty() and path[-1].distance_to(point) < 0.4
+
+
+func concealed(attackers: Array[Vector3]) -> bool:
+	for i in 5:
+		var post: Vector3 = game.spawn(1, i)
+		post.y = game.elevation(post) + 1.65
+		for p in attackers:
+			var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.65, post, 1)
+			if game.get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+				return false
+	return true
 
 
 func run() -> void:
@@ -33,20 +45,35 @@ func run() -> void:
 			break
 		await physics_frame
 	var bounds: AABB = game.region.navigation_mesh.filter_baking_aabb
-	expect(bounds.position.x == -50 and bounds.end.x == 22 and bounds.position.z == -20 and bounds.end.z == 20,
-		"72 by 40 m village extends west of the flag")
-	expect(game.spawn(0, 0).length() - game.spawn(1, 0).length() >= 35, "Attackers have at least 35 m farther to march")
+	expect(bounds.position.x == -48 and bounds.end.x == 48 and bounds.position.z == -36 and bounds.end.z == 36,
+		"96 by 72 m village centres on the well square")
 	expect(range(5).any(func(i): return game.spawn(1, i).length() < Village.RADIUS), "Garrison starts on the objective")
-	for side in 2:
+	for route in ["north", "south", "split", "west", "garrison"]:
+		var side := int(route == "garrison")
+		if side == 0:
+			game.approach = route
 		for size in range(1, 13):
 			var positions: Array[Vector3] = []
 			for i in size:
 				var spawn: Vector3 = game.spawn(side, i, size)
-				expect(reachable(map, spawn) and positions.all(func(p): return p.distance_to(spawn) > 1),
-					"Side %d squad of %d has separate navigable spawn %d" % [side, size, i])
+				var distance_ok := spawn.length() < 14 if side else spawn.dot(game.attack_axis(i)) >= 33
+				expect(distance_ok and reachable(map, spawn) and positions.all(func(p): return p.distance_to(spawn) > 1),
+					"%s squad of %d has separate navigable spawn %d" % [route, size, i])
 				positions.append(spawn)
-	for p in game.covers:
-		expect(reachable(map, p), "Reachable cover %s" % p)
+			if side == 0 and size in [5, 6, 8, 10]:
+				expect(concealed(positions), "%s %dv5 spawns out of garrison sight" % [route, size])
+	for p in game.covers + game.patrol_points:
+		expect(reachable(map, p), "Reachable cover or patrol point %s" % p)
+	var watch := soldier(game.lookout_pos + Vector3.LEFT * 5)
+	for goal: Vector3 in [game.lookout_pos, watch.unit.position]:
+		for i in 180:
+			watch.steer(goal, 3.6)
+			await physics_frame
+			if watch.unit.position.distance_to(goal + Vector3.UP * game.elevation(goal)) < 0.43:
+				break
+		expect(watch.unit.position.distance_to(goal + Vector3.UP * game.elevation(goal)) < 0.43 and watch.stalls == 0, "Climb and leave lookout")
+	watch.unit.queue_free()
+	await physics_frame
 	var scout := soldier(Vector3(-18, 0, 0))
 	var destination := Vector3(-6, 0, 0)
 	var detour := 0.0
@@ -91,7 +118,8 @@ func run() -> void:
 	var approach: Array[Nav] = []
 	for side in 2:
 		for i in 2:
-			approach.append(soldier(game.spawn(side, i, 2)))
+			var spawn: Vector3 = game.spawn(side, i, 2)
+			approach.append(soldier(spawn + Vector3.UP * game.elevation(spawn)))
 	var contact := INF
 	var eye := Vector3.UP * 1.65
 	for tick in 720:

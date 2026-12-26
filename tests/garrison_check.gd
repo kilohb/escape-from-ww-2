@@ -1,0 +1,161 @@
+extends "res://tests/battle_check.gd"
+
+func deploy(map: Battle.Village, approach: String) -> void:
+	game = Battle.new()
+	root.add_child(game)
+	var options := Battle.formation_options(["--attack=6", "--approach=" + approach])
+	game.start(map, [Astra.new(), Astra.new()], 1939, null, options)
+	game.set_physics_process(false)
+
+func run() -> void:
+	var map := Battle.Village.new()
+	root.add_child(map)
+	await frames(3)
+	expect(Battle.formation_options(["--approach=east"]).is_empty(), "Reject unknown approaches")
+	deploy(map, "random")
+	var lane := map.approach
+	game.free()
+	deploy(map, "random")
+	expect(lane == map.approach and lane != "random", "Both halves of one seed attack along the same route")
+	game.free()
+	deploy(map, "split")
+	var attack: Dictionary = game.snapshot(0)
+	expect(attack.attack_axis == Vector3.LEFT and attack.squad[1].attack_axis == Vector3.FORWARD, "Split attack has two axes")
+	for u in attack.squad:
+		expect(u.smokes == int(u.slot < 3) and u.smoke_cd == 0 and not u.reloading, "Smoke loadout and weapon state")
+	var state: Dictionary = game.snapshot(1)
+	expect(state.attack_axis == Vector3.ZERO and not state.alarm and state.alarm_age == INF and state.alarm_pos == Vector3.ZERO,
+		"No leak of assault direction")
+	expect(state.patrol_points.is_read_only() and state.squad.all(func(u): return u.smokes == 0), "Defence has patrols but no smoke")
+	var watch: Battle.Fighter = game.commanders[1]
+	var patrol: Battle.Fighter = game.fighters[7]
+	var core: Battle.Fighter = game.fighters[8]
+	game._decide(1)
+	expect(watch.intent.move_target == map.lookout_pos and watch.intent.stance == "stand", "One exposed lookout")
+	expect(patrol.intent.move_target == map.patrol_points[0] and core.intent.peek and core.intent.move_target == core.position,
+		"Patrol walks while garrison covers the square")
+	patrol.position = map.patrol_points[0]
+	game._decide(1)
+	expect(patrol.intent.move_target == patrol.position and patrol.intent.watch_target != patrol.position, "Brief stationary scan")
+	game.remaining -= 1.8
+	game._decide(1)
+	expect(patrol.intent.move_target == map.patrol_points[1], "Patrol moves on")
+	var noise := patrol.position + Vector3(-7, 1, 2)
+	game._suppress(0, noise, noise + Vector3.LEFT)
+	game._decide(1)
+	expect(patrol.intent.watch_target == Vector3(noise.x, 0, noise.z) and patrol.suppression == 0
+		and watch.heard_age == INF and not game.alarm, "Nearby shots draw local attention without a radio alert")
+	var a: Battle.Fighter = game.commanders[0]
+	var far := false
+	for z in range(-31, 33):
+		place(a, -46, z)
+		if game._sees(watch, a):
+			far = true
+			break
+	expect(far and not game._sees(a, watch), "Exposed lookout alone sees beyond 45 metres")
+	watch.crouched = true
+	watch._pose(0.4)
+	expect(not game._sees(watch, a), "Hiding removes lookout range")
+	game.free()
+	deploy(map, "west")
+	await relay()
+	game.free()
+	deploy(map, "south")
+	await smoke()
+	game.free()
+	map.free()
+	var mirror := preload("res://ai/mirror_map.gd").new()
+	root.add_child(mirror)
+	deploy(mirror, "north")
+	state = game.snapshot(1)
+	expect(game.snapshot(0).attack_axis == Vector3.LEFT and state.lookout_pos == Vector3.ZERO and state.patrol_points.is_empty(),
+		"Mirror ignores the selected approach and disables sentry duties")
+	print("GARRISON CHECK  %d/%d" % [count - problems.size(), count])
+	quit(int(not problems.is_empty()))
+
+func relay() -> void:
+	var a: Battle.Fighter = game.commanders[0]
+	var b: Battle.Fighter = game.commanders[1]
+	var c: Battle.Fighter = game.fighters[7]
+	for u in game.fighters:
+		if u not in [a, b, c]:
+			u._die()
+	place(a, -5)
+	place(b, 5)
+	place(c, 17)
+	await frames(2)
+	var state: Dictionary = game.snapshot(1)
+	expect(state.squad[0].contacts[0].id == a.id and state.squad[1].contacts.is_empty()
+		and state.enemies.is_empty() and state.last_seen.is_empty(), "One witness, no shared target")
+	game.advance(0.9, false)
+	b.down(false)
+	game.advance(0.2, false)
+	expect(not game.alarm, "Downed spotter cannot finish a relay")
+	b.revive()
+	game.snapshot(1)
+	game.advance(0.3, false)
+	place(c, 3)
+	game.snapshot(1)
+	b._die()
+	game.advance(0.99, false)
+	expect(not game.alarm, "Second witness must complete its own second")
+	place(a, -17)
+	game.advance(0.01, false)
+	state = game.snapshot(1)
+	expect(state.alarm and state.alarm_age == 0 and state.alarm_pos == Vector3(-5, 0, 0)
+		and state.attack_axis == Vector3.LEFT and state.enemies.is_empty(), "Relay reports original sighting, never tracks through walls")
+	game._decide(1)
+	expect(c.intent.watch_target == state.alarm_pos and c.intent.move_target.x < 0, "Garrison turns toward reported contact")
+	game.advance(0.5, false)
+	expect(game.snapshot(1).alarm_age == 0.5 and not game.snapshot(0).alarm, "Only the defence receives its alarm")
+
+func smoke() -> void:
+	var a: Battle.Fighter = game.commanders[0]
+	var b: Battle.Fighter = game.commanders[1]
+	place(a, -19, 9)
+	game._decide(0)
+	expect(a.intent.has("smoke_target") and a.intent.smoke_target.distance_to(a.position) <= 18, "Astra screens the approach")
+	expect(game.fighters.filter(func(u): return u.intent.has("smoke_target")).size() == 1, "Smoke is staggered across the squad")
+	place(a, -5)
+	place(b, 5)
+	await frames(2)
+	expect(game._sees(a, b) and game._sees(b, a), "Open lane before smoke")
+	game._throw(a, Vector3(13.1, 0, 0), true)
+	expect(a.smokes == 1, "Smoke range capped at 18 m")
+	game._throw(a, Vector3.ZERO, true)
+	expect(a.smokes == 0 and a.smoke_cd == 6 and game.smoke_throws == 1 and a.grenades == 2, "Smoke uses its own stock and timer")
+	await frames(110)
+	var state: Dictionary = game.snapshot(0)
+	expect(state.smokes.size() == 1 and state.smokes[0].is_read_only() and state.smokes[0].radius == 4.5,
+		"Active smoke has immutable position, radius and lifetime")
+	expect(not game._sees(a, b) and not game._sees(b, a), "Smoke stops spotting both ways")
+	# Bypass target selection to exercise a stray round hitting someone nearer.
+	var nearer: Battle.Fighter = game.fighters[7]
+	place(nearer, 2)
+	await physics_frame
+	a.toss_left = 0
+	a.motion = 0
+	var rolls := RandomNumberGenerator.new()
+	var passed := 0
+	var blocked := 0
+	for seed_value in 100:
+		rolls.seed = seed_value
+		if rolls.randf() < 0.12 or rolls.randf() >= 0.8:
+			continue # Only otherwise accurate torso shots.
+		game.random.seed = seed_value
+		a.fire_delay = 0
+		a.heat = 0
+		a.ammo = 5
+		nearer.vest = 2
+		nearer.vest_hits_left = 3
+		game._shoot(a, b)
+		if rolls.randf() < 0.25:
+			passed += int(nearer.vest_hits_left == 2)
+		else:
+			blocked += int(nearer.vest_hits_left == 3)
+	expect(passed > 0 and blocked > 0 and passed + blocked == a.shots,
+		"Stray hits get one smoke penalty (%d hits + %d misses of %d)" % [passed, blocked, a.shots])
+	await frames(5)
+	expect(game.snapshot(1).smokes[0].remaining < state.smokes[0].remaining, "Snapshots never freeze live smoke")
+	await frames(670)
+	expect(game._sees(a, b) and game.thrower.smokes.is_empty(), "Line of sight returns when smoke clears")

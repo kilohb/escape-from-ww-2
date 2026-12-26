@@ -24,9 +24,9 @@ func run() -> void:
 		for soldier in game.snapshot(side).squad:
 			expect(soldier.id == soldier.slot + (6 if side else 0) and soldier.is_commander == (soldier.slot == 0)
 				and soldier.grenades == (1 if side else 2), "Slot, commander and stock")
-	expect(a.peek_in >= 0.28 and a.peek_in <= 0.38 and b.peek_out >= 0.22 and b.peek_out <= 0.32
+	expect(a.peek_in >= 0.23 and a.peek_in <= 0.27 and b.peek_out >= 0.20 and b.peek_out <= 0.24
 		and a.peek_in != b.peek_in and a.peek_out != b.peek_out, "Individual rise and drop times")
-	peek(a, b)
+	await peek(a, b)
 	var target: Battle.Fighter = game.fighters[7]
 	place(target, 0, 1)
 	for weapon in [0, 3]:
@@ -57,11 +57,12 @@ func peek(a: Battle.Fighter, b: Battle.Fighter) -> void:
 	b.grace = 5
 	a.peek_in = 0.33
 	a.peek_out = 0.26
-	a.intent = {"stance": "crouch", "peek": true}
+	a.intent = {"stance": "crouch", "peek": false}
 	expect(game.snapshot(0).squad[0].braced, "LMG has real wall support")
-	step_peek(a, b, 8)
+	step_peek(a, b, 17)
 	var low: float = a.avatar.head_center().y
 	expect(game.snapshot(0).squad[0].in_cover and not game._sees(b, a), "Crouched head and torso behind stonework")
+	a.intent.peek = true
 	step_peek(a, b, 10)
 	var middle: float = a.avatar.head_center().y
 	expect(middle > low + 0.15 and a.phase == Peek.RISE and a.shots == 0, "Visible rise before firing")
@@ -70,12 +71,36 @@ func peek(a: Battle.Fighter, b: Battle.Fighter) -> void:
 	expect(a.shots == 0 and a.phase == Peek.RISE, "No shot before configured rise time")
 	step_peek(a, b, 1)
 	expect(a.avatar.head_center().y > middle + 0.15 and game._sees(b, a) and a.shots == 1, "Braced LMG shoots when fully exposed")
-	step_peek(a, b, 13)
-	expect(a.phase == Peek.LOWER and game.peek_rounds == 3, "Three-round burst then lower")
-	step_peek(a, b, 8)
+	step_peek(a, b, 65)
+	expect(a.phase == Peek.FIRE and game.peek_rounds >= 10 and game._sees(b, a), "Sustained fire stays exposed")
+	for i in 60:
+		a.follow(STEP, b.position, false)
+	await physics_frame
+	var ray := PhysicsRayQueryParameters3D.create(b.avatar.head_center(), a.avatar.head_center(), 1 | game.HIT_MASK)
+	ray.exclude = [b.get_rid()]
+	var hit := a.get_world_3d().direct_space_state.intersect_ray(ray)
+	expect(a.phase == Peek.FIRE and hit.get("collider") == a and hit.shape == 0, "Exposed head can be hit between bursts")
+	a.suppression = 0.64
+	a.follow(STEP, b.position, false)
+	expect(a.phase == Peek.FIRE, "Light pressure does not end overwatch")
+	a.suppression = 0.65
+	for i in 8:
+		a.follow(STEP, b.position, false)
 	expect(absf(a.avatar.head_center().y - middle) < 0.12 and a.phase == Peek.LOWER, "Gradual return to cover")
-	step_peek(a, b, 8)
-	expect(a.phase == Peek.COVER and not game._sees(b, a) and a.shots == 3, "Hidden again after configured drop time")
+	for i in 8:
+		a.follow(STEP, b.position, false)
+	expect(a.phase == Peek.COVER and not game._sees(b, a) and not a.can_shoot(), "Pinned under cover at 0.65")
+	a.suppression = 0
+	step_peek(a, b, 21)
+	expect(a.phase == Peek.FIRE, "Resumes watch when pressure eases")
+	a.ammo = 0
+	step_peek(a, b, 17)
+	expect(a.phase == Peek.COVER and game.snapshot(0).squad[0].reloading and not game._sees(b, a), "Ducks to reload")
+	a.reload_left = STEP
+	step_peek(a, b, 22)
+	a.intent.peek = false
+	step_peek(a, b, 17)
+	expect(a.phase == Peek.COVER and not game._sees(b, a), "Explicit ambush order hides the head")
 
 func grenades(a: Battle.Fighter, target: Battle.Fighter) -> void:
 	var ally: Battle.Fighter = game.fighters[1]

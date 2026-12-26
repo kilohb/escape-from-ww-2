@@ -7,12 +7,20 @@ extends RefCounted
 # state.squad: own soldiers in slot order, including casualties:
 #   id: int (match-wide), slot: int (team index), position: Vector3,
 #   manual, is_commander (slot 0), braced (low support), in_cover (crouched on it): bool,
-#   grenades: int, grenade_cd: float,
+#   grenades, smokes: int, grenade_cd, smoke_cd: float, reloading: bool,
+#   attack_axis: Vector3 (this soldier's lane for a split assault).
+#   contacts: personal enemy records before a village alarm, otherwise empty.
+#   heard_from: last enemy gunshot origin within 12 m, heard_age: seconds or INF,
 #   condition: ready/down/stun/dead, ammo, kits, vest, helmet: int,
 #   weapon: int (index in WeaponData.GUNS), motion, heat: float [0, 1],
 #   suppression: float [0, 1], visible: Array of enemy IDs in own sight.
 #   suppressed_from: last near-shot origin (Vector3.ZERO if none), suppressed_age: seconds or INF.
-# state.enemies: squad contacts with id, position, condition, in_cover (near low cover).
+# state.enemies: shared contacts with id, position, condition, in_cover (near low cover).
+# Village defenders use individual contacts until a spotter survives the 1 s relay.
+# state.alarm: bool, alarm_pos: Vector3 (reported sighting), alarm_age: seconds or INF.
+# state.attack_axis: Vector3 from objective toward main approach, ZERO for unaware defenders.
+# state.lookout_pos: Vector3 (ZERO on mirror), patrol_points: Array[Vector3].
+# state.smokes: Array of active {position: Vector3, radius: float, remaining: float}.
 # state.last_seen: enemy ID -> last observed position. Never a fire solution.
 # state.last_seen_age: enemy ID -> seconds since sighting (0 if in sight).
 # state.covers: Array of known cover positions.
@@ -27,7 +35,8 @@ extends RefCounted
 #   fire_target: int (one of that soldier's visible IDs, or -1 to hold fire)
 #   delay: optional float, defer this shot by up to 0.2 s within the decision interval
 #   order: "attack" / "defend" / "ambush"
-#   throw_target: Vector3 or null, peek: bool (rise, burst, duck at low cover)
+#   throw_target, smoke_target: optional Vector3 or null (one grenade per order)
+#   peek: bool (hold exposed overwatch), watch_target: optional Vector3 while idle
 # Approach a downed ally standing with fire_target = -1 to give aid.
 func decide(_state: Dictionary) -> Dictionary:
 	return {}

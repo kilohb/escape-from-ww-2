@@ -1,21 +1,23 @@
 # Escape from WW2
 
-**可玩版本 Alpha 02A.3　·　進度與待辦請睇 [STATUS.md](STATUS.md)**
+**可玩版本 Alpha 02B　·　進度與待辦請睇 [STATUS.md](STATUS.md)**
 
 [啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[Goal / Todo / Done](STATUS.md)　·　[AI 接手規則](AGENTS.md)　·　[玩法規則](design/Direction.md)　·　[武器研究](design/WeaponStudy.md)　·　[歷史存檔](archive/DONE_HISTORY.md)
 
-單機二戰斜俯視 3D 陸戰（Godot 4.7.2 / GDScript）。開場係實戰訓練，另有鋼靶場同波蘭一村攻防。
+單機二戰斜俯視 3D 陸戰（Godot 4.7.2 / GDScript）。開場係實戰訓練，另有鋼靶場同波蘭大村攻防。
 
 ## 快速啟動
 
 雙擊 [Play Escape from WW2.cmd](Play%20Escape%20from%20WW2.cmd)（預設用 D 槽 Godot 4.7.2；搬機時用 Godot 4.7 匯入 `project.godot` 按 F5）。
 
-### 波蘭一村（預設 5v5）
+### 波蘭大村（預設 Astra 對 Astra，5v5）
 
-1. 按 `F9` 觀戰。綠隊由西面田邊入村，橙隊已佔住井邊同院牆。按 `F10` 換去舊對稱擂台，再按一次返新村。每次換圖由觀戰重開。
-2. 按 `Tab` 重開落場，接手綠隊指揮官。用 WASD 沿南面彎路入村，或者由北面農院窄門繞入。指揮官存活時，隊員中近彈累積嘅壓制減少 30%。玩家企定、重傷或者陣亡，其他人會繼續打。
-3. 90 秒內喺據點虛線圈（半徑 4 米）保持可戰鬥人數連續佔優 **15 秒**就突破。打和或落後會重計。攻方失去戰力或超時就由守方勝出。
-4. 按 `T` 重開同一模式，`Tab` 重開切換觀戰／落場，`F9` 返實戰訓練。全遊戲無 HP，頭盔同背心分開計。村戰停用訓練難度、護甲同靶場切換鍵。
+1. 按 `F9` 觀戰。左上角點地圖切換波蘭大村／對稱擂台。大村可揀隨機、西路、北路、南路或雙路夾擊（西＋北）。
+2. 點中央計分牌下排，切換攻守大腦、人數（5v5、6v5、8v5、10v5），或按 ⇄ 對調。每次修改即時開新局，選擇保留到離開遊戲。
+3. 右上角可落場、重開、返回訓練。落場接手綠隊指揮官，按「觀戰」重新旁觀。結算後可點「再戰一場」。`Tab` 切換觀戰／落場，`T` 重開，`F10` 換圖，`F9` 返回。
+4. 90 秒內攻方要喺井邊虛線圈（半徑 4 米）連續佔優 **15 秒**。人數打和或落後會重計。攻方失去戰力或超時就守方勝。玩家企定、倒地或陣亡，其他人會繼續打。
+
+Astra 守軍有瞭望哨、巡邏兵同駐軍。發現敵人後要用 1 秒通報，中途倒地或陣亡就傳唔出。低掩體後探頭會保持外露，可以趁佢換彈或受壓低頭推進。指揮官存活時，隊員近彈壓制累積減少 30%。
 
 ## 操作表
 
@@ -28,11 +30,13 @@
 | 普通槍 | 45 米畫闊，角色鎖正中，貼邊都唔推鏡。辨敵上限 45 米，部分目標會喺畫外。滾輪同 F7 停用。 |
 | 狙擊槍停穩 0.70 秒 ＋ 滑鼠貼邊 | 由畫面中心去邊緣最後 10% 先滑鏡，最快 16 米／秒，辨敵至 80 米。離邊或移動就滑返，換普通槍即置中。 |
 | 輕機槍 | 按 `X` 趴低，或靠近沙包、矮牆等低掩體約 1.2 米內先可開火。60 發，壓制加倍。 |
-| `3` / `Q` / `V` | 副手（急救包群救 / 手榴彈 / 閃光彈）/ 輪換副手 / 近戰（背後無聲擊殺） |
+| `3` / `Q` / `V` | 副手（急救包群救 / 手榴彈 / 煙霧彈）/ 輪換副手 / 近戰（背後無聲擊殺） |
 | `F2` / `F4` / `F6` | 切換靶場與訓練 / 長短靶 / 顯示頭身判定 |
 | `B` / `F3` / `T` / `F1` | 換護甲 0–2 / 換難度 / 重開 / 暫停與鳴謝（按 `C`） |
 
-村戰攻方每人兩粒破片彈，守方一粒。用 `Q` 換到手榴彈，左鍵擲出，最遠 16 米。落點 4 米內有友軍會禁投。首次觸地起計 1.2 秒，期間彈兩下。2 米內穿一級甲，外圈至 3.5 米重傷兼壓制滿，實牆擋爆風。冇紅圈提示。閃光彈觸地即爆。
+村戰攻方每人兩粒破片彈，守方一粒。用 `Q` 換到手榴彈，左鍵擲出，最遠 16 米。落點 4 米內有友軍會禁投。首次觸地起計 1.2 秒，期間彈兩下。2 米內穿一級甲，外圈至 3.5 米重傷兼壓制滿，實牆擋爆風。冇紅圈提示。
+
+玩家同攻方頭三名士兵各有一粒煙霧彈（玩家落場佔其中一席）。最遠 18 米，落地 1 秒後遮蔽半徑 4.5 米，維持 11 秒。雙方都睇唔穿，盲射命中率乘 0.25。
 
 ## 自動對戰
 
@@ -40,14 +44,14 @@
 
 ```powershell
 $godot = 'D:\App\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe'
-& $godot --headless --path . --fixed-fps 60 --script res://tests/ai_arena.gd -- --map=village --brain_a=astra --brain_b=deepseek --attack=6 --defend=5 --matches=24 --seed=1939 --csv=res://.godot/arena.csv
+& $godot --headless --path . --fixed-fps 60 --script res://tests/ai_arena.gd -- --map=village --approach=random --brain_a=astra --brain_b=neon --attack=6 --defend=5 --matches=2 --seed=1939 --csv=res://.godot/arena.csv
 ```
 
-`--map=village` 係預設新村，`--map=mirror` 係舊擂台。每隊可設 1–12 人，攻守互換時人數跟角色。加 `--attack_commander=1 --defend_commander=3` 可改指揮官配槍（0 步槍、1 MP 40、2 狙擊、3 LMG）。直接觀戰用 `& '.\Play Escape from WW2.cmd' res://village.tscn -- --attack=6 --defend=5`。
+`--map=village` 係預設新村，`--approach=random|west|north|south|split` 揀進攻路線，隨機路線跟每對換邊場次嘅種子。`--map=mirror` 係舊擂台，會忽略路線。每隊可設 1–12 人，攻守互換時人數跟角色。加 `--attack_commander=1 --defend_commander=3` 可改指揮官配槍（0 步槍、1 MP 40、2 狙擊、3 LMG）。直接觀戰用 `& '.\Play Escape from WW2.cmd' res://village.tscn -- --attack=6 --defend=5`。
 
-新增 `ai/brain_neon.gd`，繼承 [brain_base.gd](ai/brain_base.gd)，實作 `func decide(state: Dictionary) -> Dictionary`。改用 `--brain_a=neon` 或 `--brain_b=neon`。每隊每場一個實例，每 0.2 秒收唯讀戰況。遍歷 `state.squad`，隊內用 `slot`，按全場唯一 `id` 回傳 `move_target`、`stance`、`fire_target`、`order`、`throw_target`、`peek`，可用 `delay` 延遲開火最多 0.2 秒。`safe_covers` 係蹲低時擋到已知威脅嘅掩體點，`last_seen_age` 同每人 `suppressed_age` 以秒計。AI 投彈冷卻 6 秒。戰鬥層會再核對射手視線、彈道同友軍位置。
+現有 `astra`、`neon`、`ds_none`、`ds_low`、`ds_high`、`ds_max`。新增 `ai/brain_NAME.gd` 繼承 [brain_base.gd](ai/brain_base.gd)，實作 `func decide(state: Dictionary) -> Dictionary` 就會出現喺選單。每隊每場一個實例，每 0.2 秒收唯讀戰況。按士兵全場 `id` 回傳意圖，`smoke_target` 同 `throw_target` 二揀一，`peek` 維持探頭。警報前守兵用各自嘅 `contacts`，通報後先有全隊 `enemies`。戰鬥層會再核對射手視線同彈道。
 
-CSV 嘅 A／B 跟大腦，`attacker` 先係當場攻方。首戰計第一槍，冇開火留空。陣亡同倒地分開計。`throws` 計投彈，`peek_shots` 計探頭射出嘅子彈。奉命移動但連續 2 秒位移不足 0.35 米算一次卡路。相同 seed 嘅實時避讓同戰果仍可能有差異。兩張圖嘅對戰數據見 [STATUS](STATUS.md)。
+CSV 嘅 A／B 跟大腦，`attacker` 先係當場攻方。首戰計第一槍，冇開火留空。陣亡同倒地分開計。`approach` 記實際路線，`alarm` 記守軍有冇通報，`throws` 計破片彈，`smokes` 計煙霧彈，`peek_shots` 計探頭射出嘅子彈。奉命移動但連續 2 秒位移不足 0.35 米算一次卡路。相同 seed 嘅實時避讓同戰果仍可能有差異。最近驗收數據見 [STATUS](STATUS.md)。
 
 ## 模組索引
 
@@ -58,4 +62,4 @@ CSV 嘅 A／B 跟大腦，`attacker` 先係當場攻方。首戰計第一槍，�
 | 動作、翻欄、裝備與音效 | [art_motion.gd](art_motion.gd)、[field_gear.gd](field_gear.gd)、[field_throw.gd](field_throw.gd)、[weapon_audio.gd](weapon_audio.gd) | `pose_check.gd`、`movement_check.gd`、`vault_check.gd`、`feedback_check.gd` |
 | 地形、靶場與 HUD | [scenery.gd](scenery.gd)、[range_props.gd](range_props.gd)、[hud.gd](hud.gd) | `range_check.gd`、`observation_check.gd` |
 | 村戰同導航 | [village.tscn](village.tscn)、[village_map.gd](ai/village_map.gd)、[mirror_map.gd](ai/mirror_map.gd)、[navigation.gd](ai/navigation.gd) | `navigation_check.gd`、`village_check.gd` |
-| 小隊決策同交火 | [brain_astra.gd](ai/brain_astra.gd)、[battle.gd](ai/battle.gd)、[fighter.gd](ai/fighter.gd) | `brain_check.gd`、`battle_check.gd`、`tactics_check.gd`、`throw_check.gd`、[ai_arena.gd](tests/ai_arena.gd) |
+| 小隊決策同交火 | [brain_astra.gd](ai/brain_astra.gd)、[battle.gd](ai/battle.gd)、[fighter.gd](ai/fighter.gd) | `brain_check.gd`、`battle_check.gd`、`tactics_check.gd`、`garrison_check.gd`、`throw_check.gd`、[ai_arena.gd](tests/ai_arena.gd) |

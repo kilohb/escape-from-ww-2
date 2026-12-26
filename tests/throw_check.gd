@@ -66,6 +66,32 @@ func run() -> void:
 	arm.launch(origin, far, "flash")
 	await frames(55)
 	expect(events.size() == 2 and events[1] == [flash, "flash", true] and arm.live_grenades.is_empty(), "Flash bursts on contact without a fuse")
+	var smoke: Vector3 = arm.landing(origin, far, "smoke")
+	expect(is_equal_approx(smoke.x, 10.0), "Smoke reaches 18 m")
+	arm.launch(origin, far, "smoke", false)
+	var cloud: Node3D
+	var touch := -1
+	for t in 150:
+		await physics_frame
+		if not cloud and arm.get_child_count() and arm.get_child(-1).get_class() == "Node3D":
+			cloud = arm.get_child(-1)
+			touch = t
+		if not arm.smokes.is_empty():
+			expect(touch > 0 and absi(t - touch - 60) <= 1, "Smoke activates one second after landing")
+			break
+	expect(cloud and cloud.get_child_count() == 6 and cloud.scale.x >= 0.99, "Six low-poly puffs expand on bloom")
+	expect(events.size() == 2 and arm.live_grenades.is_empty(), "Smoke never explodes or signals a frag")
+	expect(arm.smokes.size() == 1 and arm.smokes[0].position == smoke and arm.smokes[0].radius == 4.5, "Active smoke matches preview")
+	expect(arm.obscured(origin, far) and arm.obscured(smoke, origin), "Crossing or starting inside smoke blocks sight")
+	expect(not arm.obscured(origin, Vector3.ZERO) and not arm.obscured(origin + Vector3.UP * 5, far + Vector3.UP * 5), "Smoke beyond a target or below a ray is clear")
+	paused = true
+	await frames(30)
+	expect(arm.smokes[0].remaining > 10.96, "Pause freezes smoke")
+	paused = false
+	await frames(600)
+	expect(arm.obscured(origin, far) and cloud.scale.x < 1 and cloud.get_child(0).mesh.material.albedo_color.a < 0.4, "Smoke fades while still active")
+	await frames(62)
+	expect(arm.smokes.is_empty() and not arm.obscured(origin, far) and not is_instance_valid(cloud), "Smoke expires after eleven seconds")
 
 	var wall := StaticBody3D.new()
 	game.add_child(wall)
@@ -77,6 +103,8 @@ func run() -> void:
 	await frames(2)
 	var clipped: Vector3 = arm.landing(origin, far)
 	expect(clipped.x < 2.4 and clipped.y < 0.2, "High wall forces grenade down on near side")
+	clipped = arm.landing(origin, far, "smoke")
+	expect(clipped.x < 2.4 and clipped.y < 0.2, "Smoke falls on near side of a wall")
 
 	var bare := soldier(-1, 0)
 	var light := soldier(-2, 0, 1)

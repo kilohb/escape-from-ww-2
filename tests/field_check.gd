@@ -156,11 +156,38 @@ func run() -> void:
 	f = game.field
 	tap(KEY_Q)
 	tap(KEY_Q)
-	point(f.units[3].position)
+	enemy = f.units[3]
+	point(enemy.position)
+	await frames(3)
+	expect(f.kit == "smoke" and f.stock.smoke == 1 and enemy.visible, "Smoke ready, clear lane")
 	shoot(true)
 	shoot(false)
-	await frames(65)
-	expect(f.kit == "flash" and f.units[3].condition == "stun" and f.exp == 0 and f.stock.flash == 1, "Flash stuns without kill")
+	await frames(120)
+	expect(f.stock.smoke == 0 and f.thrower.smokes.size() == 1 and enemy.condition == "ready", "Smoke consumes one canister without injury")
+	point(enemy.avatar.head_center())
+	await frames(3)
+	expect(not enemy.visible and enemy.get_rid() in f.unseen and not game.on_target, "Concealed enemy does not leak aiming feedback")
+	if DisplayServer.get_name() != "headless":
+		root.get_texture().get_image().save_png("res://.godot/field-smoke-%d.png" % root.size.x)
+	enemy.alert = true
+	enemy.fire_delay = 0
+	f._guard(enemy)
+	expect(enemy.fire_delay == 0, "Alert guard cannot see through smoke")
+	var contact := {"position": enemy.avatar.head_center(), "collider": enemy}
+	var distance: float = game.player.position.distance_to(enemy.position)
+	var sample := RandomNumberGenerator.new()
+	var different := 0
+	for i in 100:
+		sample.seed = 1939 + i
+		game.rng.seed = sample.seed
+		var hit: bool = f.trial_shot(contact, game.origin, true).collider == enemy
+		if hit != (sample.randf() < f.trial_chance(distance, true) * 0.25):
+			different += 1
+	expect(different == 0, "Smoke quarters the physical shot probability")
+	tap(KEY_Q)
+	expect(f.kit == "medkit", "Smoke cycles back to aid")
+	f._burst(enemy.position, "flash")
+	expect(enemy.condition == "stun" and f.exp == 0, "Flash stuns without kill")
 	await fresh()
 	f = game.field
 	f.me.hit(true, false)

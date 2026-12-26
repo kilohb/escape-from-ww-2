@@ -5,10 +5,23 @@ signal burst(point: Vector3, kind: String, credit: bool)
 const STEPS := 20
 const FRAG_RANGE := 16.0
 const FUSE := 1.2
+const SMOKE_RANGE := 18.0
+const SMOKE_RADIUS := 4.5
+const SMOKE_DURATION := 11.0
+const SMOKE_PENALTY := 0.25
+const REACH := {"grenade": FRAG_RANGE, "smoke": SMOKE_RANGE, "flash": 10.0}
 var live_grenades: Array[Vector3] = []
+var smokes: Array[Dictionary] = []
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
+
+func obscured(a: Vector3, b: Vector3) -> bool:
+	for smoke in smokes:
+		var near := Geometry3D.get_closest_point_to_segment(smoke.position, a, b)
+		if near.distance_squared_to(smoke.position) <= smoke.radius * smoke.radius:
+			return true
+	return false
 
 # The range has a flat floor. Preview and flight use the very same segments
 # so a blocked throw ends on the near face of cover, never beyond it.
@@ -16,7 +29,7 @@ func _path(origin: Vector3, desired: Vector3, kind: String) -> PackedVector3Arra
 	var frag := kind == "grenade"
 	var flat := desired - origin
 	flat.y = 0.0
-	flat = flat.limit_length(FRAG_RANGE if frag else 10.0)
+	flat = flat.limit_length(REACH[kind])
 	var end := origin + flat
 	end.y = 0.11 if frag else 0.08
 	# Reserve the final five percent of travel for two diminishing skips.
@@ -33,7 +46,7 @@ func _path(origin: Vector3, desired: Vector3, kind: String) -> PackedVector3Arra
 		var hit := space.intersect_ray(query)
 		if not hit.is_empty():
 			points.append(hit.position + hit.normal * (0.11 if frag else 0.06))
-			if frag:
+			if kind != "flash":
 				# Drop along the near face instead of hanging in mid-air after a wall hit.
 				query.from = points[-1]
 				query.to = Vector3(query.from.x, 0.11, query.from.z)
@@ -56,34 +69,34 @@ func landing(origin: Vector3, desired: Vector3, kind := "grenade") -> Vector3:
 
 func launch(origin: Vector3, desired: Vector3, kind: String, credit := true) -> void:
 	var path := _path(origin, desired, kind)
-	var flash := kind == "flash"
+	var frag := kind == "grenade"
 	var shell := MeshInstance3D.new()
 	var cylinder := CylinderMesh.new()
 	cylinder.radial_segments = 7
 	cylinder.top_radius = 0.09
 	cylinder.bottom_radius = 0.11
 	cylinder.height = 0.28
-	cylinder.material = _paint(Color("b5dce2") if flash else Color("404b29"))
+	cylinder.material = _paint(Color("404b29") if frag else Color("b5dce2"))
 	shell.mesh = cylinder
 	add_child(shell)
 	shell.position = origin
 	var band := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = Vector3(0.18, 0.08, 0.18)
-	box.material = _paint(Color("f8fafb") if flash else Color("ffbc4b"))
+	box.material = _paint(Color("ffbc4b") if frag else Color("f8fafb"))
 	band.mesh = box
 	shell.add_child(band)
 	band.position.y = 0.11
-	var dt := (0.38 + minf(origin.distance_to(desired), 10.0 if flash else FRAG_RANGE) * 0.046) / STEPS
+	var dt := (0.38 + minf(origin.distance_to(desired), REACH[kind]) * 0.046) / STEPS
 	var flight := shell.create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
-	var touch := path.size() - (1 if flash else 2)
+	var touch := path.size() - (2 if frag else 1)
 	for i in range(1, touch + 1):
 		var duration := dt
-		if not flash and i == touch and path[i-1].y - path[i].y > 0.6:
+		if kind != "flash" and i == touch and path[i-1].y - path[i].y > 0.6:
 			duration = sqrt(2.0 * (path[i-1].y - path[i].y) / 9.81)
 		flight.tween_property(shell, "position", path[i], duration)
 		flight.parallel().tween_property(shell, "rotation:x", i * 0.54, duration)
-	if not flash:
+	if frag:
 		var rest := path[-1]
 		flight.tween_callback(func(): live_grenades.append(rest))
 		var delay := FUSE
@@ -98,7 +111,41 @@ func launch(origin: Vector3, desired: Vector3, kind: String, credit := true) -> 
 		flight.tween_interval(delay)
 		flight.tween_callback(func(): live_grenades.erase(rest))
 	flight.tween_callback(shell.queue_free)
-	flight.tween_callback(_impact.bind(path[-1], kind, credit))
+	if kind == "smoke":
+		flight.tween_callback(_smoke.bind(path[-1]))
+	else:
+		flight.tween_callback(_impact.bind(path[-1], kind, credit))
+
+func _smoke(point: Vector3) -> void:
+	var area := {"position": point, "radius": SMOKE_RADIUS, "remaining": SMOKE_DURATION}
+	var cloud := Node3D.new()
+	add_child(cloud)
+	cloud.position = point
+	var mat := _paint(Color("e1e5e4", 0.58))
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var mesh := SphereMesh.new()
+	mesh.radial_segments = 8
+	mesh.rings = 4
+	mesh.material = mat
+	for i in 6:
+		var puff := MeshInstance3D.new()
+		puff.mesh = mesh
+		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var rim := Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 5)
+		puff.position = rim * 2.15 + Vector3.UP * (0.9 + 0.45 * (i % 2)) if i else Vector3.UP * 1.7
+		puff.scale = Vector3.ONE * (SMOKE_RADIUS if i else 5.6)
+		cloud.add_child(puff)
+	# Bloom first, then block sight for the full eleven seconds, including the fade.
+	cloud.scale = Vector3.ONE * 0.05
+	var life := cloud.create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+	life.tween_property(cloud, "scale", Vector3.ONE, 1.0).set_trans(Tween.TRANS_SINE)
+	life.tween_callback(func(): smokes.append(area))
+	life.tween_method(func(left): area.remaining = left, SMOKE_DURATION, 0.0, SMOKE_DURATION)
+	life.parallel().tween_property(cloud, "scale", Vector3.ONE * 0.5, 2.0).set_delay(SMOKE_DURATION - 2.0)
+	life.parallel().tween_property(mat, "albedo_color:a", 0.0, 2.0).set_delay(SMOKE_DURATION - 2.0)
+	life.tween_callback(func(): smokes.erase(area))
+	life.tween_callback(cloud.queue_free)
 
 func _paint(tint: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()

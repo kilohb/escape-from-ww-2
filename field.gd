@@ -1,7 +1,7 @@
 extends Node3D
 
 const Soldier := preload("res://field_unit.gd")
-const KITS := ["medkit", "grenade", "flash"]
+const KITS := ["medkit", "grenade", "smoke"]
 const HIT_MASK := Soldier.NPC | Soldier.PRONE
 const AID_RADIUS := 2.2
 const NEAR_SIGHT := 3.8
@@ -20,7 +20,7 @@ var notice := ""
 var notice_left := 0.0
 var kit := "medkit"
 var equipped := false
-var stock := {"medkit": 3, "grenade": 2, "flash": 2}
+var stock := {"medkit": 3, "grenade": 2, "smoke": 1}
 var progress := 0.0
 var patients: Array[Soldier] = []
 var aid_held := false
@@ -275,6 +275,9 @@ func _clear(a: Vector3, b: Vector3, peek := false) -> bool:
 		return space.intersect_ray(ray).is_empty()
 	return hit.is_empty()
 
+func _sight_clear(a: Vector3, b: Vector3, peek := false) -> bool:
+	return not thrower.obscured(a, b) and _clear(a, b, peek)
+
 func update_sight() -> void:
 	# Hide enemy models and markers together. Blind fire still uses physical
 	# colliders, while aiming feedback ignores anything the player cannot see.
@@ -297,7 +300,7 @@ func update_sight() -> void:
 		var in_view := distance <= NEAR_SIGHT or (distance <= reach and delta.dot(forward) >= distance * boundary)
 		if in_view and distance > 12.0 and unit.position.distance_squared_to(BRUSH) < 1.25 * 1.25:
 			in_view = game.extended
-		unit.visible = in_view and (_clear(eye, unit.avatar.head_center(), peek) or _clear(eye, unit.avatar.body_center(), peek))
+		unit.visible = in_view and (_sight_clear(eye, unit.avatar.head_center(), peek) or _sight_clear(eye, unit.avatar.body_center(), peek))
 		if not unit.visible:
 			unseen.append(unit.get_rid())
 
@@ -376,7 +379,7 @@ func _alert(unit: Soldier) -> void:
 		unit.fire_delay = [1.8, 1.3, 0.9][difficulty]
 
 # Both sides use the same clear-shot table. Guards carry the basic rifle.
-func trial_chance(distance: float, player_shot: bool) -> float:
+func trial_chance(distance: float, player_shot: bool, through_smoke := false) -> float:
 	var slot: int = game.weapon if player_shot else 0
 	var chance: float = game.WeaponData.chance(slot, distance, player_shot and game.avatar.low_profile(),
 		game.stance_motion if player_shot else 0.0, game.heat if player_shot else 0.0,
@@ -390,7 +393,7 @@ func trial_chance(distance: float, player_shot: bool) -> float:
 		chance += [-0.27, 0.0, 0.10][difficulty]
 		if game.avatar.low_profile():
 			chance *= 0.75
-	return clampf(chance, 0.0, 1.0)
+	return clampf(chance, 0.0, 1.0) * (thrower.SMOKE_PENALTY if through_smoke else 1.0)
 
 func trial_shot(contact: Dictionary, start: Vector3, player_shot: bool) -> Dictionary:
 	var target := contact.get("collider") as Soldier
@@ -399,7 +402,7 @@ func trial_shot(contact: Dictionary, start: Vector3, player_shot: bool) -> Dicti
 	var feet: Vector3 = game.player.position if player_shot else start
 	var delta := target.position - feet
 	delta.y = 0
-	var chance := trial_chance(delta.length(), player_shot)
+	var chance := trial_chance(delta.length(), player_shot, thrower.obscured(start, contact.position))
 	var direction: Vector3 = start.direction_to(contact.position)
 	var mask := 1
 	if chance > 0:
@@ -430,7 +433,8 @@ func trial_shot(contact: Dictionary, start: Vector3, player_shot: bool) -> Dicti
 	if other:
 		var offset := other.position - feet
 		offset.y = 0
-		if trial_chance(offset.length(), player_shot) <= 0:
+		var blind_miss: bool = thrower.obscured(start, result.position) and game.rng.randf() >= thrower.SMOKE_PENALTY
+		if blind_miss or trial_chance(offset.length(), player_shot) <= 0:
 			ray.collision_mask = 1
 			result = space.intersect_ray(ray)
 	return {"position": end, "collider": null} if result.is_empty() else result
@@ -505,10 +509,10 @@ func _guard(unit: Soldier) -> void:
 		var facing: Vector3 = -unit.avatar.basis.z
 		if distance > (4.0 if game.crouching or game.avatar.crawling else 7.0) or facing.dot(delta.normalized()) < 0.48:
 			return
-		if not _clear(eye, face):
-			return
-		_alert(unit)
-	if not _clear(eye, face) or (game.avatar.crawling and not _clear(eye, me.avatar.body_center())):
+	if not _sight_clear(eye, face):
+		return
+	_alert(unit)
+	if game.avatar.crawling and not _sight_clear(eye, me.avatar.body_center()):
 		return
 	unit.avatar.rotation.y = atan2(-delta.x, -delta.z)
 	if unit.fire_delay > 0:

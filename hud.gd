@@ -7,7 +7,9 @@ const GOLD := Color("ffd17d")
 const MINT := Color("9beab6")
 const DANGER := Color("ff976d")
 const SHADOW := Color("101912d4")
-const ITEMS := {"medkit": "急救包", "grenade": "手榴彈", "flash": "閃光彈"}
+const ITEMS := {"medkit": "急救包", "grenade": "手榴彈", "smoke": "煙霧彈"}
+const ROUTE := -1
+const ROUTES := {"random": "隨機", "west": "西路", "north": "北路", "south": "南路", "split": "雙路夾擊"}
 const LEVELS := ["簡單", "普通", "困難"]
 const RIFLE := [
 	Vector2(2,21),Vector2(31,18),Vector2(38,14),Vector2(47,14),Vector2(47,11),
@@ -29,17 +31,17 @@ var credits := false
 var face := SystemFont.new()
 var heavy := SystemFont.new()
 var narrow := SystemFont.new()
-var pill := StyleBoxFlat.new()
+var button_frame := StyleBoxFlat.new()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	face.font_names = PackedStringArray(["Microsoft JhengHei", "Noto Sans TC", "Noto Sans CJK TC"])
+	face.font_names = PackedStringArray(["Microsoft JhengHei", "Segoe UI Symbol", "Noto Sans TC", "Noto Sans CJK TC"])
 	heavy.font_names = face.font_names
 	heavy.font_weight = 700
 	narrow.font_names = PackedStringArray(["Bahnschrift", "Arial"])
 	narrow.font_weight = 700
-	pill.set_corner_radius_all(16)
-	pill.set_border_width_all(1)
+	button_frame.set_corner_radius_all(4)
+	button_frame.set_border_width_all(1)
 
 func _label(x: float, y: float, title: String, pixels: int, color := LIGHT, font: Font = null, w := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
 	var chosen := font if font else face
@@ -96,50 +98,68 @@ func _draw() -> void:
 	if (not f or not f.equipped) and game.ammo[game.weapon] == 0 and game.reload_time <= 0:
 		_key_hint(game.reticle(), "R" if game.reserve[game.weapon] else "無彈")
 
-func selector_rect(i: int) -> Rect2:
-	return Rect2(size.x / 2 - 215 + [0, 146, 220, 366][i], 81, [138, 66, 138, 64][i], 32)
+# Key, hit rectangle, label and accent. Drawing and input share the same layout.
+func battle_buttons() -> Array:
+	var x := size.x * 0.5 - 215
+	var right := size.x - 26
+	var buttons := []
+	if game.spectating:
+		buttons = [
+			[KEY_F10, Rect2(26, 20, 149, 46), ("對稱擂台" if game.mirrored else "波蘭大村") + "   ▾", GOLD],
+			[KEY_BRACKETLEFT, Rect2(x+8, 81, 139, 34), "攻: %s  ▾" % game.lineup[0], MINT],
+			[KEY_EQUAL, Rect2(x+153, 81, 76, 34), "%dv%d  ▾" % [game.formation.attack, game.formation.defend], LIGHT],
+			[KEY_BACKSLASH, Rect2(x+235, 81, 42, 34), "⇄", GOLD],
+			[KEY_BRACKETRIGHT, Rect2(x+283, 81, 139, 34), "守: %s  ▾" % game.lineup[1], DANGER],
+			[KEY_TAB, Rect2(right-328, 20, 112, 46), "▶  落場", MINT],
+			[KEY_T, Rect2(right-208, 20, 100, 46), "↻  重開", GOLD],
+			[KEY_F9, Rect2(right-100, 20, 100, 46), "←  返回", LIGHT]]
+		if not game.mirrored:
+			var route: String = ROUTES[game.formation.approach]
+			buttons.append([ROUTE, Rect2(183, 20, 182, 46), "進攻: %s   ▾" % route, LIGHT])
+	else:
+		buttons.append([KEY_TAB, Rect2(right-88, 20, 88, 38), "觀戰", MINT])
+	if game.field.winner >= 0:
+		buttons.append([KEY_T, Rect2(x+121, size.y-68, 188, 46), "↻  再戰一場", GOLD])
+	return buttons
 
-func _lineup() -> void:
-	var attack: String = "攻: " + game.lineup[0]
-	var defend: String = "守: " + game.lineup[1]
-	if not game.spectating:
-		_card(size.x / 2 - 155, 81, 310, 32)
-		_label(size.x / 2 - 155, 103, attack + "    vs    " + defend, 16, LIGHT, heavy, 310, HORIZONTAL_ALIGNMENT_CENTER)
-		return
-	var labels := [attack, "%dv%d" % [game.formation.attack, game.formation.defend], defend, "互換"]
-	for i in labels.size():
-		var rect := selector_rect(i)
-		var color: Color = [MINT, LIGHT, DANGER, GOLD][i]
-		var hover := rect.has_point(game.mouse)
-		pill.bg_color = PANEL.lightened(0.2) if hover else PANEL
-		pill.border_color = color if hover else Color(color, 0.55)
-		draw_style_box(pill, rect)
-		_label(rect.position.x, rect.position.y + 22, labels[i], 16, color, heavy, rect.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+func _button(key: int, rect: Rect2, title: String, accent: Color) -> void:
+	var hover := rect.has_point(game.mouse)
+	var primary: bool = key == KEY_TAB and game.spectating
+	var bg := MINT if primary else PANEL.lerp(accent, 0.08)
+	button_frame.bg_color = bg.lightened(0.21) if hover else bg
+	button_frame.border_color = accent if hover else Color(accent, 0.48)
+	draw_style_box(button_frame, rect)
+	draw_line(rect.position + Vector2(4,2), Vector2(rect.end.x - 4, rect.position.y + 2), Color(LIGHT, 0.2))
+	var pixels := 23 if key == KEY_BACKSLASH else (18 if rect.size.y > 40 else 16)
+	var pos := Vector2(rect.position.x, rect.get_center().y + pixels * 0.36)
+	if primary:
+		draw_string(heavy, pos, title, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, pixels, PANEL)
+	else:
+		_label(pos.x, pos.y, title, pixels, accent, heavy, rect.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _battle(f) -> void:
 	var x := size.x / 2
-	if not game.observing or game.mouse.y > 120:
-		_lineup()
-		_card(x - 215, 20, 430, 54)
+	if game.spectating or f.winner >= 0 or not game.observing or game.mouse.y > 126 or absf(game.mouse.x - x) > 258:
+		_card(x-215, 20, 430, 102 if game.spectating else 84)
 		_label(x-194,55,"突破    %d" % f.strength[0],22,MINT,heavy)
 		_label(x-50,56,"%02d" % ceili(f.remaining),31,LIGHT,narrow,100,HORIZONTAL_ALIGNMENT_CENTER)
 		_label(x+84,55,"%d    防守" % f.strength[1],22,DANGER,heavy,110,HORIZONTAL_ALIGNMENT_RIGHT)
 		draw_rect(Rect2(x-215,70,430 * minf(1,f.held / f.HOLD),4),GOLD)
-		_card(26,22,230,40)
-		_label(44,49,("對稱擂台" if game.mirrored else "波蘭一村") + "    /    " + ("觀戰" if game.spectating else "進攻"),18,LIGHT,heavy)
-		_card(size.x-388,22,362,40)
-		_label(size.x-388,49,"Tab  " + ("落場" if game.spectating else "觀戰") + "    T  重開    F10  換圖    F9  返回",17,GOLD,heavy,362,HORIZONTAL_ALIGNMENT_CENTER)
-	if game.spectating or f.winner >= 0:
-		var message := "攻方喺據點圈內連續佔優 %d 秒即突破" % f.HOLD
-		if f.winner >= 0:
-			message = ("攻方突破" if f.winner == 0 else "守方守住村莊") + "    /    T  再戰"
-		_label(0,size.y-34,message,23,LIGHT,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
+		draw_rect(Rect2(x-215,74,430,1), Color(MUTED,0.3))
+		if not game.spectating:
+			_label(x-215,95,"攻: %s    vs    守: %s" % game.lineup,16,LIGHT,heavy,430,HORIZONTAL_ALIGNMENT_CENTER)
+	for button in battle_buttons():
+		_button(button[0], button[1], button[2], button[3])
+	if f.winner >= 0:
+		_label(0,size.y-83,"攻方突破" if f.winner == 0 else "守方守住據點",24,LIGHT,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
+	elif game.spectating:
+		_label(0,size.y-32,"攻方喺據點圈內連續佔優 %d 秒即突破" % f.HOLD,22,LIGHT,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _training(f) -> void:
 	var title: String = "實戰訓練    ·    "+LEVELS[f.difficulty] if f else ("移動靶" if game.moving_targets else "固定靶")
 	if game.long_range:
 		title = "長距離    ·    " + title
-	var top := title+"     /     F1  操作     F2  "+("靶場" if f else "實戰訓練")+"     F9  波蘭一村"
+	var top := title+"     /     F1  操作     F2  "+("靶場" if f else "實戰訓練")+"     F9  波蘭大村"
 	var span := heavy.get_string_size(top, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	# Leave a clear shot when the mouse reaches either top corner.
 	var cursor: Vector2 = game.reticle()
@@ -209,6 +229,11 @@ func _field_status(f) -> void:
 	var ink := GOLD if f.equipped else LIGHT
 	draw_rect(Rect2(x,y-22,29,27),ink,false,1.5)
 	_label(x,y-1,"3",20,ink,narrow,29,HORIZONTAL_ALIGNMENT_CENTER)
+	if f.kit == "smoke":
+		draw_rect(Rect2(x+41, y-17, 13, 20), ink, false, 2)
+		draw_rect(Rect2(x+44, y-21, 7, 4), ink)
+		draw_rect(Rect2(x+41, y-10, 13, 6), ink)
+		x += 22
 	_label(x+41,y, "%s  × %d" % [ITEMS[f.kit],f.stock[f.kit]],22,ink,heavy)
 	_label(x+190,y-1,"Q  切換",17,MUTED,heavy)
 	var me = f.me
@@ -342,7 +367,7 @@ func _item_cursor(f) -> void:
 	else:
 		var landing: Vector2 = game.camera.unproject_position(f.target_point)
 		draw_circle(landing,5,SHADOW)
-		draw_circle(landing,3,GOLD)
+		draw_circle(landing,3,LIGHT if f.kit == "smoke" else GOLD)
 		draw_circle(pos,4,SHADOW)
 		draw_circle(pos,2.5,LIGHT)
 
@@ -426,7 +451,7 @@ func _overlay() -> void:
 			lines[4] = ["Tab   T   F10   F9","落場／觀戰（重開）、重試、換圖、返回訓練"]
 			lines[8] = ["進攻","據點圈內連續 15 秒有更多可戰鬥士兵"]
 			lines[9] = ["防守","阻止攻方突破 90 秒，或令攻方失去戰力"]
-			lines.insert(5, ["[    ]    =    \\", "觀戰換攻方、守方、人數、互換大腦（重開）"])
+			lines.insert(5, ["觀戰頂部按鈕", "切換大腦、人數、進攻路線同地圖"])
 		for i in lines.size():
 			_label(x+33,y+130+i*32,lines[i][0],19,GOLD,heavy)
 			_label(x+226,y+130+i*32,lines[i][1],19,LIGHT,face)

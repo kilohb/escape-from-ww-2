@@ -9,15 +9,18 @@ var side: int
 var slot: int
 var grenades: int
 var grenade_cd := 0.0
+var smokes := 0
+var smoke_cd := 0.0
 var toss_left := 0.0
 var braced := false
 var suppressed_from := Vector3.ZERO
 var suppressed_age := INF
-var peek_in := 0.33
-var peek_out := 0.27
+var heard_from := Vector3.ZERO
+var heard_age := INF
+var peek_in := 0.25
+var peek_out := 0.22
 var phase := Peek.COVER
-var peek_time := 0.0
-var peek_shots := 0
+var exposure := 1.0
 var weapon: int
 var ammo: int
 var reserve: int
@@ -34,8 +37,9 @@ var shots := 0
 func deploy(commander_gun: int, random: RandomNumberGenerator, model = null) -> void:
 	weapon = commander_gun if slot == 0 else LOADOUT[(slot - 1) % LOADOUT.size()]
 	grenades = 2 if side == 0 else 1
-	peek_in = random.randf_range(0.28, 0.38)
-	peek_out = random.randf_range(0.22, 0.32)
+	smokes = int(side == 0 and slot < 3)
+	peek_in = random.randf_range(0.23, 0.27)
+	peek_out = random.randf_range(0.20, 0.24)
 	ammo = Guns.GUNS[weapon].mag
 	reserve = Guns.GUNS[weapon].reserve
 	setup("player" if model else ("ally" if side == 0 else "enemy"), int(slot < 2), model, random)
@@ -47,61 +51,58 @@ func deploy(commander_gun: int, random: RandomNumberGenerator, model = null) -> 
 
 func _pose(dt: float) -> void:
 	var amount := -1.0
-	if phase == Peek.RISE:
-		amount = 1.0 - smoothstep(0.0, peek_in, peek_time)
-	elif phase == Peek.LOWER:
-		amount = smoothstep(0.0, peek_out, peek_time)
+	if phase == Peek.RISE or phase == Peek.LOWER:
+		amount = 1.0 - smoothstep(0, 1, exposure)
 	avatar.update_pose(dt, avatar.basis.inverse() * velocity, crouched,
 		Guns.GUNS[weapon].automatic, muzzle_kick, reload_left > 0, amount)
 	sync_pose()
 
-func _peek(dt: float, request: bool) -> void:
-	peek_time += dt
-	if condition != "ready" or (not request and intent.get("stance") == "stand"):
+func _peek(dt: float, request: bool, hide: bool) -> void:
+	if condition != "ready" or not braced:
 		phase = Peek.COVER
-		peek_shots = 0
-		peek_time = 0
-	elif phase == Peek.COVER:
-		if request and peek_time >= 0 and avatar.is_crouched():
-			phase = Peek.RISE
-			peek_time = 0
-	elif phase == Peek.RISE and peek_time >= peek_in:
-		phase = Peek.FIRE
-		peek_time = 0
-	elif phase == Peek.FIRE and (peek_time >= 0.38 or peek_shots >= (3 if Guns.GUNS[weapon].automatic else 1)):
-		phase = Peek.LOWER
-		peek_time = 0
-	elif phase == Peek.LOWER and peek_time >= peek_out:
+		exposure = 0.0 if avatar.is_crouched() else 1.0
+	elif hide:
+		exposure = move_toward(exposure, 0, dt / peek_out)
+		phase = Peek.LOWER if exposure > 0 else Peek.COVER
+	elif request or phase == Peek.LOWER or phase == Peek.RISE:
+		exposure = move_toward(exposure, 1, dt / peek_in)
+		phase = Peek.FIRE if exposure == 1 else Peek.RISE
+	else:
 		phase = Peek.COVER
-		peek_shots = 0
-		peek_time = -0.45
+		exposure = 1.0
 
 func can_shoot() -> bool:
 	if condition != "ready" or avatar.treating or toss_left > 0 or reload_left > 0 or ammo <= 0 or fire_delay > 0:
 		return false
-	if phase != Peek.FIRE and (phase != Peek.COVER or (braced and intent.get("peek", false))):
+	if phase in [Peek.RISE, Peek.LOWER] or (braced and crouched):
 		return false
 	braced = Guns.braced(self)
 	return Guns.can_fire(weapon, avatar.low_profile(), braced)
 
 func facing(point: Vector3) -> bool:
+	point.y = position.y
 	return -avatar.basis.z.dot(position.direction_to(point)) >= 0.98
 
 func follow(dt: float, target: Vector3, firing: bool) -> void:
 	var gun: Dictionary = Guns.GUNS[weapon]
 	heat = move_toward(heat, 0, dt * Guns.COOLING)
 	grenade_cd = maxf(0, grenade_cd - dt)
+	smoke_cd = maxf(0, smoke_cd - dt)
 	toss_left = maxf(0, toss_left - dt)
 	avatar.toss = toss_left / 0.32
 	var active: bool = condition == "ready" and not avatar.treating and toss_left <= 0
 	var stance: String = intent.get("stance", "stand") if active else "stand"
 	var request: bool = active and braced and intent.get("peek", false)
-	_peek(dt, request and reload_left <= 0 and ammo > 0)
-	crouched = phase != Peek.FIRE and (stance == "crouch" or request or phase != Peek.COVER)
+	var forced := braced and (suppression >= 0.65 or reload_left > 0 or (ammo == 0 and reserve > 0))
+	_peek(dt, request, forced or (not request and stance == "crouch"))
+	crouched = phase != Peek.FIRE and (forced or stance == "crouch" or request or phase != Peek.COVER)
 	avatar.crawling = stance == "prone" and not crouched and phase == Peek.COVER
 	var speed := 1.05 if avatar.crawling else (2.1 if crouched else 4.55)
 	nav.steer(intent.get("move_target", position), speed * gun.get("speed", 1.0) if active else 0.0)
-	var toward := target - position if firing else velocity
+	var toward: Vector3 = target - position if firing else intent.get("watch_target", position) - position
+	if not firing and velocity.length_squared() > 0.01:
+		toward = velocity
+	toward.y = 0
 	if toward.length_squared() > 0.01:
 		avatar.rotation.y = rotate_toward(avatar.rotation.y, atan2(-toward.x, -toward.z), dt * 6.0)
 	if active:
