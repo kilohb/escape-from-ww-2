@@ -39,6 +39,7 @@ func prepare() -> void:
 	game.start_in_field = false
 	root.add_child(game)
 	game.set_physics_process(false)
+	game.set_process(false)
 	game.sounds.process_mode = Node.PROCESS_MODE_DISABLED
 	game.set_process_input(false)
 	game.props.enable_targets(false)

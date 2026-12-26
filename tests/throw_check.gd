@@ -23,7 +23,7 @@ func run() -> void:
 	var arm = game.thrower
 	game.add_child(arm)
 	var warnings := []
-	arm.landed.connect(func(p): warnings.append(p if p in arm.live_grenades else Vector3.INF))
+	arm.landed.connect(func(p, _shell): warnings.append(p if p in arm.live_grenades else Vector3.INF))
 	arm.burst.connect(game._burst)
 	arm.burst.connect(func(p, kind, credit): events.append([p, kind, credit]))
 	var effects := []
@@ -52,7 +52,7 @@ func run() -> void:
 		if landed == -1:
 			landed = t
 			y = shell.position.y
-			expect(arm.live_grenades == [rest], "AI gets predicted blast point on contact")
+			expect(arm.live_grenades == [rest], "Contact registers the predicted blast point")
 			expect(warnings == [rest] and shell.get_child(0).scale.x > 1, "Frag metal cap glints at touchdown")
 			paused = true
 			await frames(80)
@@ -177,6 +177,20 @@ func run() -> void:
 	expect(game.exp == 0 and edge.condition == "dead", "AI explosion grants no player EXP, including bleed-out")
 	game._burst(p, "flash", false)
 	expect(hidden.condition == "ready", "Wall stops a flash within 4.1 m")
+	# Lower the same wall to the training sandbag profile, with only the head exposed.
+	hit.shape.size = Vector3(0.65, 1.13, 5)
+	wall.position = Vector3(2.325, 0.565, 0)
+	await frames(2)
+	var spark := Vector3(0.9, 0.08, 0)
+	expect(not game._clear(spark, hidden.avatar.head_center()) and not game._clear(
+		spark + Vector3.UP * 0.55, hidden.avatar.body_center()), "Only a raised flash can reach the head")
+	game._burst(spark, "flash", false)
+	expect(hidden.condition == "stun" and hidden.time_left == 2.5, "Flash reaches over low sandbags")
+	hidden.tick(2.5)
+	expect(not game._clear(p, hidden.avatar.body_center()) and game._clear(p, hidden.avatar.head_center()),
+		"Sandbags shield the torso but leave the head in the blast")
+	game._burst(p, "grenade", false)
+	expect(hidden.condition == "down" and hidden.suppression == 1, "Fragments reach the exposed head")
 	game._burst(player.position + Vector3.LEFT * 4.11, "flash", false)
 	expect(player.condition == "ready", "Escaping the flash radius prevents stun")
 	game._burst(player.position + Vector3.LEFT * 2.5, "flash", false)

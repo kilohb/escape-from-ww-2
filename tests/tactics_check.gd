@@ -15,7 +15,7 @@ func run() -> void:
 	expect(Battle.formation_options(["--attack=0"]).is_empty() and Battle.formation_options(["--defend=13"]).is_empty(), "Invalid squad sizes")
 	game = Battle.new()
 	root.add_child(game)
-	game.start(map, [Astra.new(), Astra.new()], 1945, null, options)
+	game.start(map, 1945, null, options)
 	game.set_physics_process(false)
 	var a: Battle.Fighter = game.commanders[0]
 	var b: Battle.Fighter = game.commanders[1]
@@ -45,36 +45,33 @@ func run() -> void:
 	quit(int(not problems.is_empty()))
 
 func mirror_tactics() -> void:
-	const Neon := preload("res://ai/brain_neon.gd")
 	var map := preload("res://ai/mirror_map.gd").new()
 	root.add_child(map)
 	game = Battle.new()
 	root.add_child(game)
-	game.start(map, [Neon.new(), Neon.new()], 1939)
+	game.start(map, 1939)
 	game.set_physics_process(false)
 	await frames(2)
 	var guard: Battle.Fighter = game.commanders[1]
-	for brain in [Astra, Neon]:
-		game.brains = [brain.new(), brain.new()]
-		place(guard, 28, -2.5)
-		game._decide(1)
-		var posts := []
-		for unit in game.fighters.slice(guard.id):
-			var p: Vector3 = unit.intent.move_target
-			expect(p in map.covers and p.length() <= 10 and p not in posts, "Separate midfield sandbags")
-			posts.append(p)
-		place(guard, 7.2, 2.5)
-		game._decide(1)
-		expect(guard.braced and guard.intent.move_target == posts[0], "Passing a gate does not reserve it")
-		place(guard, posts[0].x, posts[0].z)
-		game._decide(1)
-		expect(guard.intent.peek and guard.intent.watch_target.x < guard.position.x, "Guard watches from assigned cover")
-		game._decide(0)
-		for slot in [3, 4]:
-			var p: Vector3 = game.fighters[slot].intent.move_target
-			var height := 0.41 if slot == 3 else 1.35
-			expect(p.x >= -13 and p.x <= -11 and game._clear(p + Vector3.UP * height, Vector3.UP * 1.15),
-				"Both support posts have a clear shot past the barn")
+	place(guard, 28, -2.5)
+	game._decide(1)
+	var posts := []
+	for unit in game.fighters.slice(guard.id):
+		var p: Vector3 = unit.intent.move_target
+		expect(p in map.covers and p.length() <= 10 and p not in posts, "Separate midfield sandbags")
+		posts.append(p)
+	place(guard, 7.2, 2.5)
+	game._decide(1)
+	expect(guard.braced and guard.intent.move_target == posts[0], "Passing a gate does not reserve it")
+	place(guard, posts[0].x, posts[0].z)
+	game._decide(1)
+	expect(guard.intent.peek and guard.intent.watch_target.x < guard.position.x, "Guard watches from assigned cover")
+	game._decide(0)
+	for slot in [3, 4]:
+		var p: Vector3 = game.fighters[slot].intent.move_target
+		var height := 0.41 if slot == 3 else 1.35
+		expect(p.x >= -13 and p.x <= -11 and game._clear(p + Vector3.UP * height, Vector3.UP * 1.15),
+			"Both support posts have a clear shot past the barn")
 	var scout: Battle.Fighter = game.fighters[1]
 	scout.suppression = 0.8
 	game._decide(0)
@@ -83,15 +80,15 @@ func mirror_tactics() -> void:
 	game._decide(0)
 	expect(scout.intent.stance == "prone" and scout.intent.move_target.x > scout.position.x, "Scout crawls on under sustained fire")
 	game.free()
-	for brain in [Astra, Neon]:
-		await wounded_crawl(map, brain)
+	await wounded_crawl(map)
 
-func wounded_crawl(map: Battle.Village, brain: Script) -> void:
+func wounded_crawl(map: Battle.Village) -> void:
 	var cover := Vector3(7, 0, 2.5)
 	game = Battle.new()
 	root.add_child(game)
-	game.start(map, [preload("res://ai/brain_base.gd").new(), brain.new()], 1939, null,
+	game.start(map, 1939, null,
 		Battle.formation_options(["--attack=1", "--defend=2"]))
+	game.brains[0] = preload("res://ai/brain_base.gd").new()
 	game.set_physics_process(false)
 	var hurt: Battle.Fighter = game.commanders[1]
 	var medic: Battle.Fighter = game.fighters[2]
@@ -130,16 +127,32 @@ func step_peek(a: Battle.Fighter, b: Battle.Fighter, steps: int) -> void:
 			game._shoot(a, b)
 
 func peek(a: Battle.Fighter, b: Battle.Fighter) -> void:
-	place(a, -7, 2.5)
-	place(b, 0, 2.5)
 	# Take the scoped commander out of his initial tower crouch to face the test wall.
 	b.avatar.rotation.y = PI / 2
 	b.crouched = false
 	b._pose(0.2)
+	place(a, game.BRUSH.x, game.BRUSH.z)
+	place(b, a.position.x + 12.1, a.position.z)
+	expect(game._sees(b, a), "Training grass coordinates do not conceal troops in the village")
+	place(a, -29, -14.8)
+	place(b, -25, -14.8)
+	expect(not game._sees(b, a), "Tree still blocks AI sight")
+	place(a, -7, 2.5)
+	place(b, 0, 2.5)
 	for u in game.fighters:
 		if u.side == 1 and u != b:
 			place(u, 18, u.slot)
 	b.grace = 5
+	place(a, -16.45, 2.61)
+	a.avatar.rotation.y = -PI / 2
+	b.crouched = true
+	b._pose(0.4)
+	var lane: Dictionary = game.snapshot(0).squad[0]
+	expect(not lane.braced and b.id in lane.visible and lane.contacts.any(func(e): return e.id == b.id and e.blocked),
+		"Western gunner sees the crouched defender but cannot fire through the garden wall")
+	place(a, -7, 2.5)
+	b.crouched = false
+	b._pose(0.4)
 	a.peek_in = 0.33
 	a.peek_out = 0.26
 	a.intent = {"stance": "crouch", "peek": false}
@@ -147,7 +160,12 @@ func peek(a: Battle.Fighter, b: Battle.Fighter) -> void:
 	expect(game.snapshot(0).squad[0].braced, "LMG has real wall support")
 	step_peek(a, b, 17)
 	var low: float = a.avatar.head_center().y
-	expect(game.snapshot(0).squad[0].in_cover and not game._sees(b, a), "Crouched head and torso behind stonework")
+	expect(game.snapshot(0).squad[0].in_cover and game._sees(b, a) and game._sees(a, b), "Both AI can spot through stonework")
+	var start: Vector3 = b.position + Vector3.UP * b.avatar.bore_height(false)
+	expect(b.can_shoot() and not game._clear(start, a.avatar.head_center())
+		and not game._clear(start, a.torso_aim_from(start)), "Both head and body stay protected")
+	game._shoot(b, a)
+	expect(b.shots == 0 and b.ammo == Battle.Guns.GUNS[b.weapon].mag, "Seeing a protected target does not spend ammo")
 	a.intent.peek = true
 	step_peek(a, b, 10)
 	var middle: float = a.avatar.head_center().y
@@ -179,18 +197,18 @@ func peek(a: Battle.Fighter, b: Battle.Fighter) -> void:
 	expect(absf(a.avatar.head_center().y - middle) < 0.12 and a.phase == Peek.LOWER, "Gradual return to cover")
 	for i in 8:
 		a.follow(STEP, b.position, false)
-	expect(a.phase == Peek.COVER and not game._sees(b, a) and not a.can_shoot(), "Pinned under cover at 0.65")
+	expect(a.phase == Peek.COVER and game._sees(b, a) and not a.can_shoot(), "Pinned but visible under cover at 0.65")
 	a.suppression = 0
 	step_peek(a, b, 21)
 	expect(a.phase == Peek.FIRE, "Resumes watch when pressure eases")
 	a.ammo = 0
 	step_peek(a, b, 17)
-	expect(a.phase == Peek.COVER and game.snapshot(0).squad[0].reloading and not game._sees(b, a), "Ducks to reload")
+	expect(a.phase == Peek.COVER and game.snapshot(0).squad[0].reloading and game._sees(b, a), "Ducks to reload without vanishing")
 	a.reload_left = STEP
 	step_peek(a, b, 22)
 	a.intent.peek = false
 	step_peek(a, b, 17)
-	expect(a.phase == Peek.COVER and not game._sees(b, a), "Explicit ambush order hides the head")
+	expect(a.phase == Peek.COVER and game._sees(b, a) and not game._clear(start, a.avatar.head_center()), "Ambush protects the visible head")
 
 func grenades(a: Battle.Fighter, target: Battle.Fighter) -> void:
 	var ally: Battle.Fighter = game.fighters[1]
@@ -216,15 +234,19 @@ func grenades(a: Battle.Fighter, target: Battle.Fighter) -> void:
 	expect(a.grenades == 2, "No instant throw at first contact")
 	game.remaining -= 0.8
 	game.act(STEP)
-	expect(a.grenades == 1 and game.throws == 1, "Astra throws after reacting to the target")
+	expect(a.grenades == 1 and game.throws == 1, "AI throws after reacting to the target")
 	game._throw(a, target.position)
-	expect(a.grenades == 1 and a.grenade_cd == 6 and game.throws == 1, "Astra throws once and observes cooldown")
-	await frames(57)
+	expect(a.grenades == 1 and a.grenade_cd == 6 and game.throws == 1, "AI throws once and observes cooldown")
+	game.random.seed = REACTION_SEED
+	await game.thrower.landed
 	expect(game.thrower.live_grenades.size() == 1, "Grenade lands before soldiers react")
-	game.advance(0.25, false)
-	expect(game.snapshot(1).live_grenades.size() == 1, "A landed grenade appears in both snapshots")
+	for tick in 26:
+		await physics_frame
+		if target.avatar.dive_left > 0:
+			break
+	expect(game.snapshot(1).squad[target.slot].live_grenades.size() == 1, "A quick responder notices the grenade")
 	game._decide(1)
-	expect(not target.intent.has("fire_target") and target.intent.move_target.distance_to(target.position) > 4.0, "Astra breaks contact to dodge")
+	expect(not target.intent.has("fire_target") and target.intent.move_target.distance_to(target.position) > 4.0, "AI breaks contact to dodge")
 	for i in 70:
 		target.follow(STEP, target.position, false)
 		await physics_frame

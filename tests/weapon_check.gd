@@ -19,7 +19,7 @@ func run() -> void:
 	key(KEY_D, true)
 	await frames(5)
 	expect(game.weapon == 5 and game.avatar._smg.visible and game.avatar._smg.scale.z > 1.3, "Distinct LMG model")
-	expect(is_equal_approx(game.player.velocity.length(), 4.55 * 0.85), "LMG movement weight")
+	expect(is_equal_approx(game.player.velocity.length(), 5.4 * 0.85), "LMG movement weight")
 	key(KEY_D, false)
 	await frames(44)
 	expect(game.stance_motion > 0, "Standing LMG not settled early")
@@ -141,10 +141,10 @@ func run() -> void:
 	tap(KEY_1)
 	key(KEY_CTRL, true)
 	await frames(26)
-	expect(game.braced and is_equal_approx(game.field.trial_chance(20, true), 0.68 * 1.12), "Kar support supersedes crouch")
+	expect(game.braced and is_equal_approx(game.field.trial_chance(20, true), 0.72 * 1.12), "Kar support supersedes crouch")
 	game.player.position = Vector3(4.25, 0, 24)
 	await frames(2)
-	expect(not game.braced and is_equal_approx(game.field.trial_chance(20, true), 0.68 * 1.09), "Kar crouch in the open")
+	expect(not game.braced and is_equal_approx(game.field.trial_chance(20, true), 0.72 * 1.09), "Kar crouch in the open")
 	var bare = game.field.units[2]
 	var before: int = game.rng.state
 	game.field.gunshot({"collider": bare, "shape": 1})

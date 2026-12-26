@@ -59,6 +59,7 @@ void fragment() {
 			light *= 1.0 - beyond * (1.0 - smoothstep(-0.3, 0.3, gap));
 		}
 	}
-	ALBEDO = vec3(0.18, 0.21, 0.24);
-	ALPHA = (1.0 - light) * 0.46;
+	float roof = smoothstep(1.8, 2.8, world.y / world.w);
+	ALBEDO = vec3(0.06, 0.075, 0.09);
+	ALPHA = (1.0 - light) * 0.62 * (1.0 - roof * 0.85);
 }

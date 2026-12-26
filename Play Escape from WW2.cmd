@@ -9,7 +9,7 @@ if not exist "%GODOT%" (
 pushd "%~dp0"
 if not exist ".godot\imported\soldier.glb-*.scn" goto import
 if not exist ".godot\imported\tank.glb-*.scn" goto import
-for %%F in (assets\sfx\*.wav) do if not exist ".godot\imported\%%~nxF-*.sample" goto import
+for %%F in (assets\sfx\*.wav assets\music\*.wav) do if not exist ".godot\imported\%%~nxF-*.sample" goto import
 goto play
 :import
 echo Importing models and sound effects...

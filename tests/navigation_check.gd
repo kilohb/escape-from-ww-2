@@ -76,6 +76,20 @@ func run() -> void:
 				expect(concealed(positions), "%s %dv5 spawns out of garrison sight" % [route, size])
 	for p in game.covers + game.patrol_points:
 		expect(reachable(map, p), "Reachable cover or patrol point %s" % p)
+	var runner := preload("res://ai/fighter.gd").new()
+	game.add_child(runner)
+	runner.position = Vector3(-7, 0, -12)
+	runner.deploy(6, RandomNumberGenerator.new()) # P08 has no speed penalty.
+	var speeds := {"stand": 5.4, "crouch": 2.3, "prone": 1.15}
+	for stance in speeds:
+		runner.intent = {"move_target": Vector3.ZERO, "stance": stance}
+		for step in 4:
+			runner.follow(1.0 / 60, Vector3.ZERO, false)
+			await physics_frame
+		expect(is_equal_approx(runner.velocity.length(), speeds[stance]),
+			"AI %s speed %.2f" % [stance, runner.velocity.length()])
+	runner.queue_free()
+	await physics_frame
 	for post: Vector3 in [game.lookout_pos, game.ruin_pos]:
 		var watch := soldier(Vector3(-5, 0, -12) if post == game.lookout_pos else Vector3(6, 0, 3))
 		for goal: Vector3 in [post, watch.unit.position]:
@@ -140,7 +154,7 @@ func run() -> void:
 	var eye := Vector3.UP * 1.65
 	for tick in 720:
 		for i in 2:
-			approach[i].steer(Vector3(0, 0, -2 if i % 2 == 0 else 2), 4.55)
+			approach[i].steer(Vector3(0, 0, -2 if i % 2 == 0 else 2), Soldier.RUN_SPEED)
 		await physics_frame
 		for i in 2:
 			for j in [2, 3]:
@@ -161,7 +175,7 @@ func run() -> void:
 			squad.append(soldier(origin))
 		for step in 900:
 			for i in 5:
-				squad[i].steer(Vector3(0, 0, (i - 2) * 1.4), 4.55)
+				squad[i].steer(Vector3(0, 0, (i - 2) * 1.4), Soldier.RUN_SPEED)
 			await physics_frame
 			if squad.all(func(n): return n.unit.position.length() < Village.RADIUS):
 				break

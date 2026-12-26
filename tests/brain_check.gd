@@ -1,6 +1,7 @@
 extends SceneTree
 
-var brain := preload("res://ai/brain_astra.gd").new()
+const Brain := preload("res://ai/brain.gd")
+var brain := Brain.new()
 var count := 0
 var failures := 0
 
@@ -11,7 +12,7 @@ func expect(ok: bool, label: String) -> void:
 		push_error(label)
 
 func _initialize() -> void:
-	var state := {"squad": [], "enemies": [], "last_seen": {}, "covers": [], "live_grenades": [], "held": 0.0,
+	var state := {"squad": [], "enemies": [], "last_seen": {}, "covers": [], "held": 0.0,
 		"safe_covers": [], "last_seen_age": {}, "smokes": [], "attack_axis": Vector3.LEFT,
 		"attacking": true, "remaining": 90.0, "objective": Vector3.ZERO, "radius": 4.0}
 	var team: Array = state.squad
@@ -21,7 +22,7 @@ func _initialize() -> void:
 			"grenades": 2, "grenade_cd": 0.0, "flashes": 0, "flash_cd": 0.0, "casualty_age": INF,
 			"braced": false, "in_cover": false, "is_lookout": false, "is_commander": i == 0,
 			"weapon": [0, 2, 0, 5, 4][i], "manual": false, "kits": 1, "ammo": 3,
-			"vest": 0, "helmet": 0, "visible": [], "suppression": 0.0})
+			"vest": 0, "helmet": 0, "visible": [], "live_grenades": [], "suppression": 0.0})
 	var before := state.duplicate(true)
 	var a := brain.decide(state)
 	expect(state == before and brain.decide(state) == a, "Pure decision")
@@ -76,10 +77,11 @@ func _initialize() -> void:
 	team[2].position = Vector3(4, 0, -5)
 	expect(brain.decide(state)[0].throw_target == null, "A friendly four metres away vetoes grenade")
 	team[2].position = team[0].position
-	state.live_grenades = [team[0].position + Vector3.RIGHT]
+	team[0].live_grenades = [team[0].position + Vector3.RIGHT]
 	a = brain.decide(state)
 	expect(a[0].move_target.x < team[0].position.x - 4 and a[0].fire_target == -1 and a[0].throw_target == null, "Run clear of a live grenade")
-	state.live_grenades = []
+	expect(a[3].peek and a[3].move_target == team[3].position, "Unaware teammate keeps firing at the same position")
+	team[0].live_grenades = []
 	team[3].braced = false
 	state.safe_covers = [Vector3(-7, 0, -6.5), Vector3(-5, 0, -6.5)]
 	state.covers = [Vector3(-8, 0, -5.2)] + state.safe_covers
@@ -107,7 +109,7 @@ func _initialize() -> void:
 		team.clear()
 		for slot in n:
 			team.append({"id": 40 + slot, "slot": slot, "manual": false, "condition": "ready",
-				"suppressed_age": INF, "motion": 0.0, "heat": 0.0,
+				"suppressed_age": INF, "motion": 0.0, "heat": 0.0, "live_grenades": [],
 				"position": Vector3(5, 0, 0), "weapon": 0, "ammo": 5, "braced": false, "suppression": 0})
 		posts.clear()
 		a = brain.decide(state)
@@ -136,16 +138,34 @@ func _initialize() -> void:
 	expect(a[41].move_target == team[1].position and a[42].move_target == team[2].position, "Two soldiers hold the point while reserves guard the approach")
 	check_arsenal(before.duplicate(true))
 	check_lmg(before.duplicate(true))
-	for agent in [preload("res://ai/brain_astra.gd"), preload("res://ai/brain_neon.gd")]:
-		check_awareness(agent.new(), before.duplicate(true))
-		check_wings(agent.new(), before.duplicate(true))
-		check_pressure(agent.new(), before.duplicate(true))
-		check_medic(agent.new(), before.duplicate(true))
-		check_breach(agent.new(), before.duplicate(true))
-		check_cadence(agent.new(), before.duplicate(true))
+	check_awareness(Brain.new(), before.duplicate(true))
+	check_wings(Brain.new(), before.duplicate(true))
+	check_pressure(Brain.new(), before.duplicate(true))
+	check_medic(Brain.new(), before.duplicate(true))
+	check_breach(Brain.new(), before.duplicate(true))
+	check_cadence(Brain.new(), before.duplicate(true))
+	check_targeting(Brain.new(), before.duplicate(true))
 	check_roles(before)
 	print("BRAIN CHECK  ", count - failures, "/", count, "  failures=", failures)
 	quit(1 if failures else 0)
+
+func check_targeting(b, s: Dictionary) -> void:
+	var unit: Dictionary = s.squad[0]
+	s.squad = [unit]
+	unit.position = Vector3(-12, 0, 0)
+	unit.visible = [8, 9]
+	unit.contacts = [
+		{"id": 8, "position": Vector3(-8, 0, 0), "condition": "ready", "in_cover": false},
+		{"id": 9, "position": Vector3(-4, 0, 0), "condition": "ready", "in_cover": false}]
+	b.decide(s)
+	s.remaining -= 0.6
+	expect(b.decide(s)[0].fire_target == 9, "Prioritise a soldier taking the objective over a nearer contact")
+	unit.contacts[1].blocked = true
+	expect(b.decide(s)[0].fire_target == 8, "A blocked objective target loses priority")
+	unit.contacts[1].blocked = false
+	expect(b.decide(s)[0].fire_target == 8, "Keep current aim when both scores are close")
+	s.safe_covers = [Vector3(-9, 0, 0), Vector3(-15, 0, 0)]
+	expect(b.decide(s)[0].move_target == s.safe_covers[0], "Step toward safe forward cover before becoming pinned")
 
 func check_wings(b, s: Dictionary) -> void:
 	const Fighter := preload("res://ai/fighter.gd")
@@ -273,6 +293,15 @@ func check_medic(b, s: Dictionary) -> void:
 	hurt.position = hurt.aid_pos
 	expect(b.decide(s)[0].fire_target == -1, "Medic stops firing to treat the sheltered casualty")
 
+	var nearby := hurt.duplicate()
+	nearby.id = 2
+	nearby.position = medic.position + Vector3.FORWARD * 0.9
+	nearby.aid_pos = nearby.position
+	s.squad.append(nearby)
+	expect(b.decide(s)[0].move_target == nearby.position, "Prioritise the nearer casualty over squad slot order")
+	s.enemies[0].position = nearby.position
+	expect(b.decide(s)[0].move_target != nearby.position, "Hold aid while an enemy covers the rendezvous")
+
 func check_breach(b, s: Dictionary) -> void:
 	var u: Dictionary = s.squad[1]
 	u.merge({"smokes": 1, "smoke_cd": 0.0, "reloading": false, "attack_axis": Vector3.LEFT})
@@ -369,6 +398,8 @@ func check_awareness(b, s: Dictionary) -> void:
 	orders = b.decide(s)
 	expect(orders[1].move_target.x > -20, "Sustained noise cannot freeze an advance")
 	expect(orders.values().all(func(intent): return intent.throw_target == null), "No grenades from a squad report alone")
+	expect(orders[0].move_target != orders[1].move_target and orders[1].move_target != orders[2].move_target
+		and orders[0].move_target.x < 0, "Defenders spread across the reported sector")
 	s.alarm_age = 8.1
 	s.squad[4].position = s.lookout_pos
 	var west: Dictionary = b.decide(s)[4]
@@ -421,29 +452,29 @@ func check_arsenal(s: Dictionary) -> void:
 		u.visible = [7]
 		u.grenades = 0
 		s.squad.append(u)
-	for b in [preload("res://ai/brain_astra.gd").new(), preload("res://ai/brain_neon.gd").new()]:
-		s.squad[5].braced = false
-		var orders: Dictionary = b.decide(s)
-		for i in [0, 1, 4]:
-			expect(orders[i].move_target == s.squad[i].position, "Rifles hold at mid range")
-		var first := orders
-		expect(orders[5].stance == "prone", "Unsupported MG 34 goes prone")
-		s.squad[5].braced = true
-		s.remaining -= 0.6
-		orders = b.decide(s)
-		expect(orders[5].peek and orders[5].stance == "crouch", "Supported MG 34 uses overwatch")
-		expect(orders[3].fire_target == -1 and orders[1].fire_target == 7, "Shotgun holds fire where G43 engages")
-		s.squad[3].position = Vector3(-10.01, 0, 0)
-		var close: Dictionary = b.decide(s)[3]
-		expect(close.fire_target == -1, "Shotgun holds fire beyond 12 m")
-		s.squad[3].position.x = -10
-		expect(b.decide(s)[3].fire_target == 7, "Shotgun fires at 12 m")
-		s.squad[3].position.x = -15
-		s.remaining -= 1.0
-		orders = b.decide(s)
-		for i in [2, 3, 6]:
-			expect(first[i].stance == "crouch" and (first[i].move_target.x > -15) != (orders[i].move_target.x > -15),
-				"SMG, shotgun and pistol alternate low advances with covering their buddy")
+	var b := Brain.new()
+	s.squad[5].braced = false
+	var orders: Dictionary = b.decide(s)
+	for i in [0, 1, 4]:
+		expect(orders[i].move_target == s.squad[i].position, "Rifles hold at mid range")
+	var first := orders
+	expect(orders[5].stance == "prone", "Unsupported MG 34 goes prone")
+	s.squad[5].braced = true
+	s.remaining -= 0.6
+	orders = b.decide(s)
+	expect(orders[5].peek and orders[5].stance == "crouch", "Supported MG 34 uses overwatch")
+	expect(orders[3].fire_target == -1 and orders[1].fire_target == 7, "Shotgun holds fire where G43 engages")
+	s.squad[3].position = Vector3(-10.01, 0, 0)
+	var close: Dictionary = b.decide(s)[3]
+	expect(close.fire_target == -1, "Shotgun holds fire beyond 12 m")
+	s.squad[3].position.x = -10
+	expect(b.decide(s)[3].fire_target == 7, "Shotgun fires at 12 m")
+	s.squad[3].position.x = -15
+	s.remaining -= 1.0
+	orders = b.decide(s)
+	for i in [2, 3, 6]:
+		expect(first[i].stance == "crouch" and (first[i].move_target.x > -15) != (orders[i].move_target.x > -15),
+			"SMG, shotgun and pistol alternate low advances with covering their buddy")
 
 func check_cadence(b, s: Dictionary) -> void:
 	s.attacking = false
@@ -493,43 +524,46 @@ func check_lmg(s: Dictionary) -> void:
 	u.grenades = 0
 	s.safe_covers = [u.position + Vector3.RIGHT * 4.0]
 	s.enemies = [{"id": 24, "position": Vector3.ZERO, "condition": "ready", "in_cover": false}]
-	var brains := [preload("res://ai/brain_astra.gd").new(), preload("res://ai/brain_neon.gd").new()]
-	for i in brains.size():
-		u.id = [12, 10][i] # Fastest reaction for each brain in a 12v12 match.
-		u.ammo = 3
-		u.suppression = 0
-		u.suppressed_age = INF
-		u.weapon = 5
-		var opening := []
-		var held := true
-		for tick in 42:
-			s.remaining = 90 - tick * 0.2
-			var order: Dictionary = brains[i].decide(s)[u.id]
-			held = held and order.stance == "prone" and order.move_target == u.position
-			if tick < 11:
-				opening.append(order.fire_target == 24)
-		expect(opening == [false, true, true, true, true, true, false, false, false, false, true], "MG reacts, sustains first burst, rests and resumes")
-		expect(held, "Unsupported MG stays prone on target past maximum dwell")
-		s.enemies[0].id = 25
-		u.visible = [25]
-		expect(brains[i].decide(s)[u.id].fire_target == -1, "MG must reacquire a new target")
-		s.enemies[0].id = 24
-		u.visible = [24]
-		u.ammo = 0
-		expect(brains[i].decide(s)[u.id].move_target != u.position, "Empty MG leaves its firing position")
-		s.remaining = 20
-		u.ammo = 3
-		u.suppression = 0.5
-		u.suppressed_age = 0.1
-		for gun in [5, 4]:
-			u.weapon = gun
-			var late: Dictionary = brains[i].decide(s)[u.id]
-			expect(late.move_target.length() < s.radius, "Lone support pushes through moderate suppression on the final rush")
-			if gun == 5:
-				expect(late.fire_target == -1 and late.stance != "prone", "Advancing MG cannot hip-fire")
+	var b := Brain.new()
+	u.id = 12 # Fastest reaction in a 12v12 match.
+	u.ammo = 3
+	u.suppression = 0
+	u.suppressed_age = INF
+	u.weapon = 5
+	var opening := []
+	var held := true
+	for tick in 42:
+		s.remaining = 90 - tick * 0.2
+		var order: Dictionary = b.decide(s)[u.id]
+		held = held and order.stance == "prone" and order.move_target == u.position
+		if tick < 11:
+			opening.append(order.fire_target == 24)
+	expect(opening == [false, true, true, true, true, true, false, false, false, false, true], "MG reacts, sustains first burst, rests and resumes")
+	expect(held, "Unsupported MG stays prone on target past maximum dwell")
+	s.enemies[0].blocked = true
+	var shift: Dictionary = b.decide(s)[u.id]
+	expect(shift.move_target != u.position and shift.fire_target == -1, "MG shifts when a rail blocks the prone firing lane")
+	s.enemies[0].erase("blocked")
+	s.enemies[0].id = 25
+	u.visible = [25]
+	expect(b.decide(s)[u.id].fire_target == -1, "MG must reacquire a new target")
+	s.enemies[0].id = 24
+	u.visible = [24]
+	u.ammo = 0
+	expect(b.decide(s)[u.id].move_target != u.position, "Empty MG leaves its firing position")
+	s.remaining = 20
+	u.ammo = 3
+	u.suppression = 0.5
+	u.suppressed_age = 0.1
+	for gun in [5, 4]:
+		u.weapon = gun
+		var late: Dictionary = b.decide(s)[u.id]
+		expect(late.move_target.length() < s.radius, "Lone support pushes through moderate suppression on the final rush")
+		if gun == 5:
+			expect(late.fire_target == -1 and late.stance != "prone", "Advancing MG cannot hip-fire")
 
 func check_roles(s: Dictionary) -> void:
-	brain = preload("res://ai/brain_astra.gd").new()
+	brain = Brain.new()
 	s.remaining = 60
 	s.enemies = [{"id": 5, "position": Vector3(7, 0, -2), "in_cover": false, "condition": "ready"}]
 	s.last_seen = {5: s.enemies[0].position}

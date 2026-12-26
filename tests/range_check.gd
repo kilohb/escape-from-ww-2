@@ -59,7 +59,14 @@ func track(pos: Vector3) -> void:
 		stable = stable + 1 if delta.length() < 0.4 else 0
 		if stable >= 5:
 			break
-		var cursor: Vector2 = game.mouse + delta * 0.06 if game.scoped else target
+		var cursor := target
+		if game.scoped:
+			# Steer until the target is in the parked zone, then aim directly at it.
+			var offset := target - bounds.get_center()
+			var edge := (offset * 2.0 / bounds.size).abs()
+			var extent := maxf(edge.x, edge.y)
+			if extent > 0.6:
+				cursor = bounds.get_center() + offset * (0.98 / extent)
 		aim_screen(cursor.clamp(Vector2.ONE, bounds.size - Vector2.ONE))
 		await physics_frame
 	expect(game.reticle().distance_to(game.camera.unproject_position(pos)) < 2.0, "Can settle reticle on %s" % pos)
@@ -75,6 +82,7 @@ func shoot(held: bool) -> void:
 
 func run() -> void:
 	game = preload("res://range.tscn").instantiate()
+	game.pause_on_focus_loss = false
 	game.start_in_field = false
 	root.add_child(game)
 	game.rng.seed = 1309

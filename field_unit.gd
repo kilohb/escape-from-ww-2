@@ -4,7 +4,9 @@ extends CharacterBody3D
 const NPC := 16
 const PLAYER := 32
 const PRONE := 64
-const WOUNDED_SPEED := 1.15
+const RUN_SPEED := 5.4
+const CROUCH_SPEED := 2.3
+const CRAWL_SPEED := 1.15
 # Gameplay volumes are independent of cap brims, armour, packs and weapons.
 const HEAD_RADIUS := 0.3036
 const PRONE_HEAD_RADIUS := 0.22

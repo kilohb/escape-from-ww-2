@@ -26,7 +26,7 @@ func run() -> void:
 			await _place(Vector3(0, 0, -1), Vector3.FORWARD * metres)
 			var standing_hits := 0
 			for moving in [false, true]:
-				game.player.velocity = Vector3.RIGHT * 4.55 if moving else Vector3.ZERO
+				game.player.velocity = Vector3.RIGHT * game.Soldier.RUN_SPEED if moving else Vector3.ZERO
 				game.stance_motion = float(moving)
 				_centres("N,%d,ADS,%s" % [metres, "speed" if moving else "still"], gun)
 				if moving:

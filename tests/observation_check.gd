@@ -29,6 +29,15 @@ func picture(file: String) -> void:
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("res://.godot/" + file + ".png")
 
+# Expected full lead on the vertical axis, including the HUD margin.
+func vertical_lead() -> float:
+	var size := root.get_visible_rect().size
+	var metres := 45.0 / size.x / sin(deg_to_rad(52.0))
+	return minf(33.0 - size.y * 0.5 * metres, (size.y * 0.5 - 64.0) * metres)
+
+func scope_limit() -> float:
+	return 80.0 - 0.5 * minf(22.5, 22.5 / root.get_visible_rect().size.aspect() / sin(deg_to_rad(52.0)))
+
 func run() -> void:
 	game = preload("res://range.tscn").instantiate()
 	# Offscreen GPU runs must not pause when another desktop window gains focus.
@@ -45,7 +54,7 @@ func run() -> void:
 	var distant = game.field.units[8]
 	aim_screen(screen * Vector2(0.55,0.35))
 	await frames(12)
-	expect(not game.observing and game.pan.x > 0 and game.pan.z < 0 and game.pan.length() < 3.31, "Gentle lead inside the ordinary field of view")
+	expect(not game.observing and game.pan.x > 0 and game.pan.z < 0 and game.pan.length() < 5, "Gentle lead inside the ordinary field of view")
 	expect(middle.visible and not distant.visible, "Open ground visible, grass conceals")
 	tap(KEY_F6)
 	await frames(2)
@@ -54,11 +63,11 @@ func run() -> void:
 	tap(KEY_F6)
 	aim_screen(screen * Vector2(0.5,0.02))
 	await frames(2)
-	expect(home.z > game.camera.position.z and game.pan.length() < 4, "Rifle eases toward the screen edge")
+	expect(home.z > game.camera.position.z and game.pan.length() < vertical_lead() * 0.75, "Rifle eases toward the screen edge")
 	await frames(60)
 	expect(game.observing and middle.visible and not distant.visible, "Rifle aim reveals no hidden subjects")
 	expect(game.camera.size == width, "Rifle preserves scale")
-	expect(absf(game.pan.length() - 10.56) < 0.02 and not game.extended, "Rifle lead matches cursor distance without optics")
+	expect(absf(game.pan.length() - 0.96 * vertical_lead()) < 0.02 and not game.extended, "Rifle lead matches cursor distance without optics")
 	var focus: Vector3 = game.camera.position
 	await frames(30)
 	expect(focus.distance_to(game.camera.position) < 0.003, "Fixed mouse has no camera drift")
@@ -84,12 +93,16 @@ func run() -> void:
 	await frames(2)
 	expect(game.weapon == 4 and game.scoped and not game.extended, "Independent sniper needs time to settle")
 	await frames(36)
-	expect(game.camera.size == width and game.camera.position.distance_to(home) < 0.02 and not distant.visible, "No extra reach at tick 38")
+	var lead: float = game.pan.length()
+	expect(game.camera.size == width and absf(lead - 0.98 * vertical_lead()) < 0.02 and not distant.visible, "Ordinary lead without sniper reach at tick 38")
 	await frames(1)
 	expect(game.extended and game.camera.size == width and game.camera.position.z < home.z, "Scope starts panning at fixed width on tick 39")
 	await frames(4)
 	expect(game.extended and game.sight_angle() == 60 and distant.visible, "Still sniper narrows view and sees through grass")
-	expect(absf(home.z - game.camera.position.z - 18.0 * 5 / 60) < 0.01, "Five pan ticks at 18 m/s")
+	var speed := 22.0 * smoothstep(0.65, 1.0, 0.98)
+	expect(absf(game.pan.length() - lead - speed * 5 / 60) < 0.01, "Five ticks of steering from ordinary lead")
+	# The shot uses the last rendered view. Sample after physics, before the next camera step.
+	await process_frame
 	var aim_error: Vector2 = game.camera.unproject_position(game.aim) - game.reticle()
 	print("Pan cursor error in viewport pixels: ", aim_error)
 	# Fractional viewport scaling can round the project/unproject round trip.
@@ -97,7 +110,8 @@ func run() -> void:
 	await frames(310)
 	focus = game.camera.position
 	await frames(24)
-	expect(game.camera.position.distance_to(focus) < 0.01, "Sniper view stable with held mouse")
+	expect(game.camera.position.distance_to(focus) < 0.01 and absf(game.pan.length() - scope_limit()) < 0.01,
+		"Sniper view stops with 80 m inside the parked zone")
 	await track(distant.avatar.head_center())
 	expect(distant.visible and game.shot_trace(0).collider == distant, "Grass target visible and reachable from spawn")
 	await picture("scope_ads")
@@ -109,10 +123,11 @@ func run() -> void:
 	expect(distant.visible and game.pan == held and game.camera.size == width, "Centre cursor holds exact camera position and width")
 	for sign_x in [-1,1]:
 		aim_screen(screen * Vector2(0.5 + sign_x * 0.49,0.5))
-		var before: Vector3 = game.camera.position
+		var before: Vector3 = game.pan
 		await frames(2)
-		expect(before.distance_to(game.camera.position) <= 2 * 18.01/60, "Bound abrupt reversal speed")
-		await frames(160 if sign_x < 0 else 280)
+		var shift: Vector3 = Vector3.RIGHT * sign_x * speed * 2 / 60
+		expect(game.pan.distance_to(before + shift) < 0.01, "Sideways correction preserves forward distance")
+		await frames(88 if sign_x < 0 else 178)
 		expect((game.camera.position.x - home.x) * sign_x > 26, "Sideways pan towards mouse")
 	held = game.pan
 	tap(KEY_ESCAPE)
@@ -120,6 +135,7 @@ func run() -> void:
 	await frames(2)
 	expect(game.paused and game.hud.credits and game.pan == held, "Credits accessible and camera frozen while paused")
 	await picture("credits")
+	await physics_frame
 	tap(KEY_C)
 	expect(game.paused and not game.hud.credits, "Credits return to control guide")
 	tap(KEY_ESCAPE)
@@ -127,9 +143,9 @@ func run() -> void:
 	tap(KEY_E)
 	await frames(2)
 	expect(not game.observing and not game.extended and game.field.equipped and game.pan.length() < held.length()
-		and game.pan.distance_to(held) <= 2 * 18.01/60, "Kit clears observation and starts smooth return")
-	await frames(225)
-	expect(game.pan.is_zero_approx() and game.camera.position == home, "Equipped kit recentres despite held edge")
+		and game.pan.distance_to(held * exp(-16.0 * 2 / 60)) < 0.01, "Kit clears observation and starts fast return")
+	await frames(60)
+	expect(game.pan.is_zero_approx() and game.camera.position.is_equal_approx(home), "Equipped kit recentres despite held edge")
 	tap(KEY_1)
 	game.field.me.down(false)
 	await frames(2)
@@ -211,7 +227,7 @@ func run() -> void:
 		key(KEY_D,true)
 		await frames(12)
 		var full_speed: float = game.player.velocity.length()
-		expect(game.spread > base and is_equal_approx(full_speed, 4.55 * game.WeaponData.GUNS[gun].speed), "Walk and aim penalty")
+		expect(game.spread > base and is_equal_approx(full_speed, 5.4 * game.WeaponData.GUNS[gun].speed), "Run and aim penalty")
 		shoot(true)
 		await frames(5)
 		shoot(false)

@@ -4,7 +4,7 @@ func deploy(map: Battle.Village, approach: String) -> void:
 	game = Battle.new()
 	root.add_child(game)
 	var options := Battle.formation_options(["--attack=6", "--approach=" + approach])
-	game.start(map, [Astra.new(), Astra.new()], 1939, null, options)
+	game.start(map, 1939, null, options)
 	game.set_physics_process(false)
 
 func run() -> void:
@@ -15,7 +15,7 @@ func run() -> void:
 	var full := Battle.formation_options(["--attack=12", "--attack_commander=6"])
 	game = Battle.new()
 	root.add_child(game)
-	game.start(map, [Astra.new(), Astra.new()], 1939, null, full)
+	game.start(map, 1939, null, full)
 	expect(game.snapshot(0).squad.map(func(u): return u.weapon) == [6, 2, 3, 5, 4, 0, 2, 1, 3, 0, 5, 4],
 		"Twelve distinct slots follow the loadout with a custom P08 commander")
 	expect(Battle.formation_options(["--defend_commander=7"]).is_empty(), "Reject unknown commander gun")
@@ -24,7 +24,7 @@ func run() -> void:
 	var lane := map.approach
 	game.free()
 	deploy(map, "random")
-	expect(lane == map.approach and lane != "random", "Both halves of one seed attack along the same route")
+	expect(lane == map.approach and lane != "random", "The same seed repeats the same route")
 	game.free()
 	deploy(map, "split")
 	var attack: Dictionary = game.snapshot(0)
@@ -49,14 +49,10 @@ func run() -> void:
 		"Machine gun starts braced on the ruin")
 	expect(Battle.Fighter.lookout_slot(1, 4) == 0 and Battle.Fighter.lookout_slot(4, 12) == 0,
 		"Commander covers small teams and takes the post when carrying a scoped rifle")
-	var neon := preload("res://ai/brain_neon.gd").new().decide(state)
-	expect(neon[watch.id].move_target == map.lookout_pos and neon[watch.id].stance == "stand"
-		and neon[watch.id].watch_target != watch.position, "Neon scans from the tower")
 	game._decide(1)
 	expect(watch.intent.stance == "crouch" and not watch.intent.has("fire_target"), "No shot from the tower at deployment")
 	var guard: Battle.Fighter = game.commanders[1]
-	expect(guard.intent.watch_target.z > guard.position.z, "Commander faces out from the swapped southern post")
-	expect(neon[guard.id].peek and neon[guard.id].watch_target.z > guard.position.z, "Neon watches the approach from cover")
+	expect(guard.intent.peek and guard.intent.watch_target.z > guard.position.z, "Commander faces out from the swapped southern post")
 	expect(patrol.intent.move_target == map.patrol_points[0] and core.intent.peek and core.intent.move_target == core.position,
 		"Patrol walks while garrison covers the square")
 	patrol.position = map.patrol_points[0]
@@ -64,7 +60,7 @@ func run() -> void:
 	expect(patrol.intent.move_target == patrol.position and patrol.intent.watch_target != patrol.position, "Brief stationary scan")
 	game.remaining -= 1.8
 	game._decide(1)
-	expect(watch.intent.move_target == map.lookout_pos and watch.intent.stance == "stand", "Lookout resumes scanning")
+	expect(watch.intent.move_target == map.lookout_pos and watch.intent.stance == "stand" and watch.intent.watch_target != watch.position, "Lookout resumes scanning")
 	expect(patrol.intent.move_target == map.patrol_points[1], "Patrol moves on")
 	var noise := patrol.position + Vector3(-21.9, 1, 0)
 	game._suppress(0, noise, noise + Vector3.LEFT)
@@ -95,8 +91,6 @@ func run() -> void:
 		var road := Vector3(-6, 1.35, 4 if slot == 3 else 8.5)
 		expect(not path.is_empty() and path[-1].distance_to(post) < 0.3 and game._clear(post + Vector3.UP * 1.45, road),
 			"West support has navigable ground and a clear lane from %s" % post)
-	game.brains = [preload("res://ai/brain_base.gd").new(), preload("res://ai/brain_neon.gd").new()]
-	await check_posts(game.fighters[10], game.fighters[9])
 	game.free()
 	# Pre-stationed agents have never been given a ground navigation target.
 	deploy(map, "north")
@@ -171,10 +165,10 @@ func check_posts(watch: Battle.Fighter, gunner: Battle.Fighter) -> void:
 		expect(u.position.distance_to(goal) < 0.43 and u.nav.stalls == 0 and Battle.Guns.braced(u),
 			"Braced at %s without stalling, actual %s, stalls %d" % [goal, u.position, u.nav.stalls])
 	watch.suppression = 0.75
-	game.thrower.live_grenades.append(Vector3(watch.position.x, 0.11, watch.position.z))
+	watch.live_grenades.append(Vector3(watch.position.x, 0.11, watch.position.z))
 	game._decide(1)
 	expect(watch.intent.move_target == game.map.lookout_pos, "Duck behind the rail instead of descending toward a grenade below")
-	game.thrower.live_grenades.clear()
+	watch.live_grenades.clear()
 	watch.suppression = 0.0
 	game.set_physics_process(true)
 	for direction in [-1, 1]:
@@ -216,7 +210,7 @@ func relay(injured: bool) -> void:
 	place(flank, -46)
 	place(a, -5, -1)
 	place(b, 5)
-	place(c, 17)
+	place(c, 29, -6) # Eastern farmhouse screens the second witness.
 	await frames(2)
 	var state: Dictionary = game.snapshot(1)
 	expect(state.squad[0].contacts[0].id == a.id and state.squad[1].contacts.is_empty()
@@ -239,7 +233,7 @@ func relay(injured: bool) -> void:
 	place(a, -17)
 	game.advance(0.2, false)
 	expect(not game.alarm and game.snapshot(1).safe_covers.is_empty(), "Losing sight between decisions interrupts a relay")
-	place(b, 17)
+	place(b, 29, -6)
 	place(c, 3)
 	place(a, -5, -1)
 	game.snapshot(1)
@@ -270,7 +264,7 @@ func smoke() -> void:
 	var b: Battle.Fighter = game.commanders[1]
 	place(a, -19, 9)
 	game._decide(0)
-	expect(a.intent.has("smoke_target") and a.intent.smoke_target.distance_to(a.position) <= 18, "Astra screens the approach")
+	expect(a.intent.has("smoke_target") and a.intent.smoke_target.distance_to(a.position) <= 18, "Attacker screens the approach")
 	expect(game.fighters.filter(func(u): return u.intent.has("smoke_target")).size() == 1, "Smoke is staggered across the squad")
 	place(a, -5)
 	place(b, 5)

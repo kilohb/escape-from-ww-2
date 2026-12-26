@@ -1,12 +1,14 @@
 extends "res://tests/range_check.gd"
 
 const Battle := preload("res://ai/battle.gd")
-const Astra := preload("res://ai/brain_astra.gd")
+const REACTION_SEED := 1976 # First three nearby soldiers notice at 0.29 s, 0.87 s, never.
 
 class FiringLane extends "res://ai/battle.gd":
 	var paths: Array[Vector3] = []
+	var impact: Vector3
 
 	func _suppress(side: int, start: Vector3, end: Vector3, weapon := 0) -> void:
+		impact = end
 		paths.append(start.direction_to(end))
 		super._suppress(side, start, end, weapon)
 
@@ -53,7 +55,8 @@ func run() -> void:
 	root.add_child(game)
 	var guess := Guess.new()
 	var duel := Battle.formation_options(["--attack=1", "--defend=1", "--attack_commander=0", "--defend_commander=0", "--approach=west"])
-	game.start(map, [guess, Guess.new()], 1939, null, duel)
+	game.start(map, 1939, null, duel)
+	game.brains = [guess, Guess.new()]
 	var a: Battle.Fighter = game.fighters[0]
 	var b: Battle.Fighter = game.fighters[1]
 	place(a, -17)
@@ -82,9 +85,9 @@ func run() -> void:
 	expect(state.is_read_only() and state.squad.is_read_only() and state.squad[0].is_read_only()
 		and state.squad[0].visible.is_read_only() and state.enemies[0].is_read_only()
 		and state.safe_covers.is_read_only() and state.last_seen_age.is_read_only()
-		and state.live_grenades.is_read_only() and state.covers.is_read_only() and state.last_seen.is_read_only(), "Nested read-only snapshot")
+		and state.squad[0].live_grenades.is_read_only() and state.covers.is_read_only() and state.last_seen.is_read_only(), "Nested read-only snapshot")
 	game._decide(0)
-	place(b, 17)
+	place(b, 29, -6) # Behind the eastern farmhouse, not a low parapet.
 	game.act(1.0 / 60.0)
 	state = game.snapshot(0)
 	expect(a.shots == 0 and state.enemies.is_empty(), "Recheck line of sight before shot")
@@ -176,7 +179,7 @@ func run() -> void:
 
 	game = Battle.new()
 	root.add_child(game)
-	game.start(map, [Astra.new(), Astra.new()], 1942, null, duel)
+	game.start(map, 1942, null, duel)
 	a = game.fighters[0]
 	b = game.fighters[1]
 	place(a, -5)
@@ -199,7 +202,7 @@ func run() -> void:
 
 	game = FiringLane.new()
 	root.add_child(game)
-	game.start(map, [Astra.new(), Astra.new()], 1943)
+	game.start(map, 1943)
 	game.set_physics_process(false)
 	for u in game.fighters:
 		expect(u.nav.avoidance_enabled, "Navigation avoidance for %d" % u.id)
@@ -212,12 +215,15 @@ func run() -> void:
 	b.grace = 2
 	expect(game._profile(b, false) == 1.0 and game._profile(b, true) == 0.45, "Head-only profile over a wall")
 	b.braced = true
-	b.velocity = Vector3.RIGHT * 2.5
+	b.velocity = Vector3.RIGHT * 3.5
 	expect(game._profile(b, true) == 0.45 and game._profile(b, false) == 0.45, "Brace and head-only count once")
-	b.velocity.x = 2.51
+	b.velocity.x = 3.51
 	expect(is_equal_approx(game._profile(b, true), 0.45 * 0.72), "Running and cover penalties stack")
 	b.braced = false
-	expect(game._profile(b, false) == 0.72, "Running in the open")
+	b.velocity.x = 3.1
+	expect(game._profile(b, false) == 1.0, "Full-speed quiet walk earns no evasion")
+	b.velocity.x = 5.4 * Battle.Guns.GUNS[5].speed
+	expect(game._profile(b, false) == 0.72, "Even an MG 34 run earns evasion")
 	b.velocity = Vector3.ZERO
 	await frames(2) # Sync hitboxes after moving the garrison out of the firing lane.
 	var pump: Battle.Fighter = game.fighters[2]
@@ -278,7 +284,7 @@ func run() -> void:
 	await frames(2)
 	game = Battle.new()
 	root.add_child(game)
-	game.start(map, [Astra.new(), Astra.new()], 1943)
+	game.start(map, 1943)
 	game.set_physics_process(false)
 	game._score(119.9)
 	expect(game.winner == -1, "Full two minutes to attack")
@@ -289,50 +295,126 @@ func run() -> void:
 	expect(b.condition == "dead" and b.player_credit and not game.alarm, "Silent takedown keeps kill credit without alerting the garrison")
 	game.fighters[6]._die()
 	expect(game.alarm, "Ordinary casualty still alerts the garrison")
+	await check_warning(map)
 	await check_dive(map)
 	print("BATTLE CHECK  %d/%d" % [count - problems.size(), count])
 	quit(int(not problems.is_empty()))
+
+func check_warning(map: Battle.Village) -> void:
+	game.free()
+	game = FiringLane.new()
+	root.add_child(game)
+	game.start(map, 1939, null, Battle.formation_options(["--attack=1", "--defend=1"]))
+	game.set_physics_process(false)
+	var player: Battle.Fighter = game.commanders[0]
+	var guard: Battle.Fighter = game.commanders[1]
+	game.me = player
+	player.collision_layer = Battle.Soldier.PLAYER
+	player.vest = 2
+	place(player, -11, 30)
+	place(guard, 11.01, 30)
+	await frames(2)
+	# Replay an accurate body shot so a miss cannot hide a failed exemption.
+	var roll := RandomNumberGenerator.new()
+	roll.seed = 1939
+	while roll.randf() < 0.12 or roll.randf() >= 0.04:
+		roll.seed += 1
+	var hits := func() -> bool:
+		guard.motion = 0
+		guard.heat = 0
+		guard.fire_delay = 0
+		player.vest_hits_left = 3
+		player.suppression = 0
+		game.random.seed = roll.seed
+		game._shoot(guard, player)
+		return player.vest_hits_left < 3
+	expect(not hits.call() and player.suppression > 0 and game.impact.y == 0
+		and game.impact.distance_to(player.position) > 0.8, "Warning hits dirt and suppresses without injury at 22.01 m")
+	game.remaining -= 1.49
+	expect(not hits.call() and player.suppression > 0, "Still protected after 1.49 s")
+	guard.weapon = 4
+	expect(hits.call(), "Sniper bypasses warning")
+	guard.weapon = 1
+	place(guard, 11, 30)
+	expect(hits.call(), "No warning at exactly 22 m")
+	place(guard, 11.01, 30)
+	game.remaining -= 0.01
+	expect(hits.call(), "First shot clock expires after 1.50 s without renewal")
+	game._warning_until.clear()
+	game.me = null
+	player.collision_layer = Battle.Soldier.NPC
+	expect(hits.call(), "No protection for AI targets")
+	game.me = player
+	player.collision_layer = Battle.Soldier.PLAYER
+	guard.position = map.lookout_pos
+	place(player, -25, guard.position.z)
+	await frames(2)
+	expect(hits.call(), "Tower gunner bypasses warning even with a G43")
+	expect(guard.shots == 7 and guard.ammo == 3, "Warning rounds consume ammo as usual")
 
 func check_dive(map: Battle.Village) -> void:
 	game.free()
 	game = Battle.new()
 	root.add_child(game)
-	game.start(map, [Guess.new(), Guess.new()], 1939, null, Battle.formation_options(["--attack=1", "--defend=1"]))
+	game.start(map, 1939, null, Battle.formation_options(["--attack=4", "--defend=1"]))
 	game.set_physics_process(false)
-	var u: Battle.Fighter = game.commanders[0]
-	place(u, 1, 30)
-	var bomb := Vector3(0, 0.08, 30)
-	game.thrower.live_grenades.append(bomb)
-	game.thrower.landed.emit(bomb)
-	game.advance(0.24, false)
-	expect(game.dives == 0 and game.snapshot(0).live_grenades.is_empty(), "No dive or early brain dodge before 0.25 s")
-	var roll := RandomNumberGenerator.new()
-	roll.seed = 1939
-	while roll.randf() >= 0.65:
-		roll.seed += 1
-	game.random.seed = roll.seed
-	game.advance(0.01, false)
-	expect(game.dives == 1 and u.avatar.low_profile() and not u.can_shoot(), "Dive starts on the first eligible tick")
-	for i in 21:
+	var fast := 0
+	var slow := 0
+	var missed := 0
+	for i in 3000:
+		var wait: float = game._reaction_delay()
+		if wait >= 0.25 and wait <= 0.40:
+			fast += 1
+		elif wait >= 0.65 and wait <= 0.90:
+			slow += 1
+		elif wait == INF:
+			missed += 1
+	print("Grenade responses fast/slow/none ", [fast, slow, missed])
+	expect(fast + slow + missed == 3000 and absi(fast - 900) < 90 and absi(slow - 1350) < 90
+		and absi(missed - 750) < 90, "Independent 30/45/25 reaction windows")
+	var first: Battle.Fighter = game.fighters[0]
+	var second: Battle.Fighter = game.fighters[1]
+	var distracted: Battle.Fighter = game.fighters[2]
+	place(first, 1.4, 30)
+	place(second, -1.4, 30)
+	place(distracted, 0, 31.4)
+	place(game.fighters[3], 4.71, 30)
+	var point := Vector3(0, 0, 30)
+	game.random.seed = REACTION_SEED
+	game.thrower.launch(point + Vector3(-8, 1.35, 0), point, "grenade", false)
+	await game.thrower.landed
+	await frames(14)
+	var before: Dictionary = game.snapshot(0)
+	expect(game.dives == 0 and not before.has("live_grenades") and before.squad.all(func(u): return u.live_grenades.is_empty()),
+		"No grenade in team or personal intel before noticing")
+	for tick in 62:
 		await physics_frame
-		u.follow(1.0 / 60, u.position, false)
-	expect(u.position.distance_to(Vector3(3.2, 0, 30)) < 0.01 and u.avatar.crawling, "AI dives 2.2 m away in 0.35 s")
-	game._dodge_blast(bomb)
-	expect(game.dives == 1, "No second dive during recovery")
-	u.avatar.stop_dive()
-	u.avatar.crawling = false
-	u.avatar.dive_cd = 0
-	u.position.y = 1.6
-	expect(not u.avatar.can_dive(u), "Never dive off a parapet")
-	place(u, 4.51, 30)
-	for i in 20:
-		game._dodge_blast(bomb)
-	expect(game.dives == 1, "Ignore bombs beyond 4.5 m")
-	place(u, 2, 30)
-	game.random.seed = 1940
-	for i in 1000:
-		game._dodge_blast(bomb)
-		u.avatar.stop_dive()
-		u.avatar.crawling = false
-		u.avatar.dive_cd = 0
-	expect(absi(game.dives - 651) < 45, "65 percent dive chance per eligible landing")
+		for u in [first, second]:
+			if u.avatar.dive_left > 0:
+				u.follow(1.0 / 60, u.position, false)
+		if tick == 12:
+			var squad: Array = game.snapshot(0).squad
+			expect(game.dives == 1 and not first.can_shoot() and first.avatar.low_profile(), "Fast responder dives first")
+			expect(squad[0].live_grenades.size() == 1 and squad[1].live_grenades.is_empty()
+				and squad[2].live_grenades.is_empty() and before.squad[0].live_grenades.is_empty(), "No early or retroactive warning")
+		if tick == 32:
+			expect(first.position.distance_to(Vector3(3.6, 0, 30)) < 0.01 and first.avatar.crawling and game.dives == 1,
+				"First soldier dives 2.2 m while the second still has no warning")
+		if tick == 47:
+			expect(game.dives == 2 and second.avatar.low_profile() and distracted.live_grenades.is_empty()
+				and game.fighters[3].live_grenades.is_empty(), "Late dive, no response from distracted or distant soldiers")
+	expect(first.condition == "ready" and distracted.condition in ["dead", "down"], "One frag leaves a survivor and a casualty")
+	expect(game.fighters.all(func(u): return u.live_grenades.is_empty()), "Personal warnings expire on detonation")
+	first.avatar.stop_dive()
+	first.avatar.crawling = false
+	first.avatar.dive_cd = 0
+	first.position.y = 1.6
+	expect(not first.avatar.can_dive(first), "Never dive off a parapet")
+	# A late reaction bound to the flash shell expires with its 0.5 s fuse.
+	place(first, 1.4, 30)
+	place(second, -1.4, 30)
+	game.random.seed = REACTION_SEED
+	game.thrower.launch(point + Vector3(-8, 1.35, 0), point, "flash", false)
+	await game.thrower.landed
+	await frames(60)
+	expect(game.dives == 3 and second.condition == "stun" and second.live_grenades.is_empty(), "No late dodge after a flash")

@@ -11,7 +11,9 @@ extends RefCounted
 #   casualty_age: seconds since down/death, INF while fit.
 #   aid_pos: Vector3, rescue rendezvous. Null while exposed to recent fire or moving manually.
 #   attack_axis: Vector3 (this soldier's lane for a split assault).
+#   live_grenades: Array[Vector3] noticed by this soldier, until detonation.
 #   contacts: enemies seen personally, facing: horizontal unit Vector3.
+#   contacts[].blocked: true if a prone-only gun cannot reach head or torso from here.
 #   heard_from: last enemy gunshot origin within 22 m, heard_age: seconds or INF,
 #   condition: ready/down/stun/dead, ammo, kits, vest, helmet: int,
 #   weapon: int (index in WeaponData.GUNS), motion, heat: float [0, 1],
@@ -27,7 +29,6 @@ extends RefCounted
 # state.last_seen_age: enemy ID -> seconds since the last shared sighting.
 # state.covers: Array of known cover positions.
 # state.safe_covers: Array[Vector3] screened at crouch height against current or recent threats (3 s).
-# state.live_grenades: Array of Vector3 explosion points from touchdown to detonation.
 # state.objective: centre, state.radius: float, state.remaining: float,
 # state.attacking: bool, state.held: float. Hold a local majority for 15 s within 120 s.
 #
@@ -43,6 +44,8 @@ extends RefCounted
 func decide(_state: Dictionary) -> Dictionary:
 	return {}
 
+# Beyond this range keep closing under fire.
+const HOLD_RANGE := {"rifle": 23, "semi": 21, "smg": 9, "shotgun": 6, "sniper": 45, "lmg": 35, "pistol": 8}
 const Guns := preload("res://weapon_data.gd")
 const Toss := preload("res://field_throw.gd")
 var _focus := {}
@@ -51,19 +54,19 @@ var _next_smoke := INF
 var _next_frag := INF
 var _watch_start := INF
 
-func _can_aim(u: Dictionary, distance: float, hold: Dictionary, min_scope: float) -> bool:
+func _can_aim(u: Dictionary, distance: float) -> bool:
 	var role: String = Guns.GUNS[u.weapon].role
 	match role:
 		"shotgun": return distance <= 12
 		"smg", "pistol": return distance <= 20
-		"semi", "rifle": return distance <= hold[role] or u.motion <= 0.5
+		"semi", "rifle": return distance <= HOLD_RANGE[role] or u.motion <= 0.5
 		"sniper":
 			if distance > 25 and u.motion > 0:
 				return false
-			return Guns.chance(u.weapon, distance, false, u.motion, u.heat, u.braced) >= min_scope
+			return Guns.chance(u.weapon, distance, false, u.motion, u.heat, u.braced) >= 0.35
 	return true
 
-func _fire(u: Dictionary, target: Dictionary, elapsed: float, pace: float, distance: float, hold: Dictionary, min_scope: float) -> int:
+func _fire(u: Dictionary, target: Dictionary, elapsed: float, pace: float, distance: float) -> int:
 	if not target or not u.ammo:
 		return -1
 	var gun: Dictionary = Guns.GUNS[u.weapon]
@@ -87,11 +90,12 @@ func _fire(u: Dictionary, target: Dictionary, elapsed: float, pace: float, dista
 		f.poll = f.seen
 		if f.seen > f.get("resume", INF) + 0.00001:
 			return -1
-	return target.id if elapsed > -0.2 and _can_aim(u, distance, hold, min_scope) else -1
+	return target.id if elapsed > -0.2 and _can_aim(u, distance) else -1
 
-func _dodge(pos: Vector3, live: Array, nearest := 4.7, step := 5.0) -> Vector3:
+func _dodge(pos: Vector3, live: Array) -> Vector3:
 	# Allow one decision interval of travel before returning.
 	var dest := pos
+	var nearest := 4.7
 	for bomb: Vector3 in live:
 		var away := pos - bomb
 		if absf(away.y) > Toss.FRAG_RADIUS:
@@ -99,7 +103,7 @@ func _dodge(pos: Vector3, live: Array, nearest := 4.7, step := 5.0) -> Vector3:
 		away.y = 0
 		if away.length() < nearest:
 			nearest = away.length()
-			dest = pos + (away.normalized() if nearest > 0.01 else Vector3.BACK) * step
+			dest = pos + (away.normalized() if nearest > 0.01 else Vector3.BACK) * 5.0
 	return dest
 
 func _pinned(u: Dictionary, state: Dictionary) -> bool:
@@ -154,7 +158,8 @@ func _approach(state: Dictionary, u: Dictionary, role: String, ready: int, rush:
 			if not support:
 				return obj + axis * (11 if lead else 13) + flank * wing * (12 if lead != reserve else 9)
 			# Once the lead pair closes, leave a blind post and support their lane.
-			if ready < 4 or not u.ammo or (u.visible.is_empty() and state.squad.any(func(a):
+			var blocked: bool = u.get("contacts", []).any(func(e): return e.get("blocked", false))
+			if ready < 4 or not u.ammo or blocked or (u.visible.is_empty() and state.squad.any(func(a):
 					return a.condition == "ready" and a.position.distance_to(obj) < 13)):
 				return obj + axis * 11 + flank * wing * (8 if reserve else 5)
 			var lane := 3.0 if role == "lmg" else 6.0
@@ -253,13 +258,13 @@ func _overwatch(state: Dictionary, u: Dictionary, target: Dictionary) -> Array[V
 	var step: Vector3 = TOWER_STEPS[floori((_watch_start - state.remaining) / 4.2) % TOWER_STEPS.size()]
 	return [west + step, west + Vector3(-6, 0, step.z * 18)]
 
-func _reaction(u: Dictionary, target: Dictionary, time: float, pace: float, normal: float, timeout: float) -> float:
+func _reaction(u: Dictionary, target: Dictionary, time: float, pace: float) -> float:
 	if not target:
 		if _focus.has(u.id):
 			_focus[u.id].id = -1
 		return 0
 	var f: Dictionary = _focus.get_or_add(u.id, {})
-	var fresh: bool = not f or f.seen - time > timeout
+	var fresh: bool = not f or f.seen - time > 1.6
 	if fresh or f.id != target.id:
 		var offset: Vector3 = target.position - u.position
 		offset.y = 0
@@ -267,29 +272,34 @@ func _reaction(u: Dictionary, target: Dictionary, time: float, pace: float, norm
 		if u.get("facing", offset.normalized()).dot(offset) < offset.length() * 0.5:
 			f.at = time - 0.45 - 0.35 * pace
 		elif fresh or Guns.GUNS[u.weapon].get("needs_support", false):
-			f.at = time - normal
+			f.at = time - 0.25 - 0.30 * pace
 	f.id = target.id
 	f.seen = time
 	return f.at - time
 
-func _rescue(state: Dictionary, ready: Array, cautious := false) -> Dictionary:
-	var medics := {}
+func _rescue(state: Dictionary, ready: Array) -> Dictionary:
+	# Pair the closest available buddies first, regardless of squad slot order.
+	var pairs := []
 	for c in state.squad:
 		if c.condition != "down" or c.get("aid_pos", c.position) == null:
 			continue
 		var point: Vector3 = c.get("aid_pos", c.position)
-		if cautious and state.enemies.any(func(e): return e.condition == "ready" and e.position.distance_to(point) < 8.5):
+		if state.enemies.any(func(e): return e.condition == "ready" and e.position.distance_to(point) < 8.5):
 			continue
-		var nearest := 10.5 if cautious else 10.0
-		var pick := -1
 		for u in ready:
 			var d: float = u.position.distance_to(point)
-			if d < nearest and u.kits > 0 and u.id not in medics and (not cautious or u.suppression < 0.55):
-				nearest = d
-				pick = u.id
-		if pick >= 0:
-			medics[pick] = {"point": point, "close": nearest < 1.2,
-				"guard": nearest < 1.2 and c.position.distance_to(point) > 0.65}
+			if d < 10.5 and u.kits > 0 and not _pinned(u, state):
+				pairs.append({"medic": u.id, "patient": c.id, "position": c.position, "point": point, "distance": d})
+	pairs.sort_custom(func(a, b): return a.distance < b.distance)
+	var medics := {}
+	var assigned := []
+	for pair in pairs:
+		if pair.medic in medics or pair.patient in assigned:
+			continue
+		assigned.append(pair.patient)
+		var close: bool = pair.distance < 1.2
+		medics[pair.medic] = {"point": pair.point, "close": close,
+			"guard": close and pair.point.distance_to(pair.position) > 0.65}
 	return medics
 
 # One pause per burst. Only the nearest mobile listener leaves their post.

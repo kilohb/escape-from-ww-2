@@ -30,17 +30,20 @@ func run() -> void:
 	await frames(6)
 	expect(not battle.vaulting and game.player.position.y == 0, "A tap is not a ladder hold")
 	var away := enemy.position
-	enemy.position = battle.Climb.entrance(terrain, terrain.TOWER.y, true)
+	var exit: Vector3 = battle.Climb.entrance(terrain, terrain.TOWER.y, true)
+	terrain._solid(exit + Vector3.UP * 0.65, Vector3.ONE)
 	await frames(3)
 	key(KEY_SPACE, true)
 	await frames(10)
 	key(KEY_SPACE, false)
-	expect(not battle.vaulting and game.player.position.y == 0, "Occupied landing blocks attachment")
-	enemy.position = away
+	expect(not battle.vaulting and game.player.position.y == 0, "Static crate blocks ladder exit")
+	terrain.cover.get_child(-1).queue_free()
+	enemy.position = exit
 	await frames(3)
 	key(KEY_SPACE, true)
 	await frames(43)
-	expect(battle.vaulting and game.avatar.climbing and not game.avatar._gun.visible, "Climbing stows the weapon")
+	expect(battle.vaulting and game.avatar.climbing and not game.avatar._gun.visible, "Climb unarmed even with a soldier at the exit")
+	enemy.position = away
 	tap(KEY_X)
 	expect(game.avatar.dive_left == 0 and not game.avatar.crawling, "Cannot dive during a climb")
 	expect(game.player.position.y > 0.7 and game.player.position.y < 1.2, "Rung speed near 1.8 m/s")
@@ -58,11 +61,15 @@ func run() -> void:
 	key(KEY_SPACE, false)
 	expect(not battle.vaulting and game.player.position.y == 0 and not game.avatar.climbing, "Injury releases the ladder")
 	battle.me.revive()
+	enemy.position = exit
+	enemy.down(false)
 	await frames(24)
 	key(KEY_SPACE, true)
 	await frames(172)
 	key(KEY_SPACE, false)
-	expect(game.player.position.y >= 3.4 and game.player.position == game.marker.position and not battle.vaulting, "Step onto tower")
+	expect(game.player.position.y >= 3.4 and game.player.position == game.marker.position and not battle.vaulting, "Step onto tower past casualty")
+	enemy.position = away
+	enemy.revive()
 	expect(not game.avatar.can_dive(game.player), "Tower does not permit a dive")
 	expect(battle.vault_hint == "按住 Space 爬落", "Descend prompt")
 	var top: Vector3 = game.player.position
@@ -134,6 +141,8 @@ func crossfire(post: Vector3, enemy: Battle.Fighter) -> void:
 		expect(enemy.condition != "ready", "Live fire reaches %s" % enemy.position)
 	await frames(40)
 	tap(KEY_Q if battle.kit == "medkit" else KEY_E)
+	# Let the camera recentre before measuring a stationary throw to the millimetre.
+	await frames(30)
 	await track(post)
 	var preview := battle.target_point
 	expect(preview.distance_to(post + Vector3.UP * 0.11) < 0.05, "Deck throw at %s previewed at %s" % [post, preview])
@@ -148,6 +157,7 @@ func panorama() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	game.set_physics_process(false)
+	game.set_process(false)
 	game.hud.hide()
 	var centre := Vector3(4.8, 1.2, -6.0)
 	var original: Transform3D = game.camera.transform
@@ -159,4 +169,5 @@ func panorama() -> void:
 	root.get_texture().get_image().save_png("res://.godot/verticality.png")
 	game.camera.transform = original
 	game.hud.show()
+	game.set_process(true)
 	game.set_physics_process(true)

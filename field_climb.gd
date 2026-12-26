@@ -2,7 +2,6 @@ extends RefCounted
 
 # Both entrances face south. Run the same path backwards to descend.
 const Village := preload("res://ai/village_map.gd")
-const Soldier := preload("res://field_unit.gd")
 const STEP_IN := Vector3.FORWARD * 1.40
 var low: Vector3
 var high: Vector3
@@ -55,7 +54,7 @@ func blocked(body: CharacterBody3D) -> bool:
 	sphere.radius = 0.41
 	query.shape = sphere
 	query.transform.origin = (high if _end == 1 else low) + Vector3.UP * 0.65
-	query.collision_mask = Soldier.NPC | Soldier.PLAYER | Soldier.PRONE
+	query.collision_mask = 1
 	return not body.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 func advance(body: CharacterBody3D, avatar, dt: float, held: bool, ready: bool) -> bool:

@@ -1,6 +1,7 @@
 extends Node3D
 
-signal landed(point: Vector3)
+signal landed(point: Vector3, shell: MeshInstance3D)
+signal smoking(point: Vector3)
 signal burst(point: Vector3, kind: String, credit: bool)
 
 const STEPS := 20
@@ -138,7 +139,7 @@ func launch(origin: Vector3, desired: Vector3, kind: String, credit := true) -> 
 
 func _land(shell: MeshInstance3D, band: MeshInstance3D, rest: Vector3) -> void:
 	live_grenades.append(rest)
-	landed.emit(rest)
+	landed.emit(rest, shell)
 	# Pulse the existing metal cap above the shell until detonation.
 	shell.rotation.x = 0
 	band.mesh.material.albedo_color = Color(2.5, 2.2, 1.5)
@@ -148,6 +149,7 @@ func _land(shell: MeshInstance3D, band: MeshInstance3D, rest: Vector3) -> void:
 	blink.tween_property(band, "scale", Vector3.ONE * 1.5, 0.10)
 
 func _smoke(point: Vector3) -> void:
+	smoking.emit(point)
 	var area := {"position": point, "radius": SMOKE_RADIUS, "remaining": SMOKE_DURATION}
 	var cloud := Node3D.new()
 	add_child(cloud)

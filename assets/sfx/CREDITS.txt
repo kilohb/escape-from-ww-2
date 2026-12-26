@@ -1,9 +1,16 @@
 Escape from WW2 · 音效鳴謝
 
+Alpha 02G.5 新增嘅音效由本作自行合成，22,050 Hz、16-bit 單聲道，無外部取樣。
+槍聲　shotgun、sniper、lmg、pistol
+投擲　frag_boom、flash_bang、flash_ring、smoke_hiss
+動作同介面　footstep、ui_click、ui_alert
+Alpha 02G.6 原創器樂配樂由 OpenAI Sound 生成，再剪接循環同調校音量。22,050 Hz、16-bit 單聲道。
+assets/music/menu_bgm.wav、assets/music/combat_bgm.wav
+
 多謝以下 Freesound 創作者分享音效。每項來源頁均標明 CC0 1.0 Universal。
 https://creativecommons.org/publicdomain/zero/1.0/
 
-遊戲使用 Freesound 公開嘅高音質 MP3 預覽，轉成 44.1 kHz、16-bit 單聲道 WAV。
+以下八個音效使用 Freesound 公開嘅高音質 MP3 預覽，轉成 44.1 kHz、16-bit 單聲道 WAV。
 各段按遊戲操作剪短、淡入淡出同調整音量。換匣同槍機聲縮短咗中間嘅停頓。
 槍聲同機械聲按遊戲手感配搭，部分係創作者設計嘅音效，部分係其他型號嘅錄音。
 

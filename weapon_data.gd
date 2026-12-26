@@ -13,14 +13,14 @@ const GUNS := [
 		"sight_range": NORMAL_SIGHT,
 		"settle": 0.40, "max_range": 52.0, "armor_power": 1.0, "automatic": false,
 		"heavy": true, "heat": 0.29, "motion_loss": 0.60,
-		"accuracy": [88, 84, 68, 50, 26, 0],
+		"accuracy": [88, 84, 72, 60, 36, 0],
 		"rise": 15.0, "spread": 0.026, "aimed": 0.0165, "moving": 0.067, "hot": 0.048,
 	},
 	{
 		"name": "G43", "role": "semi", "rate": 0.275, "mag": 10, "reserve": 50, "reload": 2.0,
 		"speed": 0.96, "stance": [1.0, 1.08, 1.12, 1.12], "sight_range": NORMAL_SIGHT,
 		"settle": 0.30, "max_range": 48.0, "armor_power": 1.0, "automatic": false,
-		"heat": 0.36, "motion_loss": 0.50, "accuracy": [82, 75, 54, 34, 14, 0],
+		"heat": 0.36, "motion_loss": 0.50, "accuracy": [82, 75, 60, 44, 22, 0],
 		"rise": 12.0, "spread": 0.03, "aimed": 0.019, "moving": 0.06, "hot": 0.05,
 	},
 	{

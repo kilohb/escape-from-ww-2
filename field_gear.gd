@@ -216,7 +216,7 @@ static func hand_item(arms: Node3D, id: String) -> Node3D:
 			_box(held, Vector3.ZERO, Vector3(0.42, 0.212, 0.33), Color("1a7561"))
 			_box(held, Vector3(0, 0.068, 0), Vector3(0.427, 0.029, 0.34), Color("3fab85"))
 			_cross(held, Vector3(0, 0.115, 0), Color("ffefd3"))
-		"grenade", "smoke":
+		"grenade", "flash", "smoke":
 			var shell := MeshInstance3D.new()
 			var can := CylinderMesh.new()
 			can.top_radius = 0.097

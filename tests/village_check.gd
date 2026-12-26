@@ -1,6 +1,7 @@
 extends "res://tests/range_check.gd"
 
 const Battle := preload("res://ai/battle.gd")
+const PLAYER_STOCK := {"medkit": 3, "grenade": 2, "flash": 2, "smoke": 2}
 var formation := Battle.formation_options(OS.get_cmdline_user_args())
 
 func switch_scene(keycode := KEY_F9, click := false) -> void:
@@ -28,8 +29,13 @@ func run() -> void:
 	await switch_scene()
 	var total: int = formation.attack + formation.defend
 	expect(game.village and game.spectating and game.field.units.size() == total, "F9 opens spectator match")
+	expect(game.sounds._track == game.sounds.menu, "Spectator score")
 	expect(game.field.strength == [formation.attack, formation.defend], "Configured attack and defence sizes")
-	check_match("astra", "astra", [formation.attack, formation.defend])
+	var brains: Array = game.field.brains
+	expect(brains.size() == 2 and brains[0] != brains[1] and brains.all(func(b): return b.get_script() == preload("res://ai/brain.gd")), "Each team has its own instance of the unified AI")
+	var commanders: Array = game.field.commanders
+	expect(commanders[0].grenades == 2 and commanders[0].flashes == 1 and commanders[0].smokes == 1
+		and commanders[1].grenades == 1 and commanders[1].flashes == 0 and commanders[1].smokes == 0, "AI keeps side-specific supplies")
 	for unit in game.field.fighters:
 		expect(unit.avatar._role == Battle.Guns.GUNS[unit.weapon].role, "Role icon matches the soldier's weapon")
 	expect(not game.player.visible and not game.marker.visible and not game.veil.visible, "No phantom player in overview")
@@ -69,6 +75,8 @@ func run() -> void:
 	expect(not game.spectating and game.field.fighters.size() == total and game.field.units.size() == total - 1, "Tab replaces one attacker")
 	expect(game.camera.size == 45, "Player view returns to 45 m")
 	expect(game.field.me == game.field.commanders[0] and game.weapon == formation.attack_commander, "Tab takes command with the assigned weapon")
+	expect(game.field.stock == PLAYER_STOCK, "Attacking player carries all three throwables")
+	expect(game.sounds._track == game.sounds.combat, "Joining switches to combat score")
 	expect(game.veil.visible and game.marker.visible and game.player.visible, "Player sight and marker")
 	var start: Vector3 = game.player.position
 	await frames(90)
@@ -79,8 +87,13 @@ func run() -> void:
 	tap(KEY_E)
 	expect(not game.field.equipped, "E stows offhand")
 	tap(KEY_Q)
+	expect(game.field.kit == "grenade", "Q selects frag first")
 	tap(KEY_Q)
-	expect(game.field.kit == "smoke" and game.field.stock.smoke == 1, "Commander can select smoke")
+	expect(game.field.kit == "flash" and game.hud.ITEMS[game.field.kit] == "閃光彈", "Second Q selects flash with its HUD label")
+	tap(KEY_Q)
+	expect(game.field.kit == "smoke", "Third Q selects smoke")
+	tap(KEY_Q)
+	expect(game.field.kit == "medkit", "Fourth Q returns to aid")
 	game.rng.seed = 1939
 	tap(KEY_T)
 	starts = spawn_positions()
@@ -155,7 +168,7 @@ func run() -> void:
 	expect(not game.mirrored and game.formation.approach == "west" and game.scenery.span == Vector2(96, 94) and game.scenery.covers.size() > 14, "Map button restores village and approach")
 	expect(game.field.fighters.any(func(u): return u.side == 1 and u.position.length() < game.scenery.RADIUS), "Garrison already holds the well")
 	expect(game.field.fighters.any(func(u): return u.side == 1 and u.is_lookout and u.position.y >= 3.4), "Lookout starts on the tower")
-	await check_selector()
+	await check_controls()
 	await switch_scene(KEY_F9, true)
 	expect(not game.village and game.field.units.size() == 12, "Return button opens training")
 	tap(KEY_F2)
@@ -163,11 +176,6 @@ func run() -> void:
 	expect(not game.field and game.props.plates.size() == 5, "Range still playable")
 	print("VILLAGE CHECK  %d/%d" % [count - problems.size(), count])
 	await finish_checks()
-
-func check_match(left: String, right: String, sizes: Array) -> void:
-	var scripts: Array = game.field.brains.map(func(b): return b.get_script().resource_path)
-	expect(scripts == ["res://ai/brain_%s.gd" % left, "res://ai/brain_%s.gd" % right]
-		and game.field.strength == sizes, "Active match %s vs %s %s" % [left, right, sizes])
 
 func click_button(code: int, bottom := false) -> void:
 	var buttons: Array = game.hud.battle_buttons().filter(func(b): return b[0] == code)
@@ -178,60 +186,41 @@ func click_button(code: int, bottom := false) -> void:
 	shoot(true)
 	shoot(false)
 
-func check_selector() -> void:
-	var ids: Array = game.brain_names
-	expect(ids.front() == "astra" and "neon" in ids and "base" not in ids, "Astra first, discover inherited brains and exclude base")
-	if ids.size() < 2:
-		return
-	var next := [ids[1], ids[2 % ids.size()], ids[3 % ids.size()]]
+func check_controls() -> void:
+	var buttons: Array = game.hud.battle_buttons()
+	expect(buttons.size() == 7 and buttons.all(func(b): return b[1].position.y == 20), "Map, route, size, both join actions, restart and return fit in one row")
 	var sizes := [formation.attack, formation.defend]
-	for step in range(1, ids.size() + 1):
-		tap(KEY_BRACKETRIGHT)
-		check_match("astra", ids[step % ids.size()], sizes)
-	var previous = game.field
-	tap(KEY_BRACKETLEFT)
-	expect(game.field != previous and game.field.remaining == Battle.LIMIT, "Selection restarts immediately")
-	check_match(next[0], "astra", sizes)
-	tap(KEY_BACKSLASH)
-	check_match("astra", next[0], sizes)
-	tap(KEY_BRACKETRIGHT)
-	check_match("astra", next[1], sizes)
 	var presets := [[5, 5], [6, 5], [8, 5], [10, 5]]
 	for i in presets.size():
 		tap(KEY_EQUAL)
 		sizes = presets[(presets.find(sizes) + 1) % presets.size()]
-		check_match("astra", next[1], sizes)
-	click_button(KEY_BRACKETLEFT)
-	check_match(next[0], next[1], sizes)
-	click_button(KEY_BACKSLASH)
-	check_match(next[1], next[0], sizes)
-	click_button(KEY_BRACKETRIGHT)
-	check_match(next[1], next[1], sizes)
-	click_button(KEY_BRACKETLEFT)
-	check_match(next[2], next[1], sizes)
+		expect(game.field.strength == sizes, "Keyboard cycles squad sizes")
+	var previous = game.field
 	click_button(KEY_EQUAL)
+	var selector: Vector2 = game.mouse
 	sizes = presets[(presets.find(sizes) + 1) % presets.size()]
-	check_match(next[2], next[1], sizes)
+	expect(game.field != previous and game.field.strength == sizes and game.field.remaining == Battle.LIMIT, "Click starts a fresh match with the next preset")
 	previous = game.field
 	click_button(KEY_T)
+	expect(game.sounds.click.playing, "Click survives restart")
 	expect(game.field != previous, "Top restart button creates a fresh match")
-	check_match(next[2], next[1], sizes)
+	game.field._raise_alarm(Vector3.LEFT * 8)
+	expect(game.sounds.alert.playing, "First garrison alarm plays a cue")
+	expect(game.field.strength == sizes, "Restart keeps squad size")
 	if DisplayServer.get_name() != "headless":
 		expect(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Spectator cursor visible")
-	var attack: Vector2 = game.hud.battle_buttons()[1][1].get_center()
 	for toggle in [KEY_F1, KEY_TAB]:
 		tap(toggle)
 		if toggle == KEY_TAB and DisplayServer.get_name() != "headless":
 			expect(Input.mouse_mode == Input.MOUSE_MODE_HIDDEN, "Player cursor hidden")
 		previous = game.field
-		tap(KEY_BRACKETRIGHT)
-		aim_screen(attack)
+		tap(KEY_EQUAL)
+		aim_screen(selector)
 		shoot(true)
 		shoot(false)
-		expect(game.field == previous, "Selector disabled while paused or playing")
-		check_match(next[2], next[1], sizes)
+		expect(game.field == previous and game.field.strength == sizes, "Selector disabled while paused or playing")
 		tap(toggle)
-		check_match(next[2], next[1], sizes)
+		expect(game.field.strength == sizes, "Pause and Tab keep squad size")
 	click_button(game.hud.JOIN_ATTACK)
 	expect(game.field.me == game.field.commanders[0] and game.hud.battle_buttons().size() == 1 and not game.tapped, "Switch back to attack without firing")
 	click_button(KEY_TAB)
@@ -239,11 +228,12 @@ func check_selector() -> void:
 	game.field.remaining = 0.01
 	await frames(3)
 	expect(game.field.winner == 1, "Time limit shows rematch controls")
+	expect(game.sounds.alert.playing and game.sounds._track == game.sounds.menu, "Result cue and spectator score")
 	await picture("result")
 	click_button(KEY_T, true)
 	expect(game.field.winner < 0, "Bottom rematch starts a new battle")
 	await switch_scene(KEY_F10)
-	check_match(next[2], next[1], sizes)
+	expect(game.field.strength == sizes, "Map change keeps squad size")
 
 func check_defender() -> void:
 	click_button(game.hud.JOIN_DEFEND)
@@ -252,7 +242,7 @@ func check_defender() -> void:
 	expect(f.me == f.commanders[1] and f.me.team == "player" and not game.shots, "Join as defending commander without firing")
 	expect(f.snapshot(1).squad[0].manual and not f.snapshot(0).squad[0].manual, "Only the defender hands off AI control")
 	expect(f.units.all(func(u): return u.team == ("ally" if u.side == 1 else "enemy")), "Defenders are friendly in player view")
-	expect(f.stock.grenade == 1 and f.stock.smoke == 0 and game.weapon == formation.defend_commander, "Defender equipment")
+	expect(f.stock == PLAYER_STOCK and game.weapon == formation.defend_commander, "Defending player also carries all three throwables")
 	expect(game.player.position == f.me.position and (game.weapon != 4 or f.me.position == f.map.lookout_pos), "Commander body matches the actual post")
 	aim_screen(root.get_visible_rect().size * Vector2(0.21, 0.41))
 	await frames(50)
@@ -264,6 +254,9 @@ func check_defender() -> void:
 	var enemy: Battle.Fighter = f.commanders[0]
 	var ally: Battle.Fighter = f.fighters[formation.attack + 1]
 	game.player.position = Vector3(0, 0, 30)
+	# Move the view off the tower too, before checking this lane on the first tick.
+	game.player.reset_physics_interpolation()
+	game._move_camera(0.0)
 	enemy.position = Vector3(-7, 0, 30)
 	ally.position = Vector3(2, 0, 30)
 	aim_screen(root.get_visible_rect().size * Vector2(0.18, 0.5))

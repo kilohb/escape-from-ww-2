@@ -10,9 +10,11 @@ func fresh() -> void:
 
 func run() -> void:
 	game = preload("res://range.tscn").instantiate()
+	game.pause_on_focus_loss = false
 	root.add_child(game)
 	await frames(5)
 	var f = game.field
+	expect(game.sounds._track == game.sounds.menu, "Quiet opening score before training starts")
 	expect(f.units.size() == 12 and not game.props.plates[0].is_visible_in_tree(), "Drill launches with extended sentries and no steel targets")
 	expect(f.units[0].time_left == 30 and f.exp == 0 and f.rp == 0, "No penalty during first look")
 	var ally = f.units[0]
@@ -21,12 +23,14 @@ func run() -> void:
 	shoot(true)
 	await frames(40)
 	expect(f.progress > 0 and f.stock.medkit == 3 and f.exp == 0, "Partial aid is not charged or rewarded")
+	expect(game.sounds._track == game.sounds.combat, "Starting live training switches to combat score")
 	shoot(false)
 	await frames(3)
 	expect(f.progress == 0 and ally.condition == "down", "Releasing cancels aid")
 	shoot(true)
 	await frames(95)
 	expect(ally.condition == "ready" and f.units[6].condition == "ready" and f.stock.medkit == 2, "One kit revives both allies")
+	expect(game.sounds.alert.playing, "One alert after successful aid")
 	expect(f.exp == 100 and f.rp == 50 and game.ammo[0] == 5, "Separate aid payout per friendly, no bullets consumed")
 	await frames(98)
 	expect(f.exp == 100 and f.rp == 50 and f.stock.medkit == 2, "Holding aid cannot farm")
@@ -60,7 +64,7 @@ func run() -> void:
 	await frames(37)
 	point(enemy.avatar.body_center())
 	await frames(2)
-	expect(game.blocked, "Downed enemy is now protected by sandbags")
+	expect(enemy.visible and game.blocked, "Downed enemy stays visible and protected by sandbags")
 	game.player.position = Vector3(2.9, 0, 3.1)
 	await frames(15)
 	point(enemy.avatar.body_center())
@@ -129,6 +133,8 @@ func run() -> void:
 	await frames(130)
 	shoot(false)
 	expect(f.units[2].condition == "down" and f.stock.medkit == 3, "No treatment through cover")
+	f._burst(f.me.position + Vector3.UP * 0.11, "grenade")
+	expect(f.me.condition == "dead" and f.units[2].condition == "down", "Sandbags still block a point-blank blast")
 	await fresh()
 	f = game.field
 	tap(KEY_Q)
@@ -157,14 +163,35 @@ func run() -> void:
 	tap(KEY_Q)
 	tap(KEY_Q)
 	enemy = f.units[3]
+	await track(enemy.position)
+	expect(f.kit == "flash" and f.stock.flash == 2 and game.avatar._held.get_child_count() > 0, "Q equips a visible flashbang")
+	f.medic.position = f.target_point + Vector3.RIGHT * 4.05
+	expect(f.safe_throw(f.target_point, f.me) and f.throw_blocked, "Flash preview protects allies beyond frag safety range")
+	shoot(true)
+	shoot(false)
+	await frames(3)
+	expect(f.stock.flash == 2 and f.notice.contains("友軍"), "Rejected flash keeps both charges")
+	f.medic.position.x += 1.0
+	shoot(true)
+	shoot(false)
+	await frames(90)
+	expect(f.stock.flash == 1 and enemy.condition == "stun" and f.exp == 0, "Player flash stuns without kill")
+	await fresh()
+	f = game.field
+	for i in 3:
+		tap(KEY_Q)
+	enemy = f.units[3]
 	point(enemy.position)
 	await frames(3)
-	expect(f.kit == "smoke" and f.stock.smoke == 1 and enemy.visible, "Smoke ready, clear lane")
+	expect(f.kit == "smoke" and f.stock.smoke == 2 and enemy.visible, "Smoke ready, clear lane")
 	shoot(true)
 	shoot(false)
 	await frames(120)
-	expect(f.stock.smoke == 0 and f.thrower.smokes.size() == 1 and enemy.condition == "ready", "Smoke consumes one canister without injury")
-	expect(f.throw_blocked, "Empty throw slot marks the preview unavailable")
+	expect(f.stock.smoke == 1 and f.thrower.smokes.size() == 1 and enemy.condition == "ready", "Smoke consumes one canister without injury")
+	shoot(true)
+	shoot(false)
+	await frames(40)
+	expect(f.stock.smoke == 0 and game.cooldown <= 0 and f.throw_blocked, "Empty throw slot marks the preview unavailable")
 	point(enemy.avatar.head_center())
 	await frames(3)
 	expect(not enemy.visible and enemy.get_rid() in f.unseen and not game.on_target, "Concealed enemy does not leak aiming feedback")
@@ -187,8 +214,18 @@ func run() -> void:
 	expect(different == 0, "Smoke quarters the physical shot probability")
 	tap(KEY_Q)
 	expect(f.kit == "medkit", "Smoke cycles back to aid")
-	f._burst(enemy.position, "flash")
-	expect(enemy.condition == "stun" and f.exp == 0, "Flash stuns without kill")
+	await fresh()
+	f = game.field
+	game.player.position = f.BRUSH + Vector3.LEFT * 0.8
+	enemy = f.units[8]
+	enemy.alert = true
+	await frames(3)
+	enemy.position = f.me.position + Vector3.RIGHT * 12.1
+	f._guard(enemy)
+	expect(enemy.fire_delay == 0, "Grass conceals a player beyond 12 m")
+	enemy.position = f.me.position + Vector3.RIGHT * 12
+	f._guard(enemy)
+	expect(enemy.fire_delay > 0, "An alert guard sees into grass at 12 m")
 	await fresh()
 	f = game.field
 	f.me.hit(true, false)

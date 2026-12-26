@@ -9,6 +9,7 @@ var side: int
 var slot: int
 var is_lookout := false
 var grenades: int
+var live_grenades: Array[Vector3] = []
 var flashes := 0
 var flash_cd := 0.0
 var grenade_cd := 0.0
@@ -136,10 +137,10 @@ func follow(dt: float, target: Vector3, firing: bool) -> void:
 	_peek(dt, request, forced or (not request and stance == "crouch"))
 	crouched = phase != Peek.FIRE and (forced or stance == "crouch" or request or phase != Peek.COVER)
 	avatar.crawling = stance == "prone" and not crouched and phase == Peek.COVER
-	var speed := 1.05 if avatar.crawling else (2.1 if crouched else 4.55)
+	var speed := CRAWL_SPEED if avatar.crawling else (CROUCH_SPEED if crouched else RUN_SPEED)
 	if condition == "down" and grace <= 0 and aid_pos.is_finite():
 		var stalls := nav.stalls
-		nav.steer(aid_pos, WOUNDED_SPEED)
+		nav.steer(aid_pos, CRAWL_SPEED)
 		if nav.stalls > stalls:
 			aid_pos = position
 	else:

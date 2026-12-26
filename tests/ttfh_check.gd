@@ -5,7 +5,7 @@ extends SceneTree
 const WeaponData := preload("res://weapon_data.gd")
 const N := 10000
 const SEED := 1939
-const CSV := "res://.godot/ttfh-alpha-02g3.csv"
+const CSV := "res://.godot/ttfh-alpha-02g4.csv"
 const DISTANCES := [5, 10, 15, 20, 30, 45, 60]
 # Firing interval, magazine, reload, settle, range, armour power, speed, heat and motion loss.
 const SPECS := [
@@ -18,8 +18,8 @@ const SPECS := [
 	[0.17, 8, 1.3, 0.10, 25.0, 1.0, 1.0, 0.24, 0.15],
 ]
 const ANCHORS := [
-	{5: 88, 10: 84, 20: 68, 30: 50, 45: 26, 60: 0},
-	{5: 82, 10: 75, 20: 54, 30: 34, 45: 14, 60: 0},
+	{5: 88, 10: 84, 20: 72, 30: 60, 45: 36, 60: 0},
+	{5: 82, 10: 75, 20: 60, 30: 44, 45: 22, 60: 0},
 	{5: 68, 10: 46, 20: 18, 30: 5, 45: 0},
 	{5: 74, 10: 52, 12: 42.8, 16: 24.4, 20: 0},
 	{5: 82, 10: 84, 20: 86, 30: 88, 45: 80, 60: 66, 80: 46},

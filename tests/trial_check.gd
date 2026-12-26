@@ -69,7 +69,7 @@ func run() -> void:
 	aim_screen(root.get_visible_rect().size * Vector2(0.5,0.24))
 	await frames(30)
 	await lane(10, 0.84)
-	await lane(20, 0.68)
+	await lane(20, 0.72)
 	expect(f.trial_chance(10, true) > f.trial_chance(20, true), "Distance matters")
 	game.heat = 1
 	expect(f.trial_chance(20, true) < 0.5, "Heat affects the one roll")

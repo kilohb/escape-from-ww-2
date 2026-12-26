@@ -68,6 +68,15 @@ func check_shadow(scout) -> void:
 	await picture("house_shadow")
 	var sample := Vector3(18.95,0,-14.1)
 	var shaded := brightness(sample)
+	var roof := Vector3(16.6, 3.2, -6.5)
+	var daylight := brightness(roof)
+	aim_screen(root.get_visible_rect().size * Vector2(0.60, 0.5))
+	await frames(24)
+	expect(not scout.visible and game.sight_direction().dot(roof - game.player.position) < 0, "Roof behind player, sentry still hidden")
+	if DisplayServer.get_name() != "headless":
+		var dim := brightness(roof)
+		print("Roof shaded / clear: ", dim, " / ", daylight)
+		expect(dim > daylight * 0.90, "Roof retains daylight outside sight")
 	game.player.position = Vector3(24,0,-10)
 	await frames(4)
 	await track(scout.avatar.body_center())
@@ -76,7 +85,7 @@ func check_shadow(scout) -> void:
 	if DisplayServer.get_name() != "headless":
 		var lit := brightness(sample)
 		print("House ground shaded / clear: ", shaded, " / ", lit)
-		expect(shaded < lit * 0.96 and shaded > lit * 0.70, "House shadow stays distinct in daylight")
+		expect(shaded < lit * 0.80 and shaded > lit * 0.60, "Charcoal house shadow preserves ground detail")
 
 func check_smoke(scout) -> void:
 	var start := Vector3(-15, 0, -19)
@@ -101,7 +110,7 @@ func check_smoke(scout) -> void:
 	if DisplayServer.get_name() != "headless":
 		var shaded := brightness(behind)
 		print("Smoke ground shaded / clear: ", shaded, " / ", clear)
-		expect(shaded < clear * 0.95 and shaded > clear * 0.5, "Smoke dims the ground behind it in daylight")
+		expect(shaded < clear * 0.80 and shaded > clear * 0.60, "Smoke casts the same charcoal shade as solid cover")
 		expect(absf(brightness(beside) - flank) < 0.025, "Outside the smoke fan, daylight stays unchanged")
 	await frames(660)
 	mask = game.shade.get_shader_parameter("smokes")

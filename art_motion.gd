@@ -1,5 +1,7 @@
 extends Node3D
 
+signal footfall(landing: bool)
+
 const Gear := preload("res://field_gear.gd")
 # B proportions redistribute the helmet's lost height to the articulated legs.
 const HEAD_SCALE := 0.88
@@ -160,6 +162,8 @@ func move_dive(body: CharacterBody3D, dt: float) -> bool:
 		return false
 	var step := clampf(dive_left - RECOVERY, 0, dt)
 	dive_left = maxf(0, dive_left - dt)
+	if step > 0 and dive_left <= RECOVERY:
+		footfall.emit(true)
 	if dive_left < 0.00001:
 		dive_left = 0
 	# Only the model arcs. Keep the sliding body on the ground against low walls.
@@ -203,7 +207,10 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 	var run := smoothstep(3.0, 4.5, speed)
 	var stride := minf(speed / 3.6, 1.0)
 	var backwards := local_velocity.z > 0.0
-	_phase += delta * minf(speed * 3.8, 17.0) * (-1.0 if backwards else 1.0)
+	var last_phase := _phase
+	_phase += delta * speed * 3.8 * (-1.0 if backwards else 1.0)
+	if not crawling and not prone and cos(last_phase) * cos(_phase) < 0:
+		footfall.emit(false)
 	var facing := -local_velocity if backwards else local_velocity
 	var target_yaw := atan2(-facing.x, -facing.z) if speed > 0.1 else 0.0
 	_yaw = rotate_toward(_yaw, target_yaw, delta * 13.0)

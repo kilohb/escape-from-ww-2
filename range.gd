@@ -6,15 +6,14 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 02G.3"
-const Brain := preload("res://ai/brain_base.gd")
+const VERSION := "ALPHA 02G.6"
 const Battle := preload("res://ai/battle.gd")
 const PRESETS := [5, 6, 8, 10]
 const Props := preload("res://range_props.gd")
 const VIEW_WIDTH := 45.0
-const LOOK_AHEAD := 11.0
-const PAN_EDGE := 0.92
-const PAN_SPEED := 18.0
+const LOOK_RADIUS := 33.0
+const PAN_EDGE := 0.65
+const SCOPE_SPEED := 22.0
 
 var player := CharacterBody3D.new()
 var marker := Node3D.new()
@@ -22,14 +21,12 @@ var avatar := preload("res://art_motion.gd").new()
 @export var village := false
 static var mirrored := false
 static var player_side := 0
-static var lineup := ["astra", "astra"]
 static var formation := {}
-var brain_names: Array[String] = []
 var spectating := false
 var scenery
 var props: Props
 var camera := Camera3D.new()
-var sounds := preload("res://weapon_audio.gd").new()
+@onready var sounds := get_node("/root/WeaponAudio")
 var listener := AudioListener3D.new()
 var veil := MeshInstance3D.new()
 var shade := ShaderMaterial.new()
@@ -64,6 +61,7 @@ var hit_time := 0.0
 var flash_time := 0.0
 var trigger := false
 var tapped := false
+var _hold_pan := false
 var aim := Vector3.ZERO
 var origin := Vector3.ZERO
 var aim_dir := Vector3.FORWARD
@@ -83,11 +81,13 @@ var difficulty := 1
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Only interpolate the soldier. The camera follows its rendered position.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	player.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	DisplayServer.window_set_title("ESCAPE FROM WW2   /   " + VERSION)
 	_lighting()
 	spectating = village
 	if village:
-		_discover_brains()
 		if formation.is_empty():
 			formation = Battle.formation_options(OS.get_cmdline_user_args())
 			if formation.is_empty():
@@ -100,7 +100,8 @@ func _ready() -> void:
 		props = Props.new()
 		add_child(props)
 	add_child(player)
-	add_child(sounds)
+	avatar.footfall.connect(func(landing: bool):
+		sounds.footstep(crouching or Input.is_key_pressed(KEY_SHIFT), landing))
 	# Positional fire follows the soldier, independent of the camera pan.
 	player.add_child(listener)
 	listener.position.y = avatar.STANDING_BORE
@@ -200,7 +201,13 @@ func sight_range() -> float:
 	var reach: float = WeaponData.GUNS[weapon].sight_range
 	return reach if extended else minf(WeaponData.NORMAL_SIGHT, reach)
 
-func _move_camera(dt: float) -> void:
+func _process(dt: float) -> void:
+	if paused or spectating or (village and field.winner >= 0):
+		return
+	_move_camera(dt, player.get_global_transform_interpolated().origin)
+	hud.queue_redraw()
+
+func _move_camera(dt: float, feet := player.position) -> void:
 	var size := get_viewport().get_visible_rect().size
 	# Measure from the fixed screen centre, so a stationary cursor cannot drift.
 	var offset := mouse - size * 0.5
@@ -209,34 +216,33 @@ func _move_camera(dt: float) -> void:
 	var armed: bool = avatar.dive_left <= 0 and (not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting))
 	var optics: bool = WeaponData.GUNS[weapon].sight_range > WeaponData.NORMAL_SIGHT
 	var settled: bool = armed and stance_motion <= 0 and optics
-	# Vector2 rounds the exact 0.92 boundary slightly upward.
+	# The middle of the screen holds aim. The outer band steers in either direction.
 	var glide := settled and pointer_seen and extent > PAN_EDGE and not is_equal_approx(extent, PAN_EDGE)
-	# A step breaks the lock. Settling again mid-return must not park the camera.
-	extended = glide or (settled and extended and pan.length_squared() > 0.25)
+	extended = settled and (glide or extended)
 	# Use raw mouse displacement, never reticle recoil or the moving player pixel.
 	observing = pointer_seen and armed and (extent > 0.50 or extended)
 	var ground := Vector3(offset.x, 0, offset.y / sin(deg_to_rad(PITCH))) * camera.size / size.x
-	if glide:
-		# Bring the farthest target inside the lock zone for fine aim.
-		ground *= PAN_EDGE / extent
+	if glide and not tapped and not _hold_pan:
+		# Translate the current view, so small corrections never pull it across the map.
+		var speed := SCOPE_SPEED * smoothstep(PAN_EDGE, 1.0, extent)
+		var half_depth := camera.size * 0.5 * minf(1.0, size.y / size.x / sin(deg_to_rad(PITCH)))
+		pan = (pan + ground.normalized() * speed * dt).limit_length(sight_range() - 0.5 * half_depth)
+	elif not extended and armed and pointer_seen and (not optics or stance_motion < 1.0):
+		# The corners already show more ground. Add only the missing distance.
+		var edge_dist := ground.length() / maxf(extent, 0.00001)
 		var direction := ground.normalized()
-		# Leave room for the head and reticle, plus the HUD when looking down.
-		var margin := 0.5 + maxf(0, direction.z) * 2.0
-		var target := direction * maxf(0, sight_range() + margin - ground.length())
-		pan = pan.move_toward(target, PAN_SPEED * dt)
-	elif not optics and armed and pointer_seen:
-		# Ease to a fixed offset. Keep the clicked ray still on the firing tick.
-		var lead := ground.normalized() * (LOOK_AHEAD * minf(extent, 1.0))
-		# Leave the boots above the HUD even on ultrawide displays.
-		var depth := (size.y * 0.5 - 120.0) * camera.size / size.x / sin(deg_to_rad(PITCH))
-		lead.z = clampf(lead.z, -depth, depth)
-		if not tapped:
-			pan = pan.move_toward(lead, clampf(pan.distance_to(lead) * 12.0, 0.1, PAN_SPEED) * dt)
+		# The gap between item and armour readouts leaves extra room straight ahead.
+		var margin := 64.0 + 40.0 * smoothstep(0, 0.12, absf(direction.x))
+		var depth := (size.y * 0.5 - margin) * camera.size / size.x / sin(deg_to_rad(PITCH))
+		var reach := minf(maxf(0, LOOK_RADIUS - edge_dist), depth / maxf(absf(direction.z), 0.001))
+		if not tapped and not _hold_pan:
+			var lead := direction * (reach * minf(extent, 1.0))
+			pan = pan.lerp(lead, 1.0 - exp(-11.0 * dt))
 	elif not extended:
-		pan = pan.move_toward(Vector3.ZERO, PAN_SPEED * dt)
-	marker.position = player.position
+		pan = pan.lerp(Vector3.ZERO, 1.0 - exp(-16.0 * dt))
+	marker.position = feet
 	marker.scale = Vector3.ONE * maxf(1.0, 20.0 * camera.size / size.x)
-	camera.position = player.position + Vector3.UP * avatar.STANDING_BORE + camera.basis.z * 32.0 + pan
+	camera.position = feet + Vector3.UP * avatar.STANDING_BORE + camera.basis.z * 32.0 + pan
 
 func reticle() -> Vector2:
 	var point := mouse
@@ -268,25 +274,6 @@ func _shade_terrain() -> void:
 		_smoke_mask[i] = Vector4(p.x, p.z, clouds[i].radius, 1.0)
 	shade.set_shader_parameter("smokes", _smoke_mask)
 
-func _discover_brains() -> void:
-	var files := ResourceLoader.list_directory("res://ai")
-	files.sort()
-	for file in files:
-		if not file.match("brain_*.gd") or file == "brain_base.gd":
-			continue
-		var script := load("res://ai/" + file) as Script
-		if not script or not script.can_instantiate():
-			continue
-		var base := script.get_base_script()
-		while base and base != Brain:
-			base = base.get_base_script()
-		if base:
-			var id := file.get_basename().trim_prefix("brain_")
-			brain_names.insert(0 if id == "astra" else brain_names.size(), id)
-	for side in 2:
-		if lineup[side] not in brain_names:
-			lineup[side] = brain_names[0]
-
 func _battle_action(key: int) -> bool:
 	if key == KEY_F9:
 		mirrored = false
@@ -310,15 +297,10 @@ func _battle_action(key: int) -> bool:
 	elif key == hud.ROUTE:
 		var next := (Battle.APPROACHES.find(formation.approach) + 1) % Battle.APPROACHES.size()
 		formation.approach = Battle.APPROACHES[next]
-	elif key == KEY_BACKSLASH:
-		lineup.reverse()
 	elif key == KEY_EQUAL:
 		var index := PRESETS.find(formation.attack) if formation.defend == 5 else -1
 		formation.attack = PRESETS[(index + 1) % PRESETS.size()]
 		formation.defend = 5
-	elif key in [KEY_BRACKETLEFT, KEY_BRACKETRIGHT]:
-		var side := int(key == KEY_BRACKETRIGHT)
-		lineup[side] = brain_names[(brain_names.find(lineup[side]) + 1) % brain_names.size()]
 	else:
 		return false
 	switch_mode(true)
@@ -331,6 +313,10 @@ func _input(e: InputEvent) -> void:
 		if village and field.winner >= 0:
 			hud.queue_redraw()
 	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode == KEY_M:
+			sounds.toggle_music()
+			hud.queue_redraw()
+			return
 		if e.keycode == KEY_ESCAPE or e.keycode == KEY_F1:
 			_pause(not paused)
 			return
@@ -384,7 +370,8 @@ func _input(e: InputEvent) -> void:
 			return
 		match e.keycode:
 			KEY_X:
-				if player.velocity.length() > 2.2 and avatar.can_dive(player):
+				var slow := Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_SHIFT)
+				if not slow and player.velocity.length() > 3.0 and avatar.can_dive(player):
 					avatar.dive(player.velocity)
 					tapped = false
 					trigger = false
@@ -411,6 +398,7 @@ func _input(e: InputEvent) -> void:
 			for button in hud.battle_buttons():
 				if button[1].has_point(e.position):
 					_battle_action(button[0])
+					sounds.click.play()
 					return
 		if spectating or (village and field.winner >= 0):
 			return
@@ -502,20 +490,20 @@ func switch_mode(active: bool) -> void:
 		veil.visible = not spectating
 		field = Battle.new()
 		add_child(field)
-		var teams := lineup.map(func(id): return load("res://ai/brain_%s.gd" % id).new())
-		field.start(scenery, teams, rng.randi(), self, formation)
+		field.start(scenery, rng.randi(), self, formation)
 		_update_cursor()
 		camera.size = VIEW_WIDTH
 		if spectating:
 			var screen := get_viewport().get_visible_rect().size
 			# Reserve space for the north approach below the spectator controls.
-			var height := screen.y if mirrored else screen.y - 190.0
+			var height := screen.y if mirrored else screen.y - 144.0
 			camera.size = maxf(scenery.span.x + 2, (scenery.span.y + 2) * sin(deg_to_rad(PITCH)) * screen.x / height)
 			player.position = Vector3.ZERO
 			camera.position = scenery.midpoint + camera.basis.z * 48.0
 			if not mirrored:
-				camera.position += camera.basis.y * (49.0 * camera.size / screen.x)
+				camera.position += camera.basis.y * (24.0 * camera.size / screen.x)
 		else:
+			player.reset_physics_interpolation()
 			_move_camera(1.0)
 		return
 	props.set_long_range(long_range)
@@ -531,6 +519,7 @@ func switch_mode(active: bool) -> void:
 
 func restart(moving: bool) -> void:
 	sounds.reset()
+	sounds.music(village and not spectating)
 	avatar.stop_dive()
 	avatar.dive_cd = 0
 	moving_targets = moving
@@ -548,6 +537,7 @@ func restart(moving: bool) -> void:
 		mark.queue_free()
 	impacts.clear()
 	player.position = SPAWN
+	player.reset_physics_interpolation()
 	player.velocity = Vector3.ZERO
 	ammo.clear()
 	reserve.clear()
@@ -566,6 +556,7 @@ func restart(moving: bool) -> void:
 	flash_time = 0
 	trigger = false
 	tapped = false
+	_hold_pan = false
 	_move_camera(1.0)
 
 func _physics_process(dt: float) -> void:
@@ -587,18 +578,18 @@ func _physics_process(dt: float) -> void:
 	if field and field.me.condition != "ready":
 		avatar.crawling = false
 	crouching = Input.is_key_pressed(KEY_CTRL) and not avatar.crawling and (not field or field.me.condition == "ready")
-	var speed := 2.55 if Input.is_key_pressed(KEY_SHIFT) else 4.55
+	var speed := 3.1 if Input.is_key_pressed(KEY_SHIFT) else Soldier.RUN_SPEED
 	if crouching:
-		speed = 2.1
+		speed = Soldier.CROUCH_SPEED
 	elif avatar.crawling and _auto_prone == 0:
-		speed = 1.05
+		speed = Soldier.CRAWL_SPEED
 	var gun: Dictionary = WeaponData.GUNS[weapon]
 	if not field or not field.equipped:
 		speed *= gun.get("speed", 1.0)
 	if kick > 0:
 		speed *= 0.91 if gun.automatic else 0.64
 	if field and field.me.condition != "ready":
-		speed = Soldier.WOUNDED_SPEED if field.me.condition == "down" else 0.0
+		speed = Soldier.CRAWL_SPEED if field.me.condition == "down" else 0.0
 	var diving := avatar.move_dive(player, dt)
 	if not diving and (not field or not field.move_vault(dt, direction)):
 		player.velocity = direction * speed
@@ -626,7 +617,8 @@ func _physics_process(dt: float) -> void:
 	if stance_motion < 0.00001:
 		stance_motion = 0.0
 	kick = move_toward(kick, 0, dt * 6.3)
-	_move_camera(dt)
+	if stance_motion > 0:
+		extended = false
 	if not finished and not field:
 		if shots > 0:
 			elapsed += dt
@@ -661,8 +653,8 @@ func _physics_process(dt: float) -> void:
 		field.act(dt)
 		if village and field.winner >= 0:
 			_update_cursor()
+	_hold_pan = tapped
 	tapped = false
-	hud.queue_redraw()
 
 func _aim_at_cursor(dt: float) -> void:
 	var pixel := reticle()

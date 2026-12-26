@@ -3,7 +3,7 @@ extends Node3D
 const Soldier := preload("res://field_unit.gd")
 const Climb := preload("res://field_climb.gd")
 const Throw := preload("res://field_throw.gd")
-const KITS := ["medkit", "grenade", "smoke"]
+const KITS := ["medkit", "grenade", "flash", "smoke"]
 const HIT_MASK := Soldier.NPC | Soldier.PRONE
 const AID_RADIUS := 2.2
 const NEAR_SIGHT := 3.8
@@ -22,7 +22,7 @@ var notice := ""
 var notice_left := 0.0
 var kit := "medkit"
 var equipped := false
-var stock := {"medkit": 3, "grenade": 2, "smoke": 1}
+var stock := {"medkit": 3, "grenade": 2, "flash": 2, "smoke": 2}
 var progress := 0.0
 var patients: Array[Soldier] = []
 var aid_held := false
@@ -30,7 +30,8 @@ var medic_time := 0.0
 var target_point := Vector3.ZERO
 var throw_blocked: bool:
 	get:
-		return stock[kit] == 0 or game.cooldown > 0 or (kit == "grenade" and not safe_throw(target_point, me))
+		return stock[kit] == 0 or game.cooldown > 0 or (
+			kit in ["grenade", "flash"] and not safe_throw(target_point, me, kit == "flash"))
 var thrower := Throw.new()
 var melee_pending := false
 var started := false
@@ -38,7 +39,6 @@ var swing_left := 0.0
 var toss_left := 0.0
 const VAULT_SECONDS := 0.90
 const VAULT_HEIGHT := 1.24
-const PEEK_REACH := 2.6
 var vault_hint := ""
 var vault_pending := false
 var vaulting := false
@@ -55,7 +55,8 @@ func _start_thrower() -> void:
 	add_child(thrower)
 	thrower.burst.connect(_burst)
 	if game:
-		thrower.landed.connect(game.sounds.grenade_landed)
+		thrower.landed.connect(game.sounds.grenade_landed.unbind(1))
+		thrower.smoking.connect(game.sounds.explosion.bind("smoke"))
 
 func setup(controller, armor: int, mode: int) -> void:
 	game = controller
@@ -160,12 +161,11 @@ func _find_vault(direction: Vector3) -> bool:
 	# Plant the gloves on the top edge. The wooden rail sits just off its posts.
 	var along := clampf(rail.to_local(feet).x, -panel.size.x * 0.5 + 0.42, panel.size.x * 0.5 - 0.42)
 	_grip = rail.to_global(Vector3(along, panel.size.y, 0.084 if panel.size.z < 0.3 else 0.0))
-	# Flat training ground. Check the whole corridor, including prone casualties,
-	# the landing and clearance overhead. Only this one rail can be crossed.
+	# Check static clearance along the whole arc, not soldiers on either side.
 	_clearance.size = Vector3(hull.radius * 2, hull.height + VAULT_HEIGHT, feet.distance_to(_landing) + hull.radius * 2)
 	_passage.shape = _clearance
 	_passage.transform = Transform3D(rail.global_basis, feet.lerp(_landing, 0.5) + Vector3.UP * _clearance.size.y * 0.5)
-	_passage.collision_mask = player.collision_mask | Soldier.PRONE
+	_passage.collision_mask = 1
 	_passage.exclude = [rail.get_rid()]
 	return true
 
@@ -253,7 +253,9 @@ func advance(dt: float, moving: bool) -> void:
 	notice_left = maxf(0, notice_left - dt)
 	if notice_left == 0:
 		notice = ""
-	started = started or moving or game.trigger or game.tapped or melee_pending
+	if not started and (moving or game.trigger or game.tapped or melee_pending):
+		started = true
+		game.sounds.music(true)
 	if started:
 		for unit in units:
 			unit.tick(dt)
@@ -299,7 +301,7 @@ func interact(dt: float) -> void:
 		_treat(dt)
 	elif game.tapped:
 		if throw_blocked:
-			say("落點 4 米內有友軍", 0.9)
+			say("落點太近友軍", 0.9)
 			return
 		thrower.launch(game.origin, desired, kit)
 		stock[kit] -= 1
@@ -317,20 +319,23 @@ func _ground_aim() -> Vector3:
 				return point
 	return start - dir * (start.y / dir.y)
 
-func _clear(a: Vector3, b: Vector3, peek := false) -> bool:
+func _clear(a: Vector3, b: Vector3, vision := false) -> bool:
+	if vision and thrower.obscured(a, b):
+		return false
 	var ray := PhysicsRayQueryParameters3D.create(a, b, 1)
 	ray.hit_from_inside = true
 	var space := get_world_3d().direct_space_state
 	var hit := space.intersect_ray(ray)
-	if peek and hit and hit.collider.is_in_group("vault_fence") and a.distance_to(hit.position) <= PEEK_REACH:
-		# The player can watch over one nearby rail. Shots, AI, grenades and
-		# treatment still check solid cover, as does any wall behind this rail.
-		ray.exclude = [hit.collider.get_rid()]
-		return space.intersect_ray(ray).is_empty()
+	# Only spotting skips rails. Keep testing for solid walls behind them.
+	while vision and hit and hit.collider.is_in_group("vault_fence"):
+		ray.exclude += [hit.rid]
+		hit = space.intersect_ray(ray)
 	return hit.is_empty()
 
-func _sight_clear(a: Vector3, b: Vector3, peek := false) -> bool:
-	return not thrower.obscured(a, b) and _clear(a, b, peek)
+func _vision_clear(eye: Vector3, target: Soldier, distance: float, scoped := false) -> bool:
+	if distance > 12.0 and not scoped and game and not game.village and target.position.distance_squared_to(BRUSH) < 1.25 * 1.25:
+		return false
+	return _clear(eye, target.avatar.head_center(), true) or _clear(eye, target.avatar.body_center(), true)
 
 func update_sight() -> void:
 	# Hide enemy models and markers together. Blind fire still uses physical
@@ -341,7 +346,6 @@ func update_sight() -> void:
 	if game.avatar.crawling:
 		# The prone head can reach past the thin rail at the edge of the walk collider.
 		eye = Vector3(game.player.position.x, eye.y, game.player.position.z)
-	var peek: bool = game.crouching and me.condition == "ready"
 	var reach: float = game.sight_range()
 	unseen.clear()
 	for unit in units:
@@ -352,9 +356,7 @@ func update_sight() -> void:
 		var distance := delta.length()
 		# Local awareness relaxes direction only. Solid cover still wins.
 		var in_view := distance <= NEAR_SIGHT or (distance <= reach and delta.dot(forward) >= distance * boundary)
-		if in_view and distance > 12.0 and unit.position.distance_squared_to(BRUSH) < 1.25 * 1.25:
-			in_view = game.extended
-		unit.visible = in_view and (_sight_clear(eye, unit.avatar.head_center(), peek) or _sight_clear(eye, unit.avatar.body_center(), peek))
+		unit.visible = in_view and _vision_clear(eye, unit, distance, game.extended)
 		if not unit.visible:
 			unseen.append(unit.get_rid())
 
@@ -381,6 +383,7 @@ func _treat(dt: float) -> void:
 		if unit.team != "enemy":
 			friendly += 1
 	stock.medkit -= 1
+	game.sounds.alert.play()
 	exp += 50 * friendly
 	rp += 25 * friendly
 	var result := "救起友軍 × %d   +%d EXP   +%d RP" % [friendly, 50 * friendly, 25 * friendly] if friendly else ""
@@ -517,6 +520,9 @@ func safe_throw(point: Vector3, thrower_unit: Soldier, flash := false) -> bool:
 
 func _burst(point: Vector3, kind: String, credit := true) -> void:
 	var flash := kind == "flash"
+	var source := point + Vector3.UP * 0.55 if flash else point
+	if game:
+		game.sounds.explosion(point, kind)
 	_noise(point, 12.0)
 	for unit in units + [me]:
 		if not unit or unit.condition == "dead":
@@ -524,13 +530,15 @@ func _burst(point: Vector3, kind: String, credit := true) -> void:
 		var distance := Throw.blast_distance(point - unit.position)
 		if distance > (Throw.FLASH_RADIUS if flash else Throw.FRAG_RADIUS):
 			continue
-		if not _clear(point, unit.avatar.body_center()):
+		if not _clear(source, unit.avatar.body_center()) and not _clear(source, unit.avatar.head_center()):
 			continue
 		if flash:
 			var duration := 2.5
 			if unit == me:
 				duration = 0.75 if distance >= 2.5 and unit.avatar.low_profile() else 1.5
 			unit.stun(duration)
+			if game and unit == me and unit.condition == "stun":
+				game.sounds.ring.play(1.5 - duration)
 		else:
 			unit.suppress(point, 1.0)
 			var credited: bool = credit and unit.team == "enemy"
@@ -567,18 +575,18 @@ func _guard(unit: Soldier) -> void:
 		var facing: Vector3 = -unit.avatar.basis.z
 		if distance > (4.0 if game.crouching or game.avatar.crawling else 7.0) or facing.dot(delta.normalized()) < 0.48:
 			return
-	if not _sight_clear(eye, face):
+	if not _vision_clear(eye, me, distance):
 		return
 	_alert(unit)
-	if game.avatar.crawling and not _sight_clear(eye, me.avatar.body_center()):
-		return
 	unit.avatar.rotation.y = atan2(-delta.x, -delta.z)
 	if unit.fire_delay > 0:
 		return
-	unit.fire_delay = [2.5, 2.1, 1.7][difficulty]
-	unit.muzzle_kick = 1
 	var start: Vector3 = unit.position + Vector3.UP * unit.avatar.STANDING_BORE
 	var aim := face if game.rng.randf() < 0.12 else me.torso_aim_from(start)
+	if not _clear(start, aim):
+		return
+	unit.fire_delay = [2.5, 2.1, 1.7][difficulty]
+	unit.muzzle_kick = 1
 	var end := start + start.direction_to(aim) * (distance + 1.5)
 	var query := PhysicsRayQueryParameters3D.create(start, end, 1 | Soldier.PLAYER)
 	query.hit_from_inside = true
@@ -614,6 +622,7 @@ func _rescue(dt: float) -> void:
 	medic_time += dt
 	if medic_time >= 2.0:
 		me.revive()
+		game.sounds.alert.play()
 		for unit in units:
 			if unit.team == "enemy" and unit.alert:
 				unit.fire_delay = maxf(unit.fire_delay, 1.3)
