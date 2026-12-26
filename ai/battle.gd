@@ -3,9 +3,9 @@ extends "res://field.gd"
 const Fighter := preload("res://ai/fighter.gd")
 const Village := preload("res://ai/village_map.gd")
 const Guns := preload("res://weapon_data.gd")
-const AI_ACCURACY := 0.72
+const AI_ACCURACY := 0.50
 const THROWS := {"throw_target": "grenade", "smoke_target": "smoke", "flash_target": "flash"}
-const LIMIT := 90.0
+const LIMIT := 120.0
 const HOLD := 15.0
 const APPROACHES := ["random", "west", "north", "south", "split"]
 const FORMATION := {"approach": "random", "attack": 5, "defend": 5, "attack_commander": 1, "defend_commander": 1}
@@ -76,6 +76,7 @@ func start(terrain: Village, teams: Array, match_seed: int, controller = null, o
 		var size: int = options.attack if side == 0 else options.defend
 		var command_gun: int = options.attack_commander if side == 0 else options.defend_commander
 		var lookout := Fighter.lookout_slot(command_gun, size) if side == 1 and map.lookout_pos != Vector3.ZERO else -1
+		var balcony := map.ruin_pos if side == 1 else Vector3.ZERO
 		for slot in size:
 			var u := Fighter.new()
 			u.slot = slot
@@ -103,7 +104,17 @@ func start(terrain: Village, teams: Array, match_seed: int, controller = null, o
 				if game:
 					u.died.connect(_on_death.bind(u))
 			u.nav.terrain = map
-			if side == 0 and map.attack_axis(slot) != Vector3.LEFT:
+			if u.is_lookout and Guns.GUNS[u.weapon].role == "sniper":
+				u.position = map.lookout_pos
+				u.avatar.rotation.y = -PI / 2
+				u.crouched = true
+				u.exposure = 0
+				u._pose(0.2)
+			elif balcony != Vector3.ZERO and not u.is_lookout and Guns.GUNS[u.weapon].role == "lmg":
+				u.position = balcony
+				balcony = Vector3.ZERO
+				u.braced = Guns.braced(u)
+			elif side == 0 and map.attack_axis(slot) != Vector3.LEFT:
 				u.avatar.rotation.y = atan2(u.position.x, u.position.z)
 				u.sync_pose()
 		strength[side] = size
@@ -197,12 +208,22 @@ func snapshot(side: int) -> Dictionary:
 			else:
 				_reports.erase(pair)
 		u.braced = Guns.braced(u)
+		var aid: Variant = u.position
+		if u.condition == "down":
+			if u != me and not u.nav.climb:
+				if not u.aid_pos.is_finite():
+					u.aid_pos = _aid_post(u)
+				aid = u.aid_pos
+			# Do not send a medic into the firing lane, or chase a crawling player.
+			if (u == me and not u.velocity.is_zero_approx()) or (u.suppressed_age <= THREAT_WINDOW and _sight_clear(u.suppressed_from, aid + Vector3.UP * 0.9)):
+				aid = null
 		squad.append({"id": u.id, "slot": u.slot, "position": u.position, "condition": u.condition,
+			"aid_pos": aid,
 			"facing": -u.avatar.basis.z,
 			"is_commander": u.slot == 0, "is_lookout": u.is_lookout, "braced": u.braced,
 			"in_cover": u.braced and u.avatar.is_crouched(),
 			"grenades": stock.grenade if u == me else u.grenades, "grenade_cd": u.grenade_cd,
-			"flashes": u.flashes, "casualty_age": u.casualty_age,
+			"flashes": u.flashes, "flash_cd": u.flash_cd, "casualty_age": u.casualty_age,
 			"smokes": stock.smoke if u == me else u.smokes, "smoke_cd": u.smoke_cd,
 			"reloading": game.reload_time > 0 if u == me else u.reload_left > 0,
 			"contacts": contacts, "attack_axis": map.attack_axis(u.slot) if side == 0 else axis,
@@ -234,6 +255,30 @@ func snapshot(side: int) -> Dictionary:
 	_freeze(state)
 	return state
 
+func _aid_post(u: Fighter) -> Vector3:
+	# Pick once while the direction of fire is still known. Never crawl onto a ladder.
+	var origin := u.heard_from if u.heard_age <= THREAT_WINDOW else Vector3.ZERO
+	if u.suppressed_age <= THREAT_WINDOW:
+		origin = u.suppressed_from
+	var height := Vector3.UP * 0.9
+	var best := u.position
+	if best.y > 0 or (origin != Vector3.ZERO and not _clear(origin, best + height)):
+		return best
+	var shortest := 8.0
+	for point in map.covers:
+		if u.position.distance_to(point) >= shortest or (origin != Vector3.ZERO and _clear(origin, point + height)):
+			continue
+		var path := NavigationServer3D.map_get_path(map.region.get_navigation_map(), u.position, point, true)
+		if path.is_empty() or path[-1].distance_to(point) > 0.45:
+			continue
+		var distance := 0.0
+		for i in range(1, path.size()):
+			distance += path[i - 1].distance_to(path[i])
+		if distance < shortest:
+			shortest = distance
+			best = point
+	return best
+
 func _safe_covers(threats: Array[Vector3]) -> Array[Vector3]:
 	var safe: Array[Vector3] = []
 	if not threats.is_empty():
@@ -254,6 +299,9 @@ func _decide(side: int) -> void:
 	var orders: Dictionary = brains[side].decide(state)
 	for u in fighters:
 		if u.side != side or u == me:
+			continue
+		if u.is_lookout and remaining > LIMIT - 1.5 and u.position == map.lookout_pos:
+			u.intent = {"stance": "crouch", "watch_target": u.position + Vector3.RIGHT}
 			continue
 		var order = orders.get(u.id)
 		u.intent = {}
@@ -294,18 +342,19 @@ func _throw(u: Fighter, point: Vector3, kind := "grenade") -> void:
 		smoke_throws += 1
 	else:
 		var flash := kind == "flash"
-		if (u.flashes if flash else u.grenades) <= 0 or u.grenade_cd > 0.00001:
+		if (u.flashes if flash else u.grenades) <= 0 or (u.flash_cd if flash else u.grenade_cd) > 0.00001:
 			return
 		var rest := thrower.landing(start, point, kind)
 		if rest.distance_to(point) > 2.0 or not Throw.blast_safe(rest - u.position, flash) or not safe_throw(rest, u, flash):
 			return
 		if flash:
 			u.flashes -= 1
+			u.flash_cd = 6.0
 			flash_throws += 1
 		else:
 			u.grenades -= 1
+			u.grenade_cd = 6.0
 			throws += 1
-		u.grenade_cd = 6.0
 	thrower.launch(start, point, kind, false)
 	u.toss_left = 0.32
 
@@ -318,6 +367,7 @@ func act(dt: float) -> void:
 		_decide(1)
 		_next_decision += 0.2
 	_next_decision -= dt
+	medic_time = 0.0
 	# Alternate first shot within each pair of physics ticks.
 	for i in fighters.size():
 		var u := fighters[(i + commanders[_first].id) % fighters.size()]
@@ -352,9 +402,12 @@ func _aid(u: Fighter, dt: float, free: bool) -> void:
 			if _clear(u.position + Vector3.UP * 0.65, other.position + Vector3.UP * 0.65):
 				nearby.append(other)
 				# Don't stop a retreat to cover just because it passes a casualty.
-				ally = ally or (other.side == u.side and other.position.distance_to(u.intent.get("move_target", u.position)) <= AID_RADIUS)
+				var waiting := other.velocity.is_zero_approx() if other == me else other.position.distance_to(other.aid_pos) <= 0.65
+				ally = ally or (waiting and other.side == u.side and other.position.distance_to(u.intent.get("move_target", u.position)) <= AID_RADIUS)
 	u.avatar.treating = ally
 	u.treatment = u.treatment + dt if ally else 0.0
+	if me in nearby and u.treatment > medic_time:
+		medic_time = u.treatment
 	if u.treatment >= 1.49999:
 		for other in nearby:
 			other.revive()
@@ -362,6 +415,12 @@ func _aid(u: Fighter, dt: float, free: bool) -> void:
 		u.kits -= 1
 		u.treatment = 0
 		u.avatar.treating = false
+
+func _profile(target: Fighter, head_only: bool) -> float:
+	var factor := 0.45 if head_only or target.braced else 1.0
+	if target.velocity.length_squared() > 2.5 * 2.5:
+		factor *= 0.72
+	return factor * (0.75 if target.avatar.low_profile() else 1.0)
 
 func _shoot(u: Fighter, target: Fighter) -> void:
 	if not u.can_shoot():
@@ -372,13 +431,13 @@ func _shoot(u: Fighter, target: Fighter) -> void:
 		return
 	var start: Vector3 = u.position + Vector3.UP * u.avatar.bore_height(u.crouched)
 	var aim := target.torso_aim_from(start)
-	if not _clear(start, aim) or random.randf() < 0.12:
+	var head_only := not _clear(start, aim)
+	if head_only or random.randf() < 0.12:
 		aim = target.avatar.head_center()
 		if not _clear(start, aim):
 			return
 	var gun: Dictionary = Guns.GUNS[u.weapon]
-	if target.avatar.low_profile():
-		chance *= 0.75
+	chance *= _profile(target, head_only)
 	var ends := PackedVector3Array()
 	var struck = [] if gun.has("pellets") else null
 	for i in gun.get("pellets", 1):
@@ -414,12 +473,14 @@ func _shoot(u: Fighter, target: Fighter) -> void:
 		if victim and victim.position.distance_to(u.position) <= gun.max_range:
 			if struck != null:
 				victim.pellet_contact(struck)
-			victim.hit(hit.shape == 0, false, false, gun.armor_power, gun.get("heavy", false))
+			victim.hit(hit.shape == 0, false, false, gun.armor_power, gun.get("heavy", false), true)
 		elif game and hit and not victim:
 			game._sparks(end, false)
 	if ends.is_empty():
 		return
 	u.fire_delay += gun.rate
+	if not gun.automatic:
+		u.intent.erase("fire_target")
 	u.ammo -= 1
 	u.shots += 1
 	if u.phase == Fighter.Peek.FIRE:
@@ -441,8 +502,8 @@ func gunshot(actual: Dictionary) -> void:
 		var target := game.shot_trace(0, 0, true).collider as Fighter
 		if target and _sees(me, target):
 			_share(me, target)
-	super.gunshot(actual)
 	_suppress(0, game.origin, actual.position, game.weapon)
+	super.gunshot(actual)
 
 func _suppress(side: int, start: Vector3, end: Vector3, weapon := 0) -> void:
 	if first_fire < 0:

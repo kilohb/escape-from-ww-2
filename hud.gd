@@ -270,7 +270,9 @@ func _field_status(f) -> void:
 		"down":
 			if f.medic_time > 0:
 				_center_note("救護兵急救中    ·    保持原位", MINT)
-				draw_rect(Rect2(size.x/2-100,size.y-84,100*f.medic_time,4),MINT)
+				draw_rect(Rect2(size.x/2-100,size.y-84,200*f.medic_time/(1.5 if game.village else 2.0),4),MINT)
+			elif game.village:
+				_center_note("重傷    %d s    ·    已呼救    ·    WASD 爬去掩體" % ceili(me.time_left), DANGER)
 			else:
 				_center_note("重傷    %d s    ·    WASD 爬向救護兵    ·    T 重試" % ceili(me.time_left), DANGER)
 		"stun":
@@ -504,8 +506,8 @@ func _overlay() -> void:
 		if game.village:
 			lines[4] = ["Tab   T   F10   F9","落場／觀戰（重開）、重試、換圖、返回訓練"]
 			lines[5] = ["V    Space","近戰、翻欄或爬上廢墟，按住爬梯"]
-			lines[8] = ["進攻","據點圈內連續 15 秒有更多可戰鬥士兵"]
-			lines[9] = ["防守","阻止攻方突破 90 秒，或令攻方失去戰力"]
+			lines[8] = ["進攻","據點圈內連續 %d 秒有更多可戰鬥士兵" % game.field.HOLD]
+			lines[9] = ["防守","阻止攻方突破 %d 秒，或令攻方失去戰力" % game.field.LIMIT]
 			lines.insert(5, ["觀戰頂部按鈕", "切換大腦、人數、進攻路線同地圖"])
 		for i in lines.size():
 			_label(x+33,y+130+i*32,lines[i][0],19,GOLD,heavy)

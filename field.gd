@@ -260,6 +260,7 @@ func advance(dt: float, moving: bool) -> void:
 
 func interact(dt: float) -> void:
 	me.position = game.player.position
+	me.velocity = game.player.velocity
 	me.sync_pose()
 	patients.clear()
 	if me.condition != "ready" or vaulting:
@@ -502,7 +503,7 @@ func safe_throw(point: Vector3, thrower_unit: Soldier, flash := false) -> bool:
 		if not unit or unit == thrower_unit or unit.condition == "dead":
 			continue
 		if (unit.team == "enemy") == (thrower_unit.team == "enemy"):
-			if not Throw.blast_safe(point - unit.position, flash):
+			if not Throw.blast_safe(point - unit.position, flash, unit.condition == "down"):
 				return false
 	return true
 

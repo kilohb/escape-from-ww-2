@@ -38,8 +38,89 @@ func run() -> void:
 	game._suppress(0, Vector3(-4, 1, 0), Vector3(4, 1, 0), a.weapon)
 	expect(is_equal_approx(target.suppression, 0.68), "Dead commander removes protection")
 	await grenades(a, target)
+	game.free()
+	map.free()
+	await mirror_tactics()
 	print("TACTICS CHECK  %d/%d" % [count - problems.size(), count])
 	quit(int(not problems.is_empty()))
+
+func mirror_tactics() -> void:
+	const Neon := preload("res://ai/brain_neon.gd")
+	var map := preload("res://ai/mirror_map.gd").new()
+	root.add_child(map)
+	game = Battle.new()
+	root.add_child(game)
+	game.start(map, [Neon.new(), Neon.new()], 1939)
+	game.set_physics_process(false)
+	await frames(2)
+	var guard: Battle.Fighter = game.commanders[1]
+	for brain in [Astra, Neon]:
+		game.brains = [brain.new(), brain.new()]
+		place(guard, 28, -2.5)
+		game._decide(1)
+		var posts := []
+		for unit in game.fighters.slice(guard.id):
+			var p: Vector3 = unit.intent.move_target
+			expect(p in map.covers and p.length() <= 10 and p not in posts, "Separate midfield sandbags")
+			posts.append(p)
+		place(guard, 7.2, 2.5)
+		game._decide(1)
+		expect(guard.braced and guard.intent.move_target == posts[0], "Passing a gate does not reserve it")
+		place(guard, posts[0].x, posts[0].z)
+		game._decide(1)
+		expect(guard.intent.peek and guard.intent.watch_target.x < guard.position.x, "Guard watches from assigned cover")
+		game._decide(0)
+		for slot in [3, 4]:
+			var p: Vector3 = game.fighters[slot].intent.move_target
+			var height := 0.41 if slot == 3 else 1.35
+			expect(p.x >= -13 and p.x <= -11 and game._clear(p + Vector3.UP * height, Vector3.UP * 1.15),
+				"Both support posts have a clear shot past the barn")
+	var scout: Battle.Fighter = game.fighters[1]
+	scout.suppression = 0.8
+	game._decide(0)
+	expect(scout.intent.stance == "prone" and scout.intent.move_target == scout.position, "Exposed scout goes prone first")
+	game.remaining -= 1.4
+	game._decide(0)
+	expect(scout.intent.stance == "prone" and scout.intent.move_target.x > scout.position.x, "Scout crawls on under sustained fire")
+	game.free()
+	for brain in [Astra, Neon]:
+		await wounded_crawl(map, brain)
+
+func wounded_crawl(map: Battle.Village, brain: Script) -> void:
+	var cover := Vector3(7, 0, 2.5)
+	game = Battle.new()
+	root.add_child(game)
+	game.start(map, [preload("res://ai/brain_base.gd").new(), brain.new()], 1939, null,
+		Battle.formation_options(["--attack=1", "--defend=2"]))
+	game.set_physics_process(false)
+	var hurt: Battle.Fighter = game.commanders[1]
+	var medic: Battle.Fighter = game.fighters[2]
+	place(hurt, 7, -0.6)
+	place(medic, 7, 6.5)
+	var source := Vector3(-2, 1.35, 0)
+	hurt.suppressed_from = source
+	hurt.suppressed_age = 0
+	hurt.down(false)
+	map.covers.clear()
+	expect(game.snapshot(1).squad[0].aid_pos == null, "No medic is called into an exposed lane under fire")
+	hurt.revive()
+	map.covers.assign([cover, Vector3(7, 0, 6.5)]) # Two sandbag positions on the same side of the road.
+	hurt.down(false)
+	var rendezvous := false
+	var exposed := false
+	for tick in 480:
+		await physics_frame
+		game._physics_process(STEP)
+		if hurt.condition != "down":
+			break
+		if hurt.position.z > 0 and hurt.position.z < 1.6 and hurt.avatar.head_center().y < 0.8 and not hurt.can_shoot():
+			rendezvous = rendezvous or medic.intent.get("move_target") == cover
+		if medic.avatar.treating and (not medic.crouched or game._clear(source, medic.position + Vector3.UP * 0.75)):
+			exposed = true
+	expect(rendezvous, "Wounded soldier crawls unarmed while medic heads to the sheltered rendezvous")
+	expect(hurt.condition == "ready" and game.rescues == 1 and medic.kits == 0 and not exposed
+		and not game._clear(source, hurt.position + Vector3.UP * 0.5), "One kit revives the casualty behind sandbags")
+	game.free()
 
 func step_peek(a: Battle.Fighter, b: Battle.Fighter, steps: int) -> void:
 	for i in steps:
@@ -51,6 +132,10 @@ func step_peek(a: Battle.Fighter, b: Battle.Fighter, steps: int) -> void:
 func peek(a: Battle.Fighter, b: Battle.Fighter) -> void:
 	place(a, -7, 2.5)
 	place(b, 0, 2.5)
+	# Take the scoped commander out of his initial tower crouch to face the test wall.
+	b.avatar.rotation.y = PI / 2
+	b.crouched = false
+	b._pose(0.2)
 	for u in game.fighters:
 		if u.side == 1 and u != b:
 			place(u, 18, u.slot)

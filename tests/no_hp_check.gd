@@ -134,5 +134,15 @@ func run() -> void:
 	f = game.field
 	f.me.hit(false, false)
 	expect(f.difficulty == 0 and f.me.vest == 0 and f.me.condition in ["down", "dead"], "Easy does not absorb an unarmored hit")
+	for target in [f.me, f.units[2]]:
+		game.rng.seed = 1939
+		var downs := 0
+		for i in 1000:
+			target._state("ready")
+			target.grace = 0
+			target.hit(false, false, false, 1.0, false, true)
+			downs += int(target.condition == "down")
+		var expected := 300 if target == f.me else 550
+		expect(absi(downs - expected) <= 45, "AI torso shots on bare %s down %d/1000" % [target.team, downs])
 	print("NO HP CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()

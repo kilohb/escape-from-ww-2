@@ -63,8 +63,9 @@ func run() -> void:
 	expect(events == [[rest, "grenade", false]] and arm.live_grenades.is_empty(), "Detonate once at preview, preserve AI credit")
 	expect(effects == [rest, rest, rest], "Sparks, debris and dust emit from the blast point")
 	var flash: Vector3 = arm.landing(origin, far, "flash")
+	expect(is_equal_approx(flash.x - origin.x, 13.5), "Flash stops at 13.5 m")
 	arm.launch(origin, far, "flash")
-	await frames(55)
+	await frames(63)
 	expect(events.size() == 2 and events[1] == [flash, "flash", true] and arm.live_grenades.is_empty(), "Flash bursts on contact without a fuse")
 	var smoke: Vector3 = arm.landing(origin, far, "smoke")
 	expect(is_equal_approx(smoke.x, 10.0), "Smoke reaches 18 m")
@@ -125,6 +126,11 @@ func run() -> void:
 	expect(not game.safe_throw(p, player), "Downed ally at 4 m vetoes throw")
 	ally.position.z -= 0.05
 	expect(game.safe_throw(p, player), "Enemies do not block a safe throw")
+	expect(game.safe_throw(p, player, true), "A downed ally outside 2.5 m does not block a flash")
+	ally.position.z = -2.5
+	expect(not game.safe_throw(p, player, true), "A downed ally inside 2.5 m still blocks a flash")
+	ally.revive()
+	ally.position.z = -4.05
 	expect(not game.safe_throw(p, player, true), "Flash protection extends to 4.1 m")
 	ally.position = Vector3(0, 0, -3.8)
 	expect(game.safe_throw(p + Vector3.UP * 1.6, player), "Ruin throw uses diagonal distance to friend")
@@ -143,7 +149,6 @@ func run() -> void:
 	expect(hidden.condition == "ready" and hidden.suppression == 0, "Wall stops blast")
 	edge.tick(30.1)
 	expect(game.exp == 0 and edge.condition == "dead", "AI explosion grants no player EXP, including bleed-out")
-	ally.revive()
 	ally.position = player.position + Vector3.LEFT
 	game._burst(player.position, "flash", false)
 	expect(player.condition == "stun" and ally.condition == "stun", "Flash affects player and ally alike")

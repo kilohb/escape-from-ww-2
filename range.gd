@@ -6,7 +6,7 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 02F"
+const VERSION := "ALPHA 02G"
 const Brain := preload("res://ai/brain_base.gd")
 const Battle := preload("res://ai/battle.gd")
 const PRESETS := [5, 6, 8, 10]
@@ -476,12 +476,12 @@ func switch_mode(active: bool) -> void:
 		if spectating:
 			var screen := get_viewport().get_visible_rect().size
 			# Reserve space for the north approach below the spectator controls.
-			var height := screen.y if mirrored else screen.y - 156.0
+			var height := screen.y if mirrored else screen.y - 190.0
 			camera.size = maxf(scenery.span.x + 2, (scenery.span.y + 2) * sin(deg_to_rad(PITCH)) * screen.x / height)
 			player.position = Vector3.ZERO
 			camera.position = scenery.midpoint + camera.basis.z * 48.0
 			if not mirrored:
-				camera.position += camera.basis.y * (34.0 * camera.size / screen.x)
+				camera.position += camera.basis.y * (49.0 * camera.size / screen.x)
 		else:
 			_move_camera(1.0)
 		return
@@ -563,7 +563,7 @@ func _physics_process(dt: float) -> void:
 	if kick > 0:
 		speed *= 0.91 if gun.automatic else 0.64
 	if field and field.me.condition != "ready":
-		speed = 1.15 if field.me.condition == "down" else 0.0
+		speed = Soldier.WOUNDED_SPEED if field.me.condition == "down" else 0.0
 	if not field or not field.move_vault(dt, direction):
 		player.velocity = direction * speed
 		if village:

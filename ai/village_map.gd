@@ -10,7 +10,7 @@ const GARRISON := [
 	Vector2(-1.3, 5.5), Vector2(6.5, -4.7), Vector2(7, 2), Vector2(7, 6.5),
 	Vector2(2.5, -7), Vector2(1.7, 2.4), Vector2(8, -6), Vector2(0.3, 6),
 ]
-var span := Vector2(96, 72)
+var span := Vector2(96, 94)
 var midpoint := Vector3.ZERO
 var approach := "west"
 var lookout_pos := Vector3.ZERO
@@ -42,7 +42,7 @@ func spawn(side: int, slot: int, count := 5) -> Vector3:
 		slot = floori(slot * 0.5)
 	# Form a second rank behind the farm instead of stretching into open sightlines.
 	var rank := floori(slot / 6.0)
-	var depth := (45.5 if axis == Vector3.LEFT else 33.5) + rank * 1.25
+	var depth := (45.5 if axis == Vector3.LEFT else 44.0) + rank * 1.25
 	var width := mini(6, count - 6 * rank)
 	var lateral := (slot % 6 - (width - 1) * 0.5) * 1.07
 	return axis * depth + Vector3.UP.cross(axis) * (lateral + (3.65 if axis == Vector3.BACK else 0.0))
@@ -121,6 +121,18 @@ func _layout() -> void:
 			Vector2(18,23), Vector2(26,25), Vector2(-31,-16), Vector2(19,-18)]:
 		_hay(Vector3(stack.x, 0, stack.y))
 	_flag(Vector3(0.25, 0, -4.6), 3.6)
+	# Wooded field edges break sightlines to the raised posts.
+	for grove in [Vector2(-27,-13), Vector2(-28,-11.8), Vector2(-29,-10), Vector2(-29,-8.2),
+			Vector2(-29,-6.4), Vector2(-28,-4.6), Vector2(-29,-2.8), Vector2(-28,-1),
+			Vector2(-18,4), Vector2(-19,5.7), Vector2(-16,6.5),
+			Vector2(-9,-23), Vector2(-7,-23.1), Vector2(-5,-24), Vector2(-3,-25), Vector2(-1,-25.7),
+			Vector2(1,-25), Vector2(3,-24), Vector2(5,-24), Vector2(7,-25),
+			Vector2(-4,25), Vector2(-2,24), Vector2(5,23.4), Vector2(7,23), Vector2(-9.9,23.7), Vector2(-11.8,23),
+			Vector2(-27,-14.8), Vector2(-28,-16)]:
+		var p := Vector3(grove.x, 0, grove.y)
+		_tree(p, _r(6.8, 8.2))
+		_crown(p + Vector3.UP * 0.72, 1.55, 1.48, 0.8, LEAVES[rng.randi_range(0,3)])
+		_solid(p + Vector3.UP * 2.5, Vector3(2.1, 5, 1.9))
 
 
 func _cross(p: Vector3, height: float) -> void:
@@ -397,7 +409,7 @@ func _outskirts() -> void:
 			_crown(p, _r(0.4,0.95), _r(0.3,0.7), p.y, LEAVES[i%4])
 	for i in 1120:
 		var p := Vector3(_r(-70,70),0,_r(-52,52))
-		if absf(p.z) > 37 or absf(p.x) > 49:
+		if absf(p.z) > span.y / 2 + 1 or absf(p.x) > span.x / 2 + 1:
 			if _soil(p.x, p.z).r < 0.62:
 				_tree(p, _r(2.3,6.8))
 

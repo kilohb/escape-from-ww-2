@@ -10,6 +10,7 @@ var slot: int
 var is_lookout := false
 var grenades: int
 var flashes := 0
+var flash_cd := 0.0
 var grenade_cd := 0.0
 var smokes := 0
 var smoke_cd := 0.0
@@ -20,6 +21,7 @@ var suppressed_age := INF
 var heard_from := Vector3.ZERO
 var heard_age := INF
 var casualty_age := INF
+var aid_pos := Vector3.INF
 var peek_in := 0.25
 var peek_out := 0.22
 var phase := Peek.COVER
@@ -60,6 +62,7 @@ func deploy(commander_gun: int, random: RandomNumberGenerator, model = null) -> 
 	_pose(0.2)
 
 func _state(next: String, duration := 0.0) -> void:
+	aid_pos = Vector3.INF
 	if next == "ready":
 		casualty_age = INF
 	elif next in ["down", "dead"] and condition != "down":
@@ -104,18 +107,27 @@ func follow(dt: float, target: Vector3, firing: bool) -> void:
 	var gun: Dictionary = Guns.GUNS[weapon]
 	heat = move_toward(heat, 0, dt * Guns.COOLING)
 	grenade_cd = maxf(0, grenade_cd - dt)
+	flash_cd = maxf(0, flash_cd - dt)
 	smoke_cd = maxf(0, smoke_cd - dt)
 	toss_left = maxf(0, toss_left - dt)
 	avatar.toss = toss_left / 0.32
 	var active: bool = condition == "ready" and not avatar.treating and toss_left <= 0
 	var stance: String = intent.get("stance", "stand") if active else "stand"
+	if avatar.treating:
+		stance = "crouch"
 	var request: bool = active and braced and intent.get("peek", false)
 	var forced := braced and (suppression >= 0.65 or reload_left > 0 or (ammo == 0 and reserve > 0))
 	_peek(dt, request, forced or (not request and stance == "crouch"))
 	crouched = phase != Peek.FIRE and (forced or stance == "crouch" or request or phase != Peek.COVER)
 	avatar.crawling = stance == "prone" and not crouched and phase == Peek.COVER
 	var speed := 1.05 if avatar.crawling else (2.1 if crouched else 4.55)
-	nav.steer(intent.get("move_target", position), speed * gun.get("speed", 1.0) if active else 0.0)
+	if condition == "down" and grace <= 0 and aid_pos.is_finite():
+		var stalls := nav.stalls
+		nav.steer(aid_pos, WOUNDED_SPEED)
+		if nav.stalls > stalls:
+			aid_pos = position
+	else:
+		nav.steer(intent.get("move_target", position), speed * gun.get("speed", 1.0) if active else 0.0)
 	if nav.climb:
 		crouched = false
 		motion = 1.0

@@ -38,18 +38,22 @@ func run() -> void:
 		"No leak of assault direction")
 	expect(state.patrol_points.is_read_only() and state.squad.all(func(u): return u.smokes == 0 and u.flashes == 0), "Defence has patrols but no smoke or flashes")
 	var watch: Battle.Fighter = game.fighters[10]
+	var gunner: Battle.Fighter = game.fighters[9]
 	var patrol: Battle.Fighter = game.fighters[7]
 	var core: Battle.Fighter = game.fighters[8]
 	expect(game.commanders[0].weapon == 1 and game.commanders[1].weapon == 1, "Both commanders default to G43")
-	expect(watch.is_lookout and watch.position.distance_to(map.ladder) < 1 and watch.position.y == 0 and Battle.Guns.GUNS[watch.weapon].role == "sniper"
-		and not game.commanders[1].is_lookout, "Sniper and commander exchange village posts")
+	expect(watch.is_lookout and watch.position == map.lookout_pos and watch.avatar.is_crouched()
+		and Battle.Guns.GUNS[watch.weapon].role == "sniper" and not game.commanders[1].is_lookout,
+		"Sniper starts crouched on the tower")
+	expect(gunner.position == map.ruin_pos and gunner.braced and Battle.Guns.GUNS[gunner.weapon].role == "lmg",
+		"Machine gun starts braced on the ruin")
 	expect(Battle.Fighter.lookout_slot(1, 4) == 0 and Battle.Fighter.lookout_slot(4, 12) == 0,
 		"Commander covers small teams and takes the post when carrying a scoped rifle")
 	var neon := preload("res://ai/brain_neon.gd").new().decide(state)
 	expect(neon[watch.id].move_target == map.lookout_pos and neon[watch.id].stance == "stand"
 		and neon[watch.id].watch_target != watch.position, "Neon scans from the tower")
 	game._decide(1)
-	expect(watch.intent.move_target == map.lookout_pos and watch.intent.stance == "stand", "One exposed lookout")
+	expect(watch.intent.stance == "crouch" and not watch.intent.has("fire_target"), "No shot from the tower at deployment")
 	var guard: Battle.Fighter = game.commanders[1]
 	expect(guard.intent.watch_target.z > guard.position.z, "Commander faces out from the swapped southern post")
 	expect(neon[guard.id].peek and neon[guard.id].watch_target.z > guard.position.z, "Neon watches the approach from cover")
@@ -60,6 +64,7 @@ func run() -> void:
 	expect(patrol.intent.move_target == patrol.position and patrol.intent.watch_target != patrol.position, "Brief stationary scan")
 	game.remaining -= 1.8
 	game._decide(1)
+	expect(watch.intent.move_target == map.lookout_pos and watch.intent.stance == "stand", "Lookout resumes scanning")
 	expect(patrol.intent.move_target == map.patrol_points[1], "Patrol moves on")
 	var noise := patrol.position + Vector3(-21.9, 1, 0)
 	game._suppress(0, noise, noise + Vector3.LEFT)
@@ -69,7 +74,7 @@ func run() -> void:
 		and watch.heard_age == INF and not game.alarm, "A shot inside 22 m draws local attention without an alarm")
 	var a: Battle.Fighter = game.commanders[0]
 	game.brains[0] = preload("res://ai/brain_base.gd").new()
-	await check_posts(watch, game.fighters[9])
+	await check_posts(watch, gunner)
 	watch.avatar.rotation.y = PI / 2
 	var far := false
 	for z in range(-31, 33):
@@ -92,6 +97,15 @@ func run() -> void:
 	deploy(map, "south")
 	await smoke()
 	game.free()
+	for route in ["north", "south"]:
+		deploy(map, route)
+		game.set_physics_process(true)
+		for tick in 720:
+			await physics_frame
+			if game.first_fire >= 0:
+				break
+		expect(game.first_fire > 3, "%s approach first fire at %.2f s" % [route, game.first_fire])
+		game.free()
 	map.free()
 	var mirror := preload("res://ai/mirror_map.gd").new()
 	root.add_child(mirror)
@@ -104,6 +118,15 @@ func run() -> void:
 	quit(int(not problems.is_empty()))
 
 func check_posts(watch: Battle.Fighter, gunner: Battle.Fighter) -> void:
+	# Re-enter from the ground while a nearby shot competes for attention.
+	place(watch, game.map.ladder.x, game.map.ladder.z + 1)
+	place(gunner, game.map.ledge.x, game.map.ledge.z + 1)
+	for u in [watch, gunner]:
+		u.heard_age = 0
+		u.heard_from = u.position + Vector3.LEFT * 6
+	game._decide(1)
+	expect(watch.intent.move_target == game.map.lookout_pos and gunner.intent.move_target == game.map.ruin_pos,
+		"Gunfire does not interrupt the trip to either elevated post")
 	var ladder := false
 	var mantle := false
 	game.set_physics_process(true)
@@ -214,12 +237,12 @@ func smoke() -> void:
 	var passed := 0
 	var blocked := 0
 	var chance := Battle.Guns.chance(a.weapon, a.position.distance_to(b.position), false, 0, 0)
-	expect(is_equal_approx(chance, 0.75) and Battle.AI_ACCURACY == 0.72, "10 m G43 stays 75% for players, 54% for AI")
+	expect(is_equal_approx(chance, 0.75) and Battle.AI_ACCURACY == 0.50, "10 m G43 stays 75% for players, 37.5% for AI")
 	for seed_value in 100:
 		rolls.seed = seed_value
 		if rolls.randf() < 0.12:
 			continue # Only torso shots.
-		var expected := rolls.randf() < chance * 0.72 and rolls.randf() < 0.25
+		var expected := rolls.randf() < chance * Battle.AI_ACCURACY and rolls.randf() < 0.25
 		game.random.seed = seed_value
 		a.fire_delay = 0
 		a.heat = 0

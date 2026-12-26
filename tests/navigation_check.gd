@@ -24,11 +24,10 @@ func reachable(map: RID, point: Vector3) -> bool:
 
 
 func concealed(attackers: Array[Vector3]) -> bool:
-	for i in 5:
-		var post: Vector3 = game.spawn(1, i)
-		post.y += 1.65
+	var eye := Vector3.UP * 1.65
+	for post in [game.spawn(1, 4), game.spawn(1, 1), game.spawn(1, 2), game.ruin_pos, game.lookout_pos]:
 		for p in attackers:
-			var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.65, post, 1)
+			var ray := PhysicsRayQueryParameters3D.create(p + eye, post + eye, 1)
 			if game.get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
 				return false
 	return true
@@ -45,9 +44,19 @@ func run() -> void:
 			break
 		await physics_frame
 	var bounds: AABB = game.region.navigation_mesh.filter_baking_aabb
-	expect(bounds.position.x == -48 and bounds.end.x == 48 and bounds.position.z == -36 and bounds.end.z == 36,
-		"96 by 72 m village centres on the well square")
+	expect(bounds.position.x == -48 and bounds.end.x == 48 and bounds.position.z == -47 and bounds.end.z == 47,
+		"96 by 94 m village centres on the well square")
 	expect(range(5).any(func(i): return game.spawn(1, i).length() < Village.RADIUS), "Garrison starts on the objective")
+	var space := root.world_3d.direct_space_state
+	for z in [-14.5, -16.0]:
+		var ray := PhysicsRayQueryParameters3D.create(game.lookout_pos + Vector3.UP * 1.65, Vector3(-30, 1.65, z), 1)
+		expect(not space.intersect_ray(ray).is_empty(), "Western trees screen the lead runner at z=%s" % z)
+	var body := PhysicsShapeQueryParameters3D.new()
+	var hull := CapsuleShape3D.new()
+	hull.radius = Soldier.BODY_RADIUS
+	hull.height = 1.7
+	body.shape = hull
+	body.collision_mask = 1 | 4
 	for route in ["north", "south", "split", "west", "garrison"]:
 		var side := int(route == "garrison")
 		if side == 0:
@@ -56,10 +65,13 @@ func run() -> void:
 			var positions: Array[Vector3] = []
 			for i in size:
 				var spawn: Vector3 = game.spawn(side, i, size)
-				var distance_ok := spawn.length() < 14 if side else spawn.dot(game.attack_axis(i)) >= 33
+				var distance_ok := spawn.length() < 14 if side else spawn.dot(game.attack_axis(i)) >= 44
 				expect(distance_ok and reachable(map, spawn) and positions.all(func(p): return p.distance_to(spawn) > 1),
 					"%s squad of %d has separate navigable spawn %d" % [route, size, i])
 				positions.append(spawn)
+				if side == 0 and size in [6, 8, 10]:
+					body.transform.origin = spawn + Vector3.UP * 0.9
+					expect(space.intersect_shape(body, 1).is_empty(), "%s %dv5 slot %d clear of solids" % [route, size, i])
 			if side == 0 and size in [5, 6, 8, 10]:
 				expect(concealed(positions), "%s %dv5 spawns out of garrison sight" % [route, size])
 	for p in game.covers + game.patrol_points:

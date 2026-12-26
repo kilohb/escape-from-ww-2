@@ -11,15 +11,15 @@ const SMOKE_RANGE := 18.0
 const SMOKE_RADIUS := 4.5
 const SMOKE_DURATION := 11.0
 const SMOKE_PENALTY := 0.25
-const REACH := {"grenade": FRAG_RANGE, "smoke": SMOKE_RANGE, "flash": 10.0}
+const REACH := {"grenade": FRAG_RANGE, "smoke": SMOKE_RANGE, "flash": 13.5}
 var live_grenades: Array[Vector3] = []
 var smokes: Array[Dictionary] = []
 
-static func blast_safe(offset: Vector3, flash := false) -> bool:
+static func blast_safe(offset: Vector3, flash := false, down := false) -> bool:
+	if flash:
+		return offset.length() > (2.5 if down else FLASH_RADIUS)
 	# Leave half a metre of running room on the same level, not between floors.
-	if not flash and absf(offset.y) > FRAG_RADIUS:
-		return true
-	return offset.length() > (FLASH_RADIUS if flash else 4.0)
+	return absf(offset.y) > FRAG_RADIUS or offset.length() > 4.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE

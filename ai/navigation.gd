@@ -42,7 +42,8 @@ func steer(target: Vector3, speed: float) -> void:
 		if climb.advance(unit, unit.avatar, get_physics_process_delta_time(), true, unit.condition == "ready"):
 			climb = null
 		return
-	var tasked := speed > 0 and avoidance_enabled and p.distance_to(target) > target_desired_distance
+	var crawl := unit.condition == "down" and unit.grace <= 0 and p.y == target.y
+	var tasked := speed > 0 and (avoidance_enabled or crawl) and p.distance_to(target) > target_desired_distance
 	avoidance_priority = 0.5 if tasked else 1.0
 	# In a queue, avoid immediate collisions instead of anticipating the
 	# whole group around the corner. Keep the same physical separation.
@@ -62,6 +63,10 @@ func steer(target: Vector3, speed: float) -> void:
 	if not _moving:
 		velocity = Vector3.ZERO
 		unit.velocity = Vector3.ZERO
+	elif crawl:
+		# Stay out of crowd avoidance so a waiting medic cannot block the casualty.
+		unit.velocity = velocity
+		Climb.walk(unit)
 	if not tasked:
 		_goal = Vector3.INF
 	# Count an entire jam once. Replan at two seconds, reset on progress or a stop order.

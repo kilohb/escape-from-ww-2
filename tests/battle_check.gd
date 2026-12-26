@@ -133,11 +133,14 @@ func run() -> void:
 	guess.toss = null
 	guess.flash = b.position
 	b.fire_delay = 2.0
-	game._throw(a, b.position + Vector3.RIGHT * 0.1, "flash")
-	expect(a.flashes == 1 and game.flash_throws == 0, "Flash range capped at 10 m")
+	game._throw(a, a.position + Vector3.RIGHT * 13.51, "flash")
+	expect(a.flashes == 1 and game.flash_throws == 0, "Flash range capped at 13.5 m")
+	a.grenade_cd = 4.0
 	game._decide(0)
 	game.act(1.0 / 60)
-	expect(a.flashes == 0 and game.flash_throws == 1 and a.grenade_cd == 6 and a.grenades == 2, "AI flash intent spends one flash and starts shared cooldown")
+	var armed: Dictionary = game.snapshot(0).squad[0]
+	expect(armed.flashes == 0 and game.flash_throws == 1 and armed.flash_cd == 6 and armed.grenade_cd < 4 and armed.grenades == 2,
+		"AI flash works during frag cooldown and starts its own timer")
 	await frames(60)
 	expect(b.condition == "stun" and not b.can_shoot() and b.time_left == 2.5, "Contact flash stuns an enemy without a fuse")
 	state = game.snapshot(1)
@@ -174,7 +177,7 @@ func run() -> void:
 	await frames(39)
 	expect(a.shots > 0 and b.shots > 0 and game.first_fire >= 0, "1v1 autonomous crossfire")
 	expect(a.ammo == 4 and b.ammo == 4, "Shared Kar magazine and cycle")
-	await frames(360)
+	await frames(900)
 	expect(a.condition != "ready" or b.condition != "ready", "Physical hit causes a casualty")
 	game.queue_free()
 	await frames(2)
@@ -192,6 +195,15 @@ func run() -> void:
 			place(u, 18, 8 + u.slot)
 	place(b, 3)
 	b.grace = 2
+	expect(game._profile(b, false) == 1.0 and game._profile(b, true) == 0.45, "Head-only profile over a wall")
+	b.braced = true
+	b.velocity = Vector3.RIGHT * 2.5
+	expect(game._profile(b, true) == 0.45 and game._profile(b, false) == 0.45, "Brace and head-only count once")
+	b.velocity.x = 2.51
+	expect(is_equal_approx(game._profile(b, true), 0.45 * 0.72), "Running and cover penalties stack")
+	b.braced = false
+	expect(game._profile(b, false) == 0.72, "Running in the open")
+	b.velocity = Vector3.ZERO
 	await frames(2) # Sync hitboxes after moving the garrison out of the firing lane.
 	var pump: Battle.Fighter = game.fighters[2]
 	pump.avatar.rotation.y = -PI / 2
@@ -253,7 +265,9 @@ func run() -> void:
 	root.add_child(game)
 	game.start(map, [Astra.new(), Astra.new()], 1943)
 	game.set_physics_process(false)
-	game._score(Battle.LIMIT)
-	expect(game.winner == 1, "Defence wins at 90 seconds even without contact")
+	game._score(119.9)
+	expect(game.winner == -1, "Full two minutes to attack")
+	game._score(0.1)
+	expect(game.winner == 1, "Defence wins at 120 seconds even without contact")
 	print("BATTLE CHECK  %d/%d" % [count - problems.size(), count])
 	quit(int(not problems.is_empty()))

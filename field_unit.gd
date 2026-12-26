@@ -4,6 +4,7 @@ extends CharacterBody3D
 const NPC := 16
 const PLAYER := 32
 const PRONE := 64
+const WOUNDED_SPEED := 1.15
 # Gameplay volumes are independent of cap brims, armour, packs and weapons.
 const HEAD_RADIUS := 0.3036
 const PRONE_HEAD_RADIUS := 0.22
@@ -141,7 +142,7 @@ func pellet_contact(struck: Array) -> void:
 		struck.append(self)
 
 # Damage belongs to a hit, kill credit belongs to the single transition to dead.
-func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, heavy := false) -> String:
+func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, heavy := false, ai_shot := false) -> String:
 	if condition == "dead" or grace > 0:
 		return ""
 	player_credit = credit
@@ -157,7 +158,8 @@ func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, hea
 		down(credit)
 		return "爆頭　重傷"
 	if head or vest == 0:
-		if not head and not heavy and rng.randf() < 0.30:
+		var wound_chance := 0.55 if ai_shot and team != "player" else 0.30
+		if not head and not heavy and rng.randf() < wound_chance:
 			down(credit)
 			return "重傷"
 		_die()

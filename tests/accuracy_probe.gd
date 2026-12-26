@@ -6,7 +6,7 @@ class Target extends "res://field_unit.gd":
 	var contacts := 0
 	var heads := 0
 
-	func hit(head: bool, _credit: bool, _silent_kill := false, _armor_power := 1.0, _heavy := false) -> String:
+	func hit(head: bool, _credit: bool, _silent_kill := false, _armor_power := 1.0, _heavy := false, _ai_shot := false) -> String:
 		contacts += 1
 		heads += int(head)
 		return ""
