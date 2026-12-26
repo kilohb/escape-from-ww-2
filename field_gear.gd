@@ -59,7 +59,7 @@ static func _recolor(original: ArrayMesh, team: String, cap: bool) -> ArrayMesh:
 	return mesh
 
 
-static func _box(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> void:
+static func _box(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
 	var block := BoxMesh.new()
 	var mat := StandardMaterial3D.new()
@@ -69,6 +69,7 @@ static func _box(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> vo
 	part.mesh = block
 	parent.add_child(part)
 	part.position = pos
+	return part
 
 
 static func _cross(parent: Node3D, at: Vector3, color: Color) -> void:
@@ -76,7 +77,45 @@ static func _cross(parent: Node3D, at: Vector3, color: Color) -> void:
 	_box(parent, at, Vector3(0.082, 0.026, 0.26), color)
 
 
-static func scope(rifle: Node3D) -> Node3D:
+static func weapon_detail(gun: Node3D, role: String) -> Node3D:
+	if role in ["rifle", "smg"]:
+		return null
+	if role == "sniper":
+		return _scope(gun)
+	var part := Node3D.new()
+	var steel := Color("354044")
+	var wood := Color("94532d")
+	if role == "pistol":
+		gun.get_parent().add_child(part)
+		part.name = "Pistol"
+		part.position = gun.position
+		_box(part, Vector3(0, -0.10, -0.11), Vector3(0.09, 0.24, 0.115), wood).rotation.x = -0.42
+		_box(part, Vector3(0, 0, -0.20), Vector3(0.11, 0.10, 0.29), steel)
+		_box(part, Vector3(0, 0.05, -0.11), Vector3(0.13, 0.06, 0.09), steel)
+		_tube(part, -0.41, 0.036, 0.22, steel)
+		var tip := Node3D.new()
+		part.add_child(tip)
+		tip.name = "PistolMuzzle"
+		tip.position.z = -0.52
+		return part
+	gun.add_child(part)
+	match role:
+		"semi":
+			_box(part, Vector3(0, -0.115, -0.15), Vector3(0.11, 0.19, 0.15), steel)
+			_box(part, Vector3(0, 0.025, -0.30), Vector3(0.15, 0.10, 0.42), steel)
+		"shotgun":
+			_tube(part, -0.57, 0.061, 0.72, steel)
+			_box(part, Vector3(0, -0.06, -0.43), Vector3(0.17, 0.14, 0.30), wood)
+			for i in 4:
+				_box(part, Vector3(0, -0.06, -0.35 - i * 0.055), Vector3(0.18, 0.15, 0.018), Color("623b24"))
+		"lmg":
+			_box(part, Vector3(-0.12, -0.08, -0.17), Vector3(0.24, 0.21, 0.18), Color("556044"))
+			for side in [-1, 1]:
+				_box(part, Vector3(side * 0.10, -0.13, -0.56), Vector3(0.035, 0.35, 0.033), steel).rotation.z = side * 0.6
+	return part
+
+
+static func _scope(rifle: Node3D) -> Node3D:
 	# The rifle pivot is the chamber. Forward is local -Z along the barrel.
 	var optic := Node3D.new()
 	optic.name = "Scope"

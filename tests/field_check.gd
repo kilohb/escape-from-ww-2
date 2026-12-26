@@ -17,7 +17,7 @@ func run() -> void:
 	expect(f.units[0].time_left == 30 and f.exp == 0 and f.rp == 0, "No penalty during first look")
 	var ally = f.units[0]
 	point(ally.avatar.body_center())
-	tap(KEY_3)
+	tap(KEY_E)
 	shoot(true)
 	await frames(40)
 	expect(f.progress > 0 and f.stock.medkit == 3 and f.exp == 0, "Partial aid is not charged or rewarded")
@@ -38,7 +38,7 @@ func run() -> void:
 	var enemy = f.units[1]
 	game.player.position = Vector3(4.0, 0, 4.1)
 	await frames(10)
-	tap(KEY_3)
+	tap(KEY_E)
 	point(enemy.avatar.body_center())
 	shoot(true)
 	await frames(92)
@@ -125,7 +125,7 @@ func run() -> void:
 	await frames(3)
 	expect(f.units[2].condition == "ready" and f.exp == 0, "Melee cannot cross cover")
 	f.units[2].down(true)
-	tap(KEY_3)
+	tap(KEY_E)
 	shoot(true)
 	await frames(130)
 	shoot(false)
@@ -222,7 +222,7 @@ func run() -> void:
 	f = game.field
 	game.player.position = Vector3(3.4, 0, 4.15)
 	await frames(10)
-	tap(KEY_3)
+	tap(KEY_E)
 	point(f.units[0].avatar.body_center())
 	shoot(true)
 	await frames(50)

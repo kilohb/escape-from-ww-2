@@ -79,7 +79,7 @@ func check_shadow(scout) -> void:
 
 func check_range_fade() -> void:
 	# At fixed width only the sniper can show the far edge of the sight mask.
-	tap(KEY_4)
+	tap(KEY_5)
 	aim_screen(root.get_visible_rect().size * Vector2(0.01,0.5))
 	await frames(325)
 	var levels: Array[float] = []

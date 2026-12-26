@@ -19,14 +19,19 @@ func _initialize() -> void:
 		team.append({"id": i, "slot": i, "position": Vector3(-20, 0, i - 2), "condition": "ready",
 			"suppressed_age": INF, "suppressed_from": Vector3.ZERO, "heat": 0.0, "motion": 0.0,
 			"grenades": 2, "grenade_cd": 0.0, "braced": false, "in_cover": false, "is_commander": i == 0,
-			"weapon": [0, 1, 0, 3, 2][i], "manual": false, "kits": 1, "ammo": 3,
+			"weapon": [0, 2, 0, 5, 4][i], "manual": false, "kits": 1, "ammo": 3,
 			"vest": 0, "helmet": 0, "visible": [], "suppression": 0.0})
 	var before := state.duplicate(true)
 	var a := brain.decide(state)
 	expect(state == before and brain.decide(state) == a, "Pure decision")
 	expect(a.size() == 5 and a[0].order == "attack", "Attack at spawn")
+	for u in team:
+		expect(a[u.id].move_target != u.position, "Stay together before contact")
+	state.last_seen_age = {5: 0.4}
+	a = brain.decide(state)
 	state.remaining -= 1.6
 	var b := brain.decide(state)
+	state.last_seen_age.clear()
 	for i in 5:
 		expect((a[i].move_target == team[i].position) != (b[i].move_target == team[i].position), "Alternate bounds")
 		team[i].position = Vector3(-8, 0, -5)
@@ -117,7 +122,7 @@ func _initialize() -> void:
 	a = brain.decide(state)
 	expect(a[40].move_target == team[0].position, "Hold the square without crossing teammates for an exact post")
 	team[3].position = Vector3(-2.3, 0, -3.8)
-	team[3].weapon = 3
+	team[3].weapon = 5
 	team[3].braced = true
 	var guard: Dictionary = brain.decide(state)[43]
 	expect(guard.move_target == team[3].position and guard.stance == "crouch" and not guard.peek, "Garrison keeps its prepared gun position before contact")
@@ -127,9 +132,38 @@ func _initialize() -> void:
 	team[1].position = Vector3(-3.6, 0, 0)
 	a = brain.decide(state)
 	expect(a[41].move_target == team[1].position and a[42].move_target == team[2].position, "Two soldiers hold the point while reserves guard the approach")
+	check_arsenal(before.duplicate(true))
 	check_roles(before)
 	print("BRAIN CHECK  ", count - failures, "/", count, "  failures=", failures)
 	quit(1 if failures else 0)
+
+func check_arsenal(s: Dictionary) -> void:
+	s.enemies = [{"id": 7, "position": Vector3(2, 0, 0), "in_cover": false, "condition": "ready"}]
+	s.last_seen_age = {7: 0.0}
+	var soldier: Dictionary = s.squad[0]
+	s.squad.clear()
+	for i in 7:
+		var u := soldier.duplicate()
+		u.id = i
+		u.slot = i
+		u.weapon = i
+		u.position = Vector3(-15, 0, i - 3)
+		u.visible = [7]
+		u.grenades = 0
+		s.squad.append(u)
+	for b in [preload("res://ai/brain_astra.gd").new(), preload("res://ai/brain_neon.gd").new()]:
+		s.squad[5].braced = false
+		var orders: Dictionary = b.decide(s)
+		for i in [0, 1, 4]:
+			expect(orders[i].move_target == s.squad[i].position, "Rifles hold at mid range")
+		for i in [2, 3, 6]:
+			expect(orders[i].move_target.x > s.squad[i].position.x, "SMG, shotgun and pistol close the gap")
+		expect(orders[5].stance == "prone", "Unsupported MG 34 goes prone")
+		s.squad[5].braced = true
+		s.remaining -= 0.6
+		orders = b.decide(s)
+		expect(orders[5].peek and orders[5].stance == "crouch", "Supported MG 34 uses overwatch")
+		expect(orders[3].fire_target == -1 and orders[1].fire_target == 7, "Shotgun holds fire where G43 engages")
 
 func check_roles(s: Dictionary) -> void:
 	brain = preload("res://ai/brain_astra.gd").new()

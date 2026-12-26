@@ -3,6 +3,13 @@ extends "res://tests/range_check.gd"
 const Battle := preload("res://ai/battle.gd")
 const Astra := preload("res://ai/brain_astra.gd")
 
+class FiringLane extends "res://ai/battle.gd":
+	var paths: Array[Vector3] = []
+
+	func _suppress(side: int, start: Vector3, end: Vector3, weapon := 0) -> void:
+		paths.append(start.direction_to(end))
+		super._suppress(side, start, end, weapon)
+
 class Guess extends "res://ai/brain_base.gd":
 	var decisions := 0
 
@@ -22,7 +29,7 @@ func run() -> void:
 	game = Battle.new()
 	root.add_child(game)
 	var guess := Guess.new()
-	var duel := Battle.formation_options(["--attack=1", "--defend=1"])
+	var duel := Battle.formation_options(["--attack=1", "--defend=1", "--attack_commander=0", "--defend_commander=0"])
 	game.start(map, [guess, Guess.new()], 1939, null, duel)
 	var a: Battle.Fighter = game.fighters[0]
 	var b: Battle.Fighter = game.fighters[1]
@@ -118,7 +125,7 @@ func run() -> void:
 	game.queue_free()
 	await frames(2)
 
-	game = Battle.new()
+	game = FiringLane.new()
 	root.add_child(game)
 	game.start(map, [Astra.new(), Astra.new()], 1943)
 	game.set_physics_process(false)
@@ -132,6 +139,14 @@ func run() -> void:
 	place(b, 3)
 	b.grace = 2
 	await frames(2) # Sync hitboxes after moving the garrison out of the firing lane.
+	var pump: Battle.Fighter = game.fighters[2]
+	place(pump, -3)
+	game._shoot(pump, b)
+	game._shoot(pump, b)
+	expect(pump.shots == 1 and pump.ammo == 4 and is_equal_approx(pump.fire_delay, 0.78), "M1897 fires one shell per cycle")
+	expect(game.paths.size() == 5 and game.paths.all(func(dir): return game.paths.count(dir) == 1),
+		"One AI shotgun shell produces five distinct pellet paths")
+	place(pump, -20)
 	for slot in [1, 3]:
 		var shooter: Battle.Fighter = game.fighters[slot]
 		place(shooter, -3)

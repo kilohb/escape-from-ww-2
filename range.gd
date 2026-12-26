@@ -6,14 +6,14 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 02B"
+const VERSION := "ALPHA 02C"
 const Brain := preload("res://ai/brain_base.gd")
 const Battle := preload("res://ai/battle.gd")
 const PRESETS := [5, 6, 8, 10]
 const Props := preload("res://range_props.gd")
 const VIEW_WIDTH := 45.0
-const PAN_EDGE := 0.90
-const PAN_SPEED := 16.0
+const PAN_EDGE := 0.92
+const PAN_SPEED := 18.0
 
 var player := CharacterBody3D.new()
 var marker := Node3D.new()
@@ -46,6 +46,7 @@ var motion_time := 0.0
 var paused := false
 var elapsed := 0.0
 var shots := 0
+var automatic_shots := 0
 var hits := 0
 var best := [0.0, 0.0, 0.0, 0.0]
 var long_range := false
@@ -201,21 +202,25 @@ func _move_camera(dt: float) -> void:
 	var offset := mouse - size * 0.5
 	var edge := (offset * 2.0 / size).abs()
 	var extent := maxf(edge.x, edge.y)
+	var armed: bool = not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting)
+	var settled: bool = armed and stance_motion <= 0 and WeaponData.GUNS[weapon].sight_range > WeaponData.NORMAL_SIGHT
+	# Vector2 rounds the exact 0.92 boundary slightly upward.
+	var glide := settled and pointer_seen and extent > PAN_EDGE and not is_equal_approx(extent, PAN_EDGE)
+	# A step breaks the lock. Settling again mid-return must not park the camera.
+	extended = glide or (settled and extended and pan.length_squared() > 0.25)
 	# Preserve the range label and aimed spread without moving an ordinary gun's camera.
-	observing = pointer_seen and extent > 0.50 and (not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting))
-	var can_pan: bool = WeaponData.GUNS[weapon].sight_range > WeaponData.NORMAL_SIGHT
-	extended = observing and can_pan and stance_motion <= 0 and extent > PAN_EDGE
-	var target := Vector3.ZERO
-	if extended:
-		# The last 1% on each side is for fine aim, without pulling the camera back.
-		var push := smoothstep(PAN_EDGE, 0.98, extent)
-		offset *= minf(1.0, 0.98 / extent)
+	observing = pointer_seen and armed and (extent > 0.50 or extended)
+	if glide:
+		# Bring the farthest target inside the lock zone for fine aim.
+		offset *= PAN_EDGE / extent
 		var ground := Vector3(offset.x, 0, offset.y / sin(deg_to_rad(PITCH))) * camera.size / size.x
 		var direction := ground.normalized()
 		# Leave room for the head and reticle, plus the HUD when looking down.
-		var margin := 1.5 + maxf(0, direction.z) * 3.0
-		target = direction * maxf(0, sight_range() + margin - ground.length()) * push
-	pan = pan.move_toward(pan.lerp(target, 1.0 - exp(-8.0 * dt)), PAN_SPEED * dt) if can_pan else Vector3.ZERO
+		var margin := 0.5 + maxf(0, direction.z) * 2.0
+		var target := direction * maxf(0, sight_range() + margin - ground.length())
+		pan = pan.move_toward(target, PAN_SPEED * dt)
+	elif not extended:
+		pan = pan.move_toward(Vector3.ZERO, PAN_SPEED * dt)
 	marker.position = player.position
 	marker.scale = Vector3.ONE * maxf(1.0, 20.0 * camera.size / size.x)
 	camera.position = player.position + Vector3.UP * avatar.STANDING_BORE + camera.basis.z * 32.0 + pan
@@ -358,10 +363,8 @@ func _input(e: InputEvent) -> void:
 				avatar.crawling = not avatar.crawling
 			KEY_CTRL:
 				avatar.crawling = false
-			KEY_1: select_weapon(0)
-			KEY_2: select_weapon(1)
-			KEY_4, KEY_F5: select_weapon(2)
-			KEY_5: select_weapon(3)
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7: select_weapon(e.keycode - KEY_1)
+			KEY_F5: select_weapon(4)
 			KEY_R:
 				if not field or not field.equipped:
 					reload()
@@ -422,10 +425,10 @@ func select_weapon(slot: int) -> void:
 	tapped = false
 	trigger = false
 	weapon = slot
+	automatic_shots = 0
 	support_hint = 0
 	scoped = WeaponData.GUNS[slot].get("scope", false)
-	avatar.set_scope(scoped)
-	avatar.set_lmg(slot == 3)
+	avatar.set_weapon(WeaponData.GUNS[slot].role)
 	stance_motion = 1.0
 	extended = false
 	sounds.cancel_handling()
@@ -438,7 +441,7 @@ func reload() -> void:
 	var gun: Dictionary = WeaponData.GUNS[weapon]
 	if reload_time <= 0 and ammo[weapon] < gun.mag and reserve[weapon] > 0:
 		reload_time = gun.reload
-		sounds.load_rounds(gun.automatic)
+		sounds.load_rounds(gun.role)
 
 func switch_mode(active: bool) -> void:
 	veil.visible = active
@@ -514,6 +517,7 @@ func restart(moving: bool) -> void:
 		reserve.append(gun.reserve)
 	elapsed = 0
 	shots = 0
+	automatic_shots = 0
 	hits = 0
 	cooldown = 0
 	reload_time = 0
@@ -682,34 +686,40 @@ func fire() -> void:
 	shots += 1
 	var gun: Dictionary = WeaponData.GUNS[weapon]
 	cooldown = gun.rate + (minf(cooldown, 0.0) if gun.automatic and trigger else 0.0)
-	var actual: Dictionary
-	if field:
-		actual = field.trial_shot(shot_trace(0), origin, true)
-	else:
-		actual = shot_trace(rng.randf_range(-spread, spread), rng.randf_range(-spread, spread))
-	kick = 1
-	flash_time = 0.065
-	heat = minf(1.0, heat + gun.heat)
-	var layer: int = actual.collider.collision_layer if actual.collider else 0
-	sounds.fired(gun.automatic, layer == 2)
-	var end: Vector3 = actual.position
-	var start := avatar.muzzle_position()
-	if origin.distance_to(end) > origin.distance_to(start) + 1.0:
-		_tracer(start, end, not gun.automatic or ammo[weapon] % 3 == 2)
-	if layer == 1 or layer == 2:
-		_sparks(end, layer == 2)
+	var ends := PackedVector3Array()
+	var steel := false
+	var scatter := Vector2.ZERO if field else Vector2(rng.randf_range(-spread, spread), rng.randf_range(-spread, spread))
+	for i in gun.get("pellets", 1):
+		var offset := scatter
+		if gun.has("pellets"):
+			offset += WeaponData.pellet_offset(gun, rng)
+		var actual := shot_trace(offset.x, offset.y)
+		if field:
+			actual = field.trial_shot(actual, origin, true)
+		ends.append(actual.position)
+		var layer: int = actual.collider.collision_layer if actual.collider else 0
 		if layer == 1:
-			_impact(end)
-	if field:
-		field.gunshot(actual)
-	elif layer == 2:
-		props.knock(actual.collider)
-		hit_time = 0.21
-		hits += 1
-		if hits == props.plates.size():
-			var index := score_index()
-			if best[index] == 0 or elapsed < best[index]:
-				best[index] = elapsed
+			_sparks(actual.position, false)
+			_impact(actual.position)
+		elif layer == 2:
+			_sparks(actual.position, true)
+			props.knock(actual.collider)
+			steel = true
+			hit_time = 0.21
+			hits += 1
+		if field:
+			field.gunshot(actual)
+	kick = 1
+	flash_time = 0.045
+	heat = minf(1.0, heat + gun.heat)
+	sounds.fired(gun.role, steel)
+	if gun.automatic:
+		automatic_shots += 1
+	_tracer(avatar.muzzle_position(), ends, gun.automatic and automatic_shots % 4 == 0)
+	if steel and hits == props.plates.size():
+		var index := score_index()
+		if best[index] == 0 or elapsed < best[index]:
+			best[index] = elapsed
 
 func _impact(p: Vector3) -> void:
 	# A short history of marks makes it possible to compare bursts with taps.
@@ -727,54 +737,59 @@ func _impact(p: Vector3) -> void:
 	mark.position = p
 	impacts.append(mark)
 
-func _tracer(start: Vector3, end: Vector3, has_tail := true) -> void:
-	var distance := start.distance_to(end)
-	# Unseen guards only expose the last two metres of incoming fire.
-	if distance < 1.0:
-		return
-	# The inverted shell outlines the hot core even on pale sunlit ground.
-	var pixel := camera.size / get_viewport().get_visible_rect().size.x
-	var shell := CapsuleMesh.new()
-	shell.radial_segments = 8
-	shell.rings = 2
-	shell.radius = 4.1 * pixel
-	shell.height = 16.0 * pixel
-	var rim := _glow(Color("29160c"))
-	rim.cull_mode = BaseMaterial3D.CULL_FRONT
-	shell.material = rim
-	var bullet := MeshInstance3D.new()
-	bullet.mesh = shell
-	bullet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var core := MeshInstance3D.new()
-	core.mesh = shell
-	core.material_override = _glow(Color("ffb72f"))
-	core.scale = Vector3(0.6, 0.74, 0.6)
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	bullet.add_child(core)
-	var tail := minf(18.0 * pixel, distance * 0.25) if has_tail else 0.0
-	if has_tail:
-		var taper := CylinderMesh.new()
-		taper.radial_segments = 6
-		taper.rings = 0
-		taper.top_radius = 1.9 * pixel
-		taper.bottom_radius = 0.0
-		taper.height = tail
-		taper.material = _glow(Color("ff9e2f"))
-		var streak := MeshInstance3D.new()
-		streak.mesh = taper
-		streak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		streak.position.y = -(shell.height + tail) * 0.5
-		bullet.add_child(streak)
-	# The ray has already decided the hit. Keep the whole visual inside it.
-	var direction := start.direction_to(end)
-	var half := direction * (shell.height * 0.5)
-	bullet.quaternion = Quaternion(Vector3.UP, direction)
-	bullet.position = start + half + direction * tail
-	add_child(bullet)
-	var duration := clampf(distance / 160.0, 0.09, 0.18)
-	var flight := bullet.create_tween()
-	flight.tween_property(bullet, "position", end - half, duration)
-	flight.tween_callback(bullet.queue_free)
+# One short-lived drawing per trigger pull. Project the actual hit paths each
+# frame so the streak stays a pixel wide in both the overview and player view.
+class ShotEffect extends Node2D:
+	var camera: Camera3D
+	var start: Vector3
+	var ends: PackedVector3Array
+	var warm: bool
+	var show_muzzle: bool
+	var age := 0.0
+	var first_frame := true
+
+	func _process(dt: float) -> void:
+		if first_frame:
+			first_frame = false
+			return
+		age += dt
+		if age >= 0.05:
+			queue_free()
+		else:
+			queue_redraw()
+
+	func _draw() -> void:
+		var p := camera.unproject_position(start)
+		var tint := Color("ffd486", 0.65) if warm else Color("fff2cc", 0.33 if ends.size() == 1 else 0.19)
+		tint.a *= 1.0 - age / 0.05
+		for end in ends:
+			# Unseen guards only expose the last two metres of incoming fire.
+			var tip := camera.unproject_position(end)
+			var tail := p if show_muzzle else camera.unproject_position(end.move_toward(start, 2.0))
+			draw_line(tail, tip, tint, 1.35 if warm else 1.1, true)
+		if not show_muzzle or age >= 0.045:
+			return
+		var dir := p.direction_to(camera.unproject_position(ends[0]))
+		var power := 1.4 if ends.size() > 1 else 1.0
+		var size := power * (1.0 - age / 0.045)
+		draw_set_transform(p, dir.angle(), Vector2.ONE * size)
+		draw_colored_polygon(PackedVector2Array([Vector2(-2,0), Vector2(2,-2), Vector2(4,-6),
+			Vector2(5,-2), Vector2(16,0), Vector2(5,2), Vector2(3,6), Vector2(2,2)]), Color("ffb638"))
+		draw_colored_polygon(PackedVector2Array([Vector2(-1,0), Vector2(3,-2), Vector2(11,0), Vector2(3,2)]), Color("fffde5"))
+		draw_set_transform(p, dir.angle())
+		for i in 4:
+			var spark := Vector2.RIGHT.rotated([-0.74, -0.24, 0.31, 0.65][i])
+			var d := power * (5.0 + age * (330 + i * 70))
+			draw_line(spark * d, spark * (d + size * 4), Color("ffeaa3"), 1.25, true)
+
+func _tracer(start: Vector3, ends: PackedVector3Array, warm := false, show_muzzle := true) -> void:
+	var fx := ShotEffect.new()
+	fx.camera = camera
+	fx.start = start
+	fx.ends = ends
+	fx.warm = warm
+	fx.show_muzzle = show_muzzle
+	add_child(fx)
 
 func _glow(color: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()

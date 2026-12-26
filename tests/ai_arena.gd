@@ -25,7 +25,7 @@ func _brain(name: String) -> Script:
 func run() -> void:
 	var formation := Battle.formation_options(OS.get_cmdline_user_args())
 	if formation.is_empty():
-		return _fail("Expected --approach=random|west|north|south|split --attack=1..12 --defend=1..12 --attack_commander=0..3 --defend_commander=0..3")
+		return _fail("Expected --approach=random|west|north|south|split --attack=1..12 --defend=1..12 --attack_commander=0..6 --defend_commander=0..6")
 	for arg in OS.get_cmdline_user_args():
 		var pair := arg.trim_prefix("--").split("=", true, 1)
 		if pair[0] in formation:

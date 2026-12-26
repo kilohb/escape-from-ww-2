@@ -20,7 +20,7 @@ func run() -> void:
 	_require(heads.max() - heads.min() <= N * 0.1, "Directional difference over 10 percentage points")
 
 	for gun in ["Kar98k", "MP40", "scope"]:
-		game.select_weapon(["Kar98k", "MP40", "scope"].find(gun))
+		game.select_weapon({"Kar98k": 0, "MP40": 2, "scope": 4}[gun])
 		game.observing = true
 		for metres in ([20, 35, 40] if game.scoped else [5, 10, 15, 20]):
 			await _place(Vector3(0, 0, -1), Vector3.FORWARD * metres)

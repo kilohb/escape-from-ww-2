@@ -118,8 +118,8 @@ func key_pressed(key: Key) -> void:
 	match key:
 		KEY_SPACE:
 			vault_pending = true
-		KEY_3:
-			equip(true)
+		KEY_E:
+			equip(not equipped)
 		KEY_Q:
 			kit = KITS[(KITS.find(kit) + 1) % KITS.size()]
 			equip(true)
@@ -409,18 +409,19 @@ func trial_shot(contact: Dictionary, start: Vector3, player_shot: bool) -> Dicti
 		var roll: float = game.rng.randf()
 		if roll < chance or chance >= 1.0:
 			return contact
-		# Use the same roll to choose a side. Aim just outside the projected
-		# head and capsule, including a prone soldier lying across the lane.
-		var side := delta.cross(Vector3.UP).normalized()
-		if roll < (1.0 + chance) * 0.5:
-			side = -side
-		var body := target._body
-		var reach: float = (body.shape.height * 0.5 - body.shape.radius) * absf(body.global_basis.y.dot(side))
-		var edge := maxf((body.global_position - target.position).dot(side) + reach + body.shape.radius,
-			(target._head.global_position - target.position).dot(side) + target._head.shape.radius)
-		var miss := target.position + side * (edge + 0.06)
-		miss.y = contact.position.y
-		direction = start.direction_to(miss)
+		if not player_shot or not game.WeaponData.GUNS[game.weapon].has("pellets"):
+			# Use the same roll to choose a side. Aim just outside the projected
+			# head and capsule, including a prone soldier lying across the lane.
+			var side := delta.cross(Vector3.UP).normalized()
+			if roll < (1.0 + chance) * 0.5:
+				side = -side
+			var body := target._body
+			var reach: float = (body.shape.height * 0.5 - body.shape.radius) * absf(body.global_basis.y.dot(side))
+			var edge := maxf((body.global_position - target.position).dot(side) + reach + body.shape.radius,
+				(target._head.global_position - target.position).dot(side) + target._head.shape.radius)
+			var miss := target.position + side * (edge + 0.06)
+			miss.y = contact.position.y
+			direction = start.direction_to(miss)
 		mask |= HIT_MASK if player_shot else Soldier.PLAYER
 	# Outside effective range, keep the physical wall impact without a damage roll.
 	var end: Vector3 = start + direction * game.MAX_RANGE
@@ -527,7 +528,7 @@ func _guard(unit: Soldier) -> void:
 	var hit := trial_shot(get_world_3d().direct_space_state.intersect_ray(query), start, false)
 	var impact: Vector3 = hit.get("position", end)
 	game.sounds.enemy_fire(start)
-	game._tracer(start if unit.visible else impact.move_toward(start, 2.0), impact)
+	game._tracer(unit.avatar.muzzle_position(), PackedVector3Array([impact]), false, unit.visible)
 	if hit.get("collider") and hit.collider.collision_layer == 1:
 		game._sparks(impact, false)
 	if hit.get("collider") == me:

@@ -6,7 +6,7 @@ const Guns := preload("res://weapon_data.gd")
 const LIMIT := 90.0
 const HOLD := 15.0
 const APPROACHES := ["random", "west", "north", "south", "split"]
-const FORMATION := {"approach": "random", "attack": 5, "defend": 5, "attack_commander": 0, "defend_commander": 0}
+const FORMATION := {"approach": "random", "attack": 5, "defend": 5, "attack_commander": 1, "defend_commander": 1}
 
 var map: Village
 var fighters: Array[Fighter] = []
@@ -73,6 +73,7 @@ func start(terrain: Village, teams: Array, match_seed: int, controller = null, o
 	for side in 2:
 		var size: int = options.attack if side == 0 else options.defend
 		var command_gun: int = options.attack_commander if side == 0 else options.defend_commander
+		var lookout := Fighter.lookout_slot(command_gun, size) if side == 1 and map.lookout_pos != Vector3.ZERO else -1
 		for slot in size:
 			var u := Fighter.new()
 			u.slot = slot
@@ -82,7 +83,11 @@ func start(terrain: Village, teams: Array, match_seed: int, controller = null, o
 			if slot == 0:
 				commanders.append(u)
 			add_child(u)
-			u.position = map.spawn(side, slot, size)
+			u.is_lookout = slot == lookout
+			var post := slot
+			if lookout > 0 and slot in [0, lookout]:
+				post = lookout if slot == 0 else 0
+			u.position = map.spawn(side, post, size)
 			u.position.y = map.elevation(u.position)
 			if game and not game.spectating and side == 0 and slot == 0:
 				me = u
@@ -179,7 +184,7 @@ func snapshot(side: int) -> Dictionary:
 					seen[other.id] = other
 		u.braced = Guns.braced(u)
 		squad.append({"id": u.id, "slot": u.slot, "position": u.position, "condition": u.condition,
-			"is_commander": u.slot == 0, "braced": u.braced,
+			"is_commander": u.slot == 0, "is_lookout": u.is_lookout, "braced": u.braced,
 			"in_cover": u.braced and u.avatar.is_crouched(),
 			"grenades": stock.grenade if u == me else u.grenades, "grenade_cd": u.grenade_cd,
 			"smokes": stock.smoke if u == me else u.smokes, "smoke_cd": u.smoke_cd,
@@ -348,22 +353,41 @@ func _shoot(u: Fighter, target: Fighter) -> void:
 	var gun: Dictionary = Guns.GUNS[u.weapon]
 	if target.avatar.low_profile():
 		chance *= 0.75
-	if random.randf() >= chance:
-		aim += start.direction_to(aim).cross(Vector3.UP) * (1.2 if random.randf() > 0.5 else -1.2)
-	var end := start + start.direction_to(aim) * 85.0
-	var ray := PhysicsRayQueryParameters3D.create(start, end, 1 | HIT_MASK | Soldier.PLAYER)
-	ray.exclude = [u.get_rid()]
-	ray.hit_from_inside = true
-	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-	var victim := hit.get("collider") as Fighter
-	if victim and victim.side == u.side:
+	var ends := PackedVector3Array()
+	for i in gun.get("pellets", 1):
+		var dir := start.direction_to(aim)
+		if gun.has("pellets"):
+			var offset := Guns.pellet_offset(gun, random)
+			dir = dir.rotated(Vector3.UP, offset.x).rotated(u.avatar.basis.x, offset.y)
+		elif random.randf() >= chance:
+			dir = start.direction_to(aim + dir.cross(Vector3.UP) * (1.2 if random.randf() > 0.5 else -1.2))
+		var end := start + dir * 85.0
+		var ray := PhysicsRayQueryParameters3D.create(start, end, 1 | HIT_MASK | Soldier.PLAYER)
+		ray.exclude = [u.get_rid()]
+		ray.hit_from_inside = true
+		var space := get_world_3d().direct_space_state
+		var hit := space.intersect_ray(ray)
+		var victim := hit.get("collider") as Fighter
+		if victim and victim.side == u.side:
+			continue
+		# Apply the penalty once along the actual hit path, including stray hits.
+		if victim:
+			var odds := chance if gun.has("pellets") else 1.0
+			if thrower.obscured(start, hit.position):
+				odds *= thrower.SMOKE_PENALTY
+			if odds < 1.0 and random.randf() >= odds:
+				ray.collision_mask = 1
+				hit = space.intersect_ray(ray)
+				victim = null
+		end = hit.get("position", end)
+		ends.append(end)
+		_suppress(u.side, start, end, u.weapon)
+		if victim and victim.position.distance_to(u.position) <= gun.max_range:
+			victim.hit(hit.shape == 0, false, false, gun.armor_power, gun.get("heavy", false))
+		elif game and hit and not victim:
+			game._sparks(end, false)
+	if ends.is_empty():
 		return
-	# Apply the penalty once along the actual hit path, including stray hits.
-	if victim and thrower.obscured(start, hit.position) and random.randf() >= thrower.SMOKE_PENALTY:
-		ray.collision_mask = 1
-		hit = get_world_3d().direct_space_state.intersect_ray(ray)
-		victim = null
-	end = hit.get("position", end)
 	u.fire_delay += gun.rate
 	u.ammo -= 1
 	u.shots += 1
@@ -371,16 +395,10 @@ func _shoot(u: Fighter, target: Fighter) -> void:
 		peek_rounds += 1
 	u.muzzle_kick = 1
 	u.heat = minf(1, u.heat + gun.heat)
-	_suppress(u.side, start, end, u.weapon)
-	if victim and victim.position.distance_to(u.position) <= gun.max_range:
-		var head: bool = hit.shape == 0
-		victim.hit(head, false, false, gun.armor_power, gun.get("heavy", false))
 	if game:
 		if AudioServer.get_driver_name() != "Dummy":
 			game.sounds.enemy_fire(start)
-		game._tracer(start if u.visible else end.move_toward(start, 2.0), end)
-		if hit and not victim:
-			game._sparks(end, false)
+		game._tracer(u.avatar.muzzle_position(), ends, gun.automatic and u.shots % 4 == 0, u.visible)
 
 func _alert(unit: Soldier) -> void:
 	# A player shot can break stealth, but never reset a combatant's weapon cycle.

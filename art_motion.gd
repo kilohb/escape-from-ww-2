@@ -26,10 +26,11 @@ var _head: Node3D
 var _arms: Node3D
 var _legs: Array[Node3D]
 var _rifle: Node3D
-var _scope: Node3D
 var _smg: Node3D
-var _rifle_tip: Node3D
-var _smg_tip: Node3D
+var _gun: Node3D
+var _tip: Node3D
+var _detail: Node3D
+var _role := ""
 var _phase := 0.0
 var _time := 0.0
 var _yaw := 0.0
@@ -55,8 +56,6 @@ func _ready() -> void:
 	_legs = [soldier.get_node("ThighL"), soldier.get_node("ThighR")]
 	_rifle = _arms.get_node("Rifle")
 	_smg = _arms.get_node("Smg")
-	_rifle_tip = _rifle.get_node("RifleMuzzle")
-	_smg_tip = _smg.get_node("SmgMuzzle")
 	_head.scale = Vector3.ONE * HEAD_SCALE
 	_body.scale.x = WIDTH
 	_arms.scale.x = WIDTH
@@ -64,6 +63,8 @@ func _ready() -> void:
 	for gun in [_rifle, _smg]:
 		gun.scale.x /= WIDTH
 		gun.position.x /= WIDTH
+		gun.visible = false
+	set_weapon("rifle")
 	var length_ratio := LEG_LENGTH / 0.708
 	for thigh in _legs:
 		# Equal scale in the knee's bending plane keeps both links the same length.
@@ -73,17 +74,24 @@ func _ready() -> void:
 	update_pose(0.0, Vector3.ZERO, false, false, 0.0)
 
 
-func set_scope(enabled: bool) -> void:
-	if enabled and not _scope:
-		_scope = Gear.scope(_rifle)
-	if _scope:
-		_scope.visible = enabled
-
-
-func set_lmg(enabled: bool) -> void:
+func set_weapon(role: String) -> void:
+	if _role == role:
+		return
+	_role = role
+	if _gun:
+		_gun.visible = false
+	if _detail:
+		_detail.free()
 	# The muzzle node scales with the barrel, leaving the body hitbox alone.
-	_smg.scale.z = 1.55 if enabled else 1.0
-	_smg.scale.y = 1.24 if enabled else 1.0
+	_smg.scale.z = 1.55 if role == "lmg" else 1.0
+	_smg.scale.y = 1.24 if role == "lmg" else 1.0
+	_rifle.scale.z = 0.88 if role == "semi" else 1.0
+	_gun = _smg if role in ["smg", "lmg"] else _rifle
+	_detail = Gear.weapon_detail(_gun, role)
+	if role == "pistol":
+		_gun = _detail
+	_tip = _gun.get_node(String(_gun.name) + "Muzzle")
+	_gun.visible = item.is_empty() and condition == "ready" and not treating
 
 
 func set_gear(team: String, helmet: int, vest: int) -> void:
@@ -114,7 +122,7 @@ func lower_body_end() -> Vector3:
 
 
 func muzzle_position() -> Vector3:
-	return _smg_tip.global_position if _smg.visible else _rifle_tip.global_position
+	return _tip.global_position
 
 
 func bore_height(crouched: bool) -> float:
@@ -129,7 +137,7 @@ func low_profile() -> bool:
 
 
 func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
-		smg: bool, kick: float, reloading: bool = false, crouch_amount := -1.0) -> void:
+		automatic: bool, kick: float, reloading: bool = false, crouch_amount := -1.0) -> void:
 	var prone := condition in ["down", "dead", "stun"]
 	var held_item := "medkit" if treating else item
 	if held_item != _equipped:
@@ -143,8 +151,7 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 		arm.visible = vaulting
 	if _held:
 		_held.visible = not prone and not vaulting and toss <= 0.0
-	_rifle.visible = not prone and not vaulting and held_item.is_empty() and not smg
-	_smg.visible = not prone and not vaulting and held_item.is_empty() and smg
+	_gun.visible = not prone and not vaulting and held_item.is_empty()
 	_time += delta
 	_fallen = move_toward(_fallen, float(prone or crawling), delta * (6.5 if prone or vaulting else 4.0))
 	_aid = move_toward(_aid, float(treating), delta * 6.0)
@@ -169,7 +176,7 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 			0.047 * kick - 0.045 * _stance - 0.08 * run)
 	_head.rotation = Vector3(-0.07 * _stance + 0.08 * kick, 0.07 * stride * cos(_phase), 0)
 	_head.scale.y = HEAD_SCALE * (1.0 - 0.21 * _stance)
-	var recoil := kick * kick * (0.68 if smg else 1.0)
+	var recoil := kick * kick * (0.68 if automatic else 1.0)
 	_arms.position = Vector3(0, lerpf(STANDING_BORE, 0.78, _stance), 0.24 * recoil - 0.085 * _stance)
 	_arms.rotation = Vector3(0.27 * recoil - 0.38 * _lower, 0, -0.44 * _lower)
 

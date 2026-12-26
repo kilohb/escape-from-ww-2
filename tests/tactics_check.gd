@@ -11,7 +11,7 @@ func run() -> void:
 		var nav := map.region.get_navigation_map()
 		if NavigationServer3D.map_get_iteration_id(nav) > 0 and NavigationServer3D.map_get_closest_point_owner(nav, Vector3.ZERO).is_valid():
 			break
-	var options := Battle.formation_options(["--attack=6", "--defend=5", "--attack_commander=3", "--defend_commander=2"])
+	var options := Battle.formation_options(["--attack=6", "--defend=5", "--attack_commander=5", "--defend_commander=4"])
 	expect(Battle.formation_options(["--attack=0"]).is_empty() and Battle.formation_options(["--defend=13"]).is_empty(), "Invalid squad sizes")
 	game = Battle.new()
 	root.add_child(game)
@@ -19,7 +19,7 @@ func run() -> void:
 	game.set_physics_process(false)
 	var a: Battle.Fighter = game.commanders[0]
 	var b: Battle.Fighter = game.commanders[1]
-	expect(game.strength == [6, 5] and a.weapon == 3 and b.weapon == 2, "Variable teams and commander guns")
+	expect(game.strength == [6, 5] and a.weapon == 5 and b.weapon == 4, "Variable teams and commander guns")
 	for side in 2:
 		for soldier in game.snapshot(side).squad:
 			expect(soldier.id == soldier.slot + (6 if side else 0) and soldier.is_commander == (soldier.slot == 0)
@@ -29,13 +29,13 @@ func run() -> void:
 	await peek(a, b)
 	var target: Battle.Fighter = game.fighters[7]
 	place(target, 0, 1)
-	for weapon in [0, 3]:
+	for weapon in [0, a.weapon]:
 		target.suppression = 0
 		game._suppress(0, Vector3(-4, 1, 0), Vector3(4, 1, 0), weapon)
 		expect(is_equal_approx(target.suppression, 0.238 if weapon == 0 else 0.476), "Commander bonus and LMG doubles pressure")
 	b._die()
 	target.suppression = 0
-	game._suppress(0, Vector3(-4, 1, 0), Vector3(4, 1, 0), 3)
+	game._suppress(0, Vector3(-4, 1, 0), Vector3(4, 1, 0), a.weapon)
 	expect(is_equal_approx(target.suppression, 0.68), "Dead commander removes protection")
 	await grenades(a, target)
 	print("TACTICS CHECK  %d/%d" % [count - problems.size(), count])

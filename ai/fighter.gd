@@ -1,12 +1,13 @@
 extends "res://field_unit.gd"
 
 const Guns := preload("res://weapon_data.gd")
-const LOADOUT := [1, 0, 3, 2, 0, 1]
+const LOADOUT := [2, 3, 5, 4, 0, 2, 1, 3, 0, 5, 4]
 enum Peek { COVER, RISE, FIRE, LOWER }
 
 var id: int
 var side: int
 var slot: int
+var is_lookout := false
 var grenades: int
 var grenade_cd := 0.0
 var smokes := 0
@@ -34,8 +35,15 @@ var reload_left := 0.0
 var crouched := false
 var shots := 0
 
+static func lookout_slot(command_gun: int, size: int) -> int:
+	if Guns.GUNS[command_gun].role != "sniper":
+		for i in size - 1:
+			if Guns.GUNS[LOADOUT[i]].role == "sniper":
+				return i + 1
+	return 0
+
 func deploy(commander_gun: int, random: RandomNumberGenerator, model = null) -> void:
-	weapon = commander_gun if slot == 0 else LOADOUT[(slot - 1) % LOADOUT.size()]
+	weapon = commander_gun if slot == 0 else LOADOUT[slot - 1]
 	grenades = 2 if side == 0 else 1
 	smokes = int(side == 0 and slot < 3)
 	peek_in = random.randf_range(0.23, 0.27)
@@ -45,8 +53,7 @@ func deploy(commander_gun: int, random: RandomNumberGenerator, model = null) -> 
 	setup("player" if model else ("ally" if side == 0 else "enemy"), int(slot < 2), model, random)
 	add_child(nav)
 	avatar.rotation.y = -PI / 2 if side == 0 else PI / 2
-	avatar.set_scope(weapon == 2)
-	avatar.set_lmg(weapon == 3)
+	avatar.set_weapon(Guns.GUNS[weapon].role)
 	_pose(0.2)
 
 func _pose(dt: float) -> void:

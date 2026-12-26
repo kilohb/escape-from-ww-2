@@ -14,7 +14,7 @@ class Target extends "res://field_unit.gd":
 class RangeProbe extends "res://range.gd":
 	var traces := 0
 
-	func _tracer(_start: Vector3, _end: Vector3, _has_tail := true) -> void:
+	func _tracer(_start: Vector3, _ends: PackedVector3Array, _warm := false, _show_muzzle := true) -> void:
 		traces += 1
 
 	func _sparks(_point: Vector3, _scored: bool) -> void:
@@ -78,12 +78,12 @@ func run() -> void:
 		field._pose(guard, 0.0)
 		await physics_frame
 		field.difficulty = 1
-		for weapon in 2:
+		for weapon in [0, 2]:
 			game.weapon = weapon
 			var gun := "Kar98k" if weapon == 0 else "MP40"
 			_sample_player(label, gun, "head", guard.avatar.head_center(), 0.0)
 			_sample_player(label, gun, "body", guard.avatar.body_center(), 0.0)
-			if weapon == 1:
+			if weapon == 2:
 				_sample_player(label, gun, "head_max_heat", guard.avatar.head_center(), 1.0)
 		# Use the normal alert routine, including its own aim selection and hit roll.
 		guard.avatar.rotation.y = atan2(guard.position.x - player.position.x, guard.position.z - player.position.z)
@@ -129,7 +129,7 @@ func _reset_counts(subject: Target) -> void:
 	subject.heads = 0
 
 func _report(label: String, shooter: String, aim: String, subject: Target) -> void:
-	# MP 40 only shows a tracer every third round. Count rounds fired.
+	# Count trigger pulls, independent of pellet count or tracer colour.
 	var rounds: int = game.traces if subject == player else game.shots
 	print("%s,%s,%s,%d,%d,%d" % [label, shooter, aim, rounds, subject.contacts, subject.heads])
 	if rounds != N or subject.heads > subject.contacts or subject.contacts > N or subject.contacts == 0:

@@ -96,16 +96,16 @@ func run() -> void:
 	await picture("loading")
 	tap(KEY_T)
 	tap(KEY_F5)
-	aim_screen(root.get_visible_rect().size * Vector2(0.5,0.04))
+	aim_screen(root.get_visible_rect().size * Vector2(0.5,0.02))
 	await frames(75)
-	game.ammo[2] = 1
+	game.ammo[4] = 1
 	shoot(true)
 	shoot(false)
 	await frames(2)
 	expect(game.extended and game.reticle().y < game.mouse.y - 12, "Sniper kick")
-	expect(game.ammo[2] == 0 and game.ammo[0] == 5, "Independent sniper magazine")
+	expect(game.ammo[4] == 0 and game.ammo[0] == 5, "Independent sniper magazine")
 	await picture("scope_dry")
-	game.reserve[2] = 0
+	game.reserve[4] = 0
 	await frames(18)
 	aim_screen(root.get_visible_rect().size - Vector2(8,8))
 	await frames(2)

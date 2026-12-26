@@ -6,7 +6,7 @@ extends RefCounted
 #
 # state.squad: own soldiers in slot order, including casualties:
 #   id: int (match-wide), slot: int (team index), position: Vector3,
-#   manual, is_commander (slot 0), braced (low support), in_cover (crouched on it): bool,
+#   manual, is_commander (slot 0), is_lookout, braced (low support), in_cover (crouched on it): bool,
 #   grenades, smokes: int, grenade_cd, smoke_cd: float, reloading: bool,
 #   attack_axis: Vector3 (this soldier's lane for a split assault).
 #   contacts: personal enemy records before a village alarm, otherwise empty.

@@ -4,21 +4,17 @@ extends "res://tests/range_check.gd"
 # Only the game's own Master bus is sampled, with no microphone or desktop audio.
 var capture := AudioEffectCapture.new()
 var loudest := 0.0
-var tracers := 0
-var bullets := 0
-var latest: MeshInstance3D
-var launch: Vector3
+const Effect := preload("res://range.gd").ShotEffect
+var rounds := 0
+var warm := []
+var latest: Effect
 
 func streak_added(node: Node) -> void:
-	if not (node is MeshInstance3D and node.mesh is CapsuleMesh):
-		return
-	bullets += 1
-	latest = node
-	launch = node.position
-	if node.get_child_count() == 2:
-		tracers += 1
-		var tail: CylinderMesh = node.get_child(1).mesh
-		expect(node.mesh.height + tail.height <= 1.15, "Bullet and short tail stay within 1.15 metres")
+	if node is Effect:
+		rounds += 1
+		latest = node
+		if node.warm:
+			warm.append(rounds)
 
 func peaks() -> Vector2:
 	var level := Vector2.ZERO
@@ -54,27 +50,28 @@ func run() -> void:
 	shoot(true)
 	shoot(false)
 	await frames(3)
-	expect(s.rifle.playing and game.hits == 1 and tracers == 1 and bullets == 1, "One live rifle report and short streak")
-	expect(is_instance_valid(latest) and latest.position.distance_to(launch) > 0.1, "Bullet moves after the instant hit")
-	await frames(14)
-	expect(not is_instance_valid(latest), "Bullet and trail removed together")
+	expect(s.rifle.playing and game.hits == 1 and rounds == 1, "One live rifle report and short streak")
+	expect(is_instance_valid(latest) and latest.show_muzzle and latest.ends.size() == 1 and not latest.warm,
+		"One pale streak with a muzzle flash")
+	await frames(3)
+	expect(not is_instance_valid(latest), "Flash and streak clear within a few frames")
+	await frames(11)
 	expect(s.steel.playing and s.bolt.playing, "Delayed steel strike and bolt")
 	expect(peaks().x > 0.05, "Rifle mixed into game output")
 	tap(KEY_R)
 	await frames(3)
 	expect(s.rifle_reload.playing and not s.bolt.playing, "Rifle loading replaces bolt")
-	tap(KEY_2)
+	tap(KEY_3)
 	expect(not s.rifle_reload.playing, "Weapon change stops loading")
 	await isolate()
 	await frames(6)
 	point(Vector3(10,1,5))
-	tracers = 0
-	bullets = 0
-	game.ammo[1] = 9
+	rounds = 0
+	game.ammo[2] = 9
 	shoot(true)
 	await frames(58)
-	expect(game.ammo[1] == 0 and s.smg.playing, "Automatic fire uses SMG clip")
-	expect(bullets == 9 and tracers == 3, "Nine projectiles, three short tails")
+	expect(game.ammo[2] == 0 and s.smg.playing, "Automatic fire uses SMG clip")
+	expect(rounds == 9 and warm == [4, 8], "Every fourth automatic shot is warmer")
 	expect(not s.dry.playing and game.reload_time == 0, "No auto-click or reload on last shot")
 	expect(peaks().x > 0.04, "SMG mixed into game output")
 	shoot(false)
@@ -83,7 +80,7 @@ func run() -> void:
 	await frames(5)
 	expect(s.dry.playing, "Dry click on fresh press")
 	await frames(24)
-	expect(not s.dry.playing and game.ammo[1] == 0, "Held dry trigger does not loop")
+	expect(not s.dry.playing and game.ammo[2] == 0, "Held dry trigger does not loop")
 	expect(peaks().x > 0.03, "Dry click audible")
 	shoot(false)
 	tap(KEY_R)
@@ -119,11 +116,11 @@ func run() -> void:
 	await frames(87)
 	expect(s.find_children("*", "AudioStreamPlayer3D", false, false).is_empty(), "Enemy voices cleaned up")
 	expect(loudest < 1.0, "No clipped samples in this run")
-	var previous := tracers
-	game._tracer(pos + Vector3.RIGHT * 2.0, pos)
-	expect(tracers == previous + 1, "Short incoming cue survives hidden guard clipping")
+	var previous := rounds
+	game._tracer(pos + Vector3.RIGHT * 12.0, PackedVector3Array([pos]), false, false)
+	expect(rounds == previous + 1 and not latest.show_muzzle, "Hidden guard has no visible muzzle")
 	await frames(14)
-	expect(not is_instance_valid(latest), "Incoming bullet removed")
+	expect(not is_instance_valid(latest), "Incoming streak removed")
 	print("Master peaks ", loudest, " 6 m L/R ", left, " / ", right, " 12 m ", far)
 	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
 	print("FEEDBACK CHECK  ", count - problems.size(), "/", count, "  failures ", problems)

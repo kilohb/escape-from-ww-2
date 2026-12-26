@@ -1,6 +1,6 @@
 # Escape from WW2
 
-**可玩版本 Alpha 02B　·　進度與待辦請睇 [STATUS.md](STATUS.md)**
+**可玩版本 Alpha 02C · Sprint 1　·　進度與待辦請睇 [STATUS.md](STATUS.md)**
 
 [啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[Goal / Todo / Done](STATUS.md)　·　[AI 接手規則](AGENTS.md)　·　[玩法規則](design/Direction.md)　·　[武器研究](design/WeaponStudy.md)　·　[歷史存檔](archive/DONE_HISTORY.md)
 
@@ -17,6 +17,8 @@
 3. 右上角可落場、重開、返回訓練。落場接手綠隊指揮官，按「觀戰」重新旁觀。結算後可點「再戰一場」。`Tab` 切換觀戰／落場，`T` 重開，`F10` 換圖，`F9` 返回。
 4. 90 秒內攻方要喺井邊虛線圈（半徑 4 米）連續佔優 **15 秒**。人數打和或落後會重計。攻方失去戰力或超時就守方勝。玩家企定、倒地或陣亡，其他人會繼續打。
 
+指揮官預設用 G43，兵種圖示有金點。單斜線係步槍、雙斜線半自動、三點衝鋒槍、扇形霰彈、十字準星狙擊、橫槓箭嘴機槍、短槓圓點手槍。
+
 Astra 守軍有瞭望哨、巡邏兵同駐軍。發現敵人後要用 1 秒通報，中途倒地或陣亡就傳唔出。低掩體後探頭會保持外露，可以趁佢換彈或受壓低頭推進。指揮官存活時，隊員近彈壓制累積減少 30%。
 
 ## 操作表
@@ -25,12 +27,13 @@ Astra 守軍有瞭望哨、巡邏兵同駐軍。發現敵人後要用 1 秒通�
 | --- | --- |
 | `WASD` / `Shift` / `Ctrl` / `X` | 跑 / 按住慢行 / 按住蹲低（可望過近矮欄）/ 切換持槍匍匐 |
 | `Space` | 實戰訓練同村戰雙向翻越低掩體（0.9 秒），靶場切換固定／移動靶 |
-| `1` / `2` / `4`（或 `F5`） / `5` | Kar 98k / MP 40 / 狙擊版 / 輕機槍原型 |
+| `1` 至 `7` | Kar 98k / G43 / MP 40 / M1897 / Kar 98k 狙擊版（亦可按 `F5`）/ MG 34 / P08 |
 | 左鍵 / `R` | 開火 / 手動換彈（空匣唔自動換） |
 | 普通槍 | 45 米畫闊，角色鎖正中，貼邊都唔推鏡。辨敵上限 45 米，部分目標會喺畫外。滾輪同 F7 停用。 |
-| 狙擊槍停穩 0.70 秒 ＋ 滑鼠貼邊 | 由畫面中心去邊緣最後 10% 先滑鏡，最快 16 米／秒，辨敵至 80 米。離邊或移動就滑返，換普通槍即置中。 |
-| 輕機槍 | 按 `X` 趴低，或靠近沙包、矮牆等低掩體約 1.2 米內先可開火。60 發，壓制加倍。 |
-| `3` / `Q` / `V` | 副手（急救包群救 / 手榴彈 / 煙霧彈）/ 輪換副手 / 近戰（背後無聲擊殺） |
+| `5` 狙擊槍 | 停穩 0.70 秒，游標移到中心至邊緣最後 8%，每秒推鏡 18 米，最遠辨敵 80 米。推過半米就可以拉返游標瞄準，鏡頭留喺原位。移動、換槍或拎副手先滑返。 |
+| `4` M1897 | 扣一次扳機射五粒彈丸，分開計彈道、命中同壓制。 |
+| `6` MG 34 | 按 `X` 趴低，或靠近沙包、矮牆等低掩體約 1.2 米內先可開火。60 發，壓制加倍。 |
+| `E` / `Q` / `V` | 收放副手（急救包群救 / 手榴彈 / 煙霧彈）/ 輪換副手 / 近戰（背後無聲擊殺） |
 | `F2` / `F4` / `F6` | 切換靶場與訓練 / 長短靶 / 顯示頭身判定 |
 | `B` / `F3` / `T` / `F1` | 換護甲 0–2 / 換難度 / 重開 / 暫停與鳴謝（按 `C`） |
 
@@ -47,11 +50,11 @@ $godot = 'D:\App\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console
 & $godot --headless --path . --fixed-fps 60 --script res://tests/ai_arena.gd -- --map=village --approach=random --brain_a=astra --brain_b=neon --attack=6 --defend=5 --matches=2 --seed=1939 --csv=res://.godot/arena.csv
 ```
 
-`--map=village` 係預設新村，`--approach=random|west|north|south|split` 揀進攻路線，隨機路線跟每對換邊場次嘅種子。`--map=mirror` 係舊擂台，會忽略路線。每隊可設 1–12 人，攻守互換時人數跟角色。加 `--attack_commander=1 --defend_commander=3` 可改指揮官配槍（0 步槍、1 MP 40、2 狙擊、3 LMG）。直接觀戰用 `& '.\Play Escape from WW2.cmd' res://village.tscn -- --attack=6 --defend=5`。
+`--map=village` 係預設新村，`--approach=random|west|north|south|split` 揀進攻路線，隨機路線跟每對換邊場次嘅種子。`--map=mirror` 係舊擂台，會忽略路線。每隊可設 1–12 人，攻守互換時人數跟角色。加 `--attack_commander=6 --defend_commander=4` 可改指揮官配槍（編號 0–6 對應按鍵 1–7，例子係攻方 P08、守方狙擊）。直接觀戰用 `& '.\Play Escape from WW2.cmd' res://village.tscn -- --attack=6 --defend=5`。
 
-現有 `astra`、`neon`、`ds_none`、`ds_low`、`ds_high`、`ds_max`。新增 `ai/brain_NAME.gd` 繼承 [brain_base.gd](ai/brain_base.gd)，實作 `func decide(state: Dictionary) -> Dictionary` 就會出現喺選單。每隊每場一個實例，每 0.2 秒收唯讀戰況。按士兵全場 `id` 回傳意圖，`smoke_target` 同 `throw_target` 二揀一，`peek` 維持探頭。警報前守兵用各自嘅 `contacts`，通報後先有全隊 `enemies`。戰鬥層會再核對射手視線同彈道。
+現有 `astra` 同 `neon`。新增 `ai/brain_NAME.gd` 繼承 [brain_base.gd](ai/brain_base.gd)，實作 `func decide(state: Dictionary) -> Dictionary` 就會出現喺選單。每隊每場一個實例，每 0.2 秒收唯讀戰況。按士兵全場 `id` 回傳意圖，`smoke_target` 同 `throw_target` 二揀一，`peek` 維持探頭。用 `Guns.GUNS[u.weapon].role` 分兵種。村戰守方 `is_lookout` 優先派狙擊手，冇就派指揮官。警報前守兵用各自嘅 `contacts`，通報後先有全隊 `enemies`。戰鬥層會再核對射手視線同彈道。
 
-CSV 嘅 A／B 跟大腦，`attacker` 先係當場攻方。首戰計第一槍，冇開火留空。陣亡同倒地分開計。`approach` 記實際路線，`alarm` 記守軍有冇通報，`throws` 計破片彈，`smokes` 計煙霧彈，`peek_shots` 計探頭射出嘅子彈。奉命移動但連續 2 秒位移不足 0.35 米算一次卡路。相同 seed 嘅實時避讓同戰果仍可能有差異。最近驗收數據見 [STATUS](STATUS.md)。
+CSV 嘅 A／B 跟大腦，`attacker` 先係當場攻方。首戰計第一槍，冇開火留空。陣亡同倒地分開計。`approach` 記實際路線，`alarm` 記守軍有冇通報，`throws` 計破片彈，`smokes` 計煙霧彈，`peek_shots` 計探頭開火次數（霰彈一槍計一次）。奉命移動但連續 2 秒位移不足 0.35 米算一次卡路。相同 seed 嘅實時避讓同戰果仍可能有差異。最近驗收數據見 [STATUS](STATUS.md)。
 
 ## 模組索引
 
@@ -62,4 +65,4 @@ CSV 嘅 A／B 跟大腦，`attacker` 先係當場攻方。首戰計第一槍，�
 | 動作、翻欄、裝備與音效 | [art_motion.gd](art_motion.gd)、[field_gear.gd](field_gear.gd)、[field_throw.gd](field_throw.gd)、[weapon_audio.gd](weapon_audio.gd) | `pose_check.gd`、`movement_check.gd`、`vault_check.gd`、`feedback_check.gd` |
 | 地形、靶場與 HUD | [scenery.gd](scenery.gd)、[range_props.gd](range_props.gd)、[hud.gd](hud.gd) | `range_check.gd`、`observation_check.gd` |
 | 村戰同導航 | [village.tscn](village.tscn)、[village_map.gd](ai/village_map.gd)、[mirror_map.gd](ai/mirror_map.gd)、[navigation.gd](ai/navigation.gd) | `navigation_check.gd`、`village_check.gd` |
-| 小隊決策同交火 | [brain_astra.gd](ai/brain_astra.gd)、[battle.gd](ai/battle.gd)、[fighter.gd](ai/fighter.gd) | `brain_check.gd`、`battle_check.gd`、`tactics_check.gd`、`garrison_check.gd`、`throw_check.gd`、[ai_arena.gd](tests/ai_arena.gd) |
+| 小隊決策同交火 | [brain_astra.gd](ai/brain_astra.gd)、[brain_neon.gd](ai/brain_neon.gd)、[battle.gd](ai/battle.gd)、[fighter.gd](ai/fighter.gd) | `brain_check.gd`、`battle_check.gd`、`tactics_check.gd`、`garrison_check.gd`、`throw_check.gd`、[ai_arena.gd](tests/ai_arena.gd) |

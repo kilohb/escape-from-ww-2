@@ -8,7 +8,7 @@ const METRES := [5, 10, 20, 30, 45, 60, 80]
 # Stance multipliers in order: standing, crouched, prone, braced.
 const GUNS := [
 	{
-		"name": "Kar 98k", "rate": 0.65, "mag": 5, "reserve": 30, "reload": 1.6,
+		"name": "Kar 98k", "role": "rifle", "rate": 0.65, "mag": 5, "reserve": 30, "reload": 1.6,
 		"speed": 0.95, "stance": [1.0, 1.09, 1.12, 1.12],
 		"sight_range": NORMAL_SIGHT,
 		"settle": 0.40, "max_range": 52.0, "armor_power": 1.0, "automatic": false,
@@ -17,7 +17,14 @@ const GUNS := [
 		"rise": 15.0, "spread": 0.026, "aimed": 0.0165, "moving": 0.067, "hot": 0.048,
 	},
 	{
-		"name": "MP 40", "rate": 0.10, "mag": 30, "reserve": 90, "reload": 1.8,
+		"name": "G43", "role": "semi", "rate": 0.26, "mag": 10, "reserve": 50, "reload": 2.0,
+		"speed": 0.96, "stance": [1.0, 1.08, 1.12, 1.12], "sight_range": NORMAL_SIGHT,
+		"settle": 0.30, "max_range": 48.0, "armor_power": 1.0, "automatic": false,
+		"heat": 0.22, "motion_loss": 0.50, "accuracy": [82, 76, 56, 36, 14, 0],
+		"rise": 12.0, "spread": 0.03, "aimed": 0.019, "moving": 0.06, "hot": 0.05,
+	},
+	{
+		"name": "MP 40", "role": "smg", "rate": 0.10, "mag": 30, "reserve": 90, "reload": 1.8,
 		"speed": 0.97, "stance": [1.0, 1.04, 0.97, 1.04],
 		"sight_range": NORMAL_SIGHT,
 		"settle": 0.15, "max_range": 30.0, "armor_power": 1.0, "automatic": true,
@@ -26,7 +33,15 @@ const GUNS := [
 		"rise": 9.0, "spread": 0.030, "aimed": 0.024, "moving": 0.009, "hot": 0.085, "far_spread": 0.039,
 	},
 	{
-		"name": "Kar 98k 狙擊版", "rate": 0.95, "mag": 5, "reserve": 20, "reload": 2.2,
+		"name": "M1897", "role": "shotgun", "rate": 0.78, "mag": 5, "reserve": 25, "reload": 2.2,
+		"speed": 0.96, "stance": [1.0, 1.04, 1.04, 1.06], "sight_range": NORMAL_SIGHT,
+		"settle": 0.18, "max_range": 22.0, "armor_power": 1.0, "automatic": false,
+		"pellets": 5, "pellet_spread": 0.085,
+		"heat": 0.35, "motion_loss": 0.25, "accuracy": [48, 30, 12, 2, 0],
+		"rise": 20.0, "spread": 0.024, "aimed": 0.016, "moving": 0.045, "hot": 0.05,
+	},
+	{
+		"name": "Kar 98k 狙擊版", "role": "sniper", "rate": 0.95, "mag": 5, "reserve": 20, "reload": 2.2,
 		"speed": 0.95, "stance": [1.0, 1.05, 1.16, 1.16],
 		"sight_range": 80.0,
 		"settle": 0.70, "max_range": 85.0, "armor_power": 2.0, "automatic": false,
@@ -35,7 +50,7 @@ const GUNS := [
 		"rise": 22.0, "spread": 0.043, "aimed": 0.0088, "moving": 0.115, "hot": 0.057, "scope": true,
 	},
 	{
-		"name": "LMG 原型", "rate": 0.095, "mag": 60, "reserve": 120, "reload": 3.6,
+		"name": "MG 34", "role": "lmg", "rate": 0.095, "mag": 60, "reserve": 120, "reload": 3.6,
 		"speed": 0.85, "stance": [1.0, 1.0, 1.0, 1.0],
 		"sight_range": NORMAL_SIGHT, "needs_support": true, "suppression": 2.0,
 		"settle": 0.75, "prone_settle": 0.50, "max_range": 55.0,
@@ -43,6 +58,13 @@ const GUNS := [
 		"heat": 0.11, "motion_loss": 0.75, "accuracy": [16, 16, 8, 5, 2, 0],
 		"prone_accuracy": [26, 26, 16, 11, 6, 0],
 		"rise": 15.0, "spread": 0.046, "aimed": 0.036, "moving": 0.075, "hot": 0.060, "prone_spread": 0.5,
+	},
+	{
+		"name": "P08", "role": "pistol", "rate": 0.22, "mag": 8, "reserve": 32, "reload": 1.3,
+		"speed": 1.00, "stance": [1.0, 1.04, 1.04, 1.06], "sight_range": NORMAL_SIGHT,
+		"settle": 0.10, "max_range": 25.0, "armor_power": 1.0, "automatic": false,
+		"heat": 0.18, "motion_loss": 0.20, "accuracy": [74, 52, 20, 4, 0],
+		"rise": 8.0, "spread": 0.04, "aimed": 0.023, "moving": 0.035, "hot": 0.055,
 	},
 ]
 
@@ -63,6 +85,10 @@ static func braced(unit: Node3D) -> bool:
 
 static func can_fire(slot: int, prone: bool, supported: bool) -> bool:
 	return prone or supported or not GUNS[slot].get("needs_support", false)
+
+# Sample a disc inside the full cone angle, in radians.
+static func pellet_offset(gun: Dictionary, rng: RandomNumberGenerator) -> Vector2:
+	return Vector2.from_angle(rng.randf() * TAU) * (sqrt(rng.randf()) * gun.pellet_spread * 0.5)
 
 # Carry the fractional tick across a burst (0.095 s is 5.7 ticks at 60 Hz).
 static func cooldown_step(left: float, dt: float) -> float:

@@ -51,7 +51,7 @@ func run() -> void:
 	root.add_child(game)
 	await frames(5)
 	var f = game.field
-	tap(KEY_2)
+	tap(KEY_3)
 	var bare = f.units[2]
 	point(bare.avatar.body_center())
 	await frames(3)
@@ -76,14 +76,14 @@ func run() -> void:
 	light.hit(false, true)
 	expect(light.condition == "down", "Initial down grace")
 	expect(light.revive() and not light.player_credit and light.vest == 0, "Rescue without replacing the vest")
-	tap(KEY_4)
+	tap(KEY_5)
 	var prior: int = game.rng.state
 	f.gunshot({"collider": light, "shape": 1})
 	expect(light.condition == "dead" and f.exp == 200 and game.rng.state == prior, "Bare sniper hit kills without rolling")
 	var heavy = f.units[4]
 	expect(heavy.vest_hits_left == 3, "Heavy vest starts with three stops")
 	for i in 3:
-		tap(KEY_5 if i == 1 else KEY_1)
+		tap(KEY_6 if i == 1 else KEY_1)
 		f.gunshot({"collider": heavy, "shape": 1})
 		expect(heavy.condition == "ready" and heavy.vest_hits_left == 2 - i and heavy.helmet == 2, "Blocked hit %d" % (i + 1))
 	heavy.hit(false, true)
@@ -93,7 +93,7 @@ func run() -> void:
 	tap(KEY_T)
 	await frames(4)
 	f = game.field
-	tap(KEY_4)
+	tap(KEY_5)
 	heavy = f.units[4]
 	f.gunshot({"collider": f.units[3], "shape": 1})
 	expect(f.units[3].condition == "dead" and f.units[3].vest == 0, "Sniper penetrates light vest")
@@ -122,7 +122,7 @@ func run() -> void:
 	await frames(4)
 	f = game.field
 	expect(f.me.helmet == 2 and f.me.vest_hits_left == 3, "Restart resets protection")
-	tap(KEY_3)
+	tap(KEY_E)
 	shoot(true)
 	await frames(95)
 	shoot(false)

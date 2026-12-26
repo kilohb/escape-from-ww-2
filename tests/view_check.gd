@@ -38,26 +38,31 @@ func run() -> void:
 	expect(is_equal_approx(enemy._head.shape.radius, radius) and hit.get("collider") == enemy and hit.shape == 0, "Same head and clear shot")
 	expect(game.field.units[11].visible and not game.field.units[8].visible, "Open sight and concealment")
 	tap(KEY_F5)
-	aim_screen(screen * Vector2(0.5, 0.051))
+	aim_screen(screen * Vector2(0.5, 0.041))
 	await frames(60)
-	expect(not game.extended and game.camera.position == home, "Settled sniper stays centred at extent 0.898")
-	aim_screen(screen * Vector2(0.5, 0.049))
+	expect(not game.extended and game.camera.position == home, "Settled sniper stays centred at extent 0.918")
+	aim_screen(screen * Vector2(0.5, 0.04))
+	await frames(2)
+	expect(not game.extended and game.camera.position == home, "Extent 0.92 belongs to the lock zone")
+	aim_screen(screen * Vector2(0.5, 0.039))
 	await frames(1)
-	expect(game.extended and game.pan.length() > 0 and game.pan.length() <= 16.01/60, "Extent 0.902 starts panning")
+	expect(game.extended and is_equal_approx(game.pan.length(), 18.0/60), "Extent 0.922 starts full-speed panning")
 	aim_screen(screen * Vector2(0.5, 0.01))
-	await frames(60)
-	expect(absf(game.pan.length() - 16) < 0.3, "Pan advances 16 m in one second")
+	await frames(59)
+	expect(absf(game.pan.length() - 18) < 0.01, "Pan advances 18 m in one second")
 	await frames(235)
 	expect(game.extended and game.camera.size == 45 and home.z - game.camera.position.z > 50, "Settled sniper moves forward without zoom")
 	await track(game.field.units[8].avatar.head_center())
 	hit = game.shot_trace(0)
 	expect(hit.get("collider") == game.field.units[8] and hit.shape == 0, "35 metre head reachable")
+	var before_switch: Vector3 = game.pan
 	tap(KEY_1)
 	await frames(1)
-	expect(not game.extended and game.camera.position == home, "Weapon switch immediately restores player view")
+	expect(not game.extended and game.sight_range() == 45 and game.pan.length() < before_switch.length()
+		and game.pan.distance_to(before_switch) <= 18.01/60, "Switch drops long sight and starts a smooth return")
 	aim_screen(screen * 0.5)
-	await frames(42)
-	expect(not game.observing and game.camera.size == 45, "Return to fixed width")
+	await frames(230)
+	expect(not game.observing and game.camera.size == 45 and game.camera.position == home, "Return to fixed centre and width")
 	tap(KEY_T)
 	await frames(4)
 	expect(game.camera.size == 45, "T retains fixed width")
@@ -85,7 +90,7 @@ func run() -> void:
 	expect(beside.visible and far.visible, "Turning back keeps the near contact and restores the distant one")
 	var hits := [0, 0]
 	for slot in 2:
-		tap(KEY_2 if slot else KEY_1)
+		tap(KEY_3 if slot else KEY_1)
 		await aim_along_lane(far)
 		await frames(28)
 		expect(not game.extended and far.visible and game.shot_trace(0).collider == far, "Level shot reaches 30 m without panning")
@@ -144,7 +149,7 @@ func check_limits() -> void:
 	var far_guard = game.field.units[11]
 	near_guard.position = game.player.position + Vector3.FORWARD * 44
 	far_guard.position = game.player.position + Vector3.FORWARD * 46
-	for keycode in [KEY_1, KEY_2, KEY_5]:
+	for keycode in [KEY_1, KEY_2, KEY_3, KEY_4, KEY_6, KEY_7]:
 		tap(keycode)
 		await frames(50)
 		expect(near_guard.visible and not far_guard.visible and game.sight_range() == 45, "Ordinary weapons keep 44/46 m boundary")
@@ -178,10 +183,23 @@ func check_limits() -> void:
 	game.player.position = Vector3(4.25,0,25)
 	var distant = game.field.units[11]
 	distant.position = game.player.position + Vector3.FORWARD * 65
-	tap(KEY_4)
+	tap(KEY_5)
 	await frames(38)
 	expect(not game.extended and not distant.visible, "Sniper cannot immediately reveal 65 m")
-	await frames(305)
+	await frames(3 + 158)
+	var parked: Vector3 = game.pan
+	expect(absf(parked.length() - 47.4) < 0.1, "Sniper parks between the two targets")
+	for metres in [40, 55]:
+		distant.position = game.player.position + Vector3.FORWARD * metres
+		point(distant.avatar.head_center())
+		await frames(55)
+		expect(game.pan == parked and game.extended and game.sight_range() == 80 and game.sight_angle() == 60,
+			"Camera stays parked with long sight while aiming at %d m" % metres)
+		expect(distant.visible and game.shot_trace(0).collider == distant, "Aim inward at %d m without losing the target" % metres)
+		await picture("sniper_parked_%d" % metres)
+	distant.position = game.player.position + Vector3.FORWARD * 65
+	aim_screen(screen * Vector2(0.5, 0.01))
+	await frames(115)
 	expect(game.extended and game.sight_range() == 80 and distant.visible, "Settled sniper reveals 65 m")
 	expect(game.hud.find_children("*", "SubViewport", true, false).is_empty(), "No player picture-in-picture in sniper view")
 	expect(game.camera.size == 45, "Settled scope keeps fixed width")
@@ -195,12 +213,16 @@ func check_limits() -> void:
 	key(KEY_D, true)
 	await frames(1)
 	expect(not distant.visible and not game.extended and game.sight_angle() == 120 and game.sight_range() == 45, "First moving frame hides 65 m")
-	expect(game.camera.size == 45 and held.length() > game.pan.length() and held.distance_to(game.pan) <= 16.01/60, "First step begins smooth return")
+	expect(game.camera.size == 45 and held.length() > game.pan.length() and held.distance_to(game.pan) <= 18.01/60, "First step begins smooth return")
 	key(KEY_D, false)
 	key(KEY_CTRL, true)
 	await frames(38)
 	expect(not distant.visible and game.camera.size == 45, "Crouching also needs time to settle")
-	await frames(8)
+	aim_screen(screen * 0.5)
+	await frames(190)
+	expect(not game.extended and game.pan.is_zero_approx(), "One step fully recentres even when the soldier settles mid-return")
+	aim_screen(screen * Vector2(0.5, 0.01))
+	await frames(2)
 	expect(game.extended and distant.visible, "Stationary crouch regains sniper range")
 	key(KEY_CTRL, false)
 	tap(KEY_X)

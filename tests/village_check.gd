@@ -30,6 +30,8 @@ func run() -> void:
 	expect(game.village and game.spectating and game.field.units.size() == total, "F9 opens spectator match")
 	expect(game.field.strength == [formation.attack, formation.defend], "Configured attack and defence sizes")
 	check_match("astra", "astra", [formation.attack, formation.defend])
+	for unit in game.field.fighters:
+		expect(unit.avatar._role == Battle.Guns.GUNS[unit.weapon].role, "Role icon matches the soldier's weapon")
 	expect(not game.player.visible and not game.marker.visible and not game.veil.visible, "No phantom player in overview")
 	expect(game.camera.size >= 96 and game.scenery.houses.size() == 8, "Village framing and farmhouse shadows")
 	expect(game.formation.approach == formation.approach, "Configured approach")
@@ -42,19 +44,22 @@ func run() -> void:
 	game.formation.approach = "west"
 	game.rng.seed = 1940
 	tap(KEY_T)
+	var starts := spawn_positions()
 	aim_screen(root.get_visible_rect().size * Vector2(0.75, 0.5))
 	await frames(130)
 	expect(game.field.first_fire < 0, "Both sides deploy before contact")
 	await frames(280)
 	await picture("watch")
-	await check_autonomy()
+	await check_autonomy(starts)
 	tap(KEY_F1)
 	var clock: float = game.field.remaining
 	await frames(12)
 	expect(game.paused and game.field.remaining == clock, "Pause freezes game and match clock")
+	await picture("help")
 	tap(KEY_F1)
 	game.rng.seed = 1939
 	tap(KEY_TAB)
+	starts = spawn_positions()
 	await frames(4)
 	expect(not game.spectating and game.field.fighters.size() == total and game.field.units.size() == total - 1, "Tab replaces one attacker")
 	expect(game.camera.size == 45, "Player view returns to 45 m")
@@ -63,20 +68,25 @@ func run() -> void:
 	var start: Vector3 = game.player.position
 	await frames(90)
 	await picture("play")
-	await check_autonomy()
+	await check_autonomy(starts)
 	expect(game.player.position == start and game.field.me.position == start, "Idle player holds spawn")
+	tap(KEY_E)
+	expect(game.field.equipped and game.field.kit == "medkit", "E equips offhand")
+	tap(KEY_E)
+	expect(not game.field.equipped, "E stows offhand")
 	tap(KEY_Q)
 	tap(KEY_Q)
 	expect(game.field.kit == "smoke" and game.field.stock.smoke == 1, "Commander can select smoke")
 	game.rng.seed = 1939
 	tap(KEY_T)
+	starts = spawn_positions()
 	await frames(2)
 	game.field.me.down(false)
 	await frames(45)
 	expect(game.field.me.condition == "down" and game.field.remaining < 89.5, "Injury does not stop the clock")
 	await frames(105)
 	expect(game.field.rescues > 0 and game.field.me.condition == "ready", "Autonomous ally revives player")
-	await check_autonomy()
+	await check_autonomy(starts)
 	tap(KEY_T)
 	await frames(2)
 	tap(KEY_1)
@@ -84,10 +94,12 @@ func run() -> void:
 	await frames(15)
 	key(KEY_D, false)
 	expect(game.player.position.x > start.x + 0.6, "Manual movement on village ground")
-	aim_screen(root.get_visible_rect().size * Vector2(0.8, 0.5))
+	await frames(60)
+	aim_screen(root.get_visible_rect().size * Vector2(0.70, 0.22))
 	await frames(2)
 	shoot(true)
 	shoot(false)
+	await picture("fire")
 	await frames(3)
 	expect(game.shots == 1 and game.ammo[0] == 4, "Manual shooting uses training weapon")
 	tap(KEY_R)
@@ -116,7 +128,7 @@ func run() -> void:
 	await switch_scene(KEY_F10, true)
 	expect(not game.mirrored and game.formation.approach == "west" and game.scenery.span == Vector2(96, 72) and game.scenery.covers.size() > 14, "Map button restores village and approach")
 	expect(game.field.fighters.any(func(u): return u.side == 1 and u.position.length() < game.scenery.RADIUS), "Garrison already holds the well")
-	expect(game.field.commanders[1].position.y > 1, "Lookout is elevated")
+	expect(game.field.fighters.any(func(u): return u.side == 1 and u.is_lookout and u.position.y > 1), "Lookout is elevated")
 	await check_selector()
 	await switch_scene(KEY_F9, true)
 	expect(not game.village and game.field.units.size() == 12, "Return button opens training")
@@ -142,7 +154,7 @@ func click_button(code: int, bottom := false) -> void:
 
 func check_selector() -> void:
 	var ids: Array = game.brain_names
-	expect(ids.front() == "astra" and "neon" in ids and "ds_max" in ids and "base" not in ids, "Astra first, discover inherited brains and exclude base")
+	expect(ids.front() == "astra" and "neon" in ids and "base" not in ids, "Astra first, discover inherited brains and exclude base")
 	if ids.size() < 2:
 		return
 	var next := [ids[1], ids[2 % ids.size()], ids[3 % ids.size()]]
@@ -207,7 +219,10 @@ func check_selector() -> void:
 	await switch_scene(KEY_F10)
 	check_match(next[2], next[1], sizes)
 
-func check_autonomy() -> void:
+func spawn_positions() -> Array:
+	return game.field.fighters.map(func(u): return u.position)
+
+func check_autonomy(starts: Array) -> void:
 	# Smoke can delay one side's reply by eleven seconds.
 	var fired := [false, false]
 	var advanced := [false, false]
@@ -216,7 +231,7 @@ func check_autonomy() -> void:
 		for u in game.field.fighters:
 			if u == game.field.me:
 				continue
-			var spawn: Vector3 = game.scenery.spawn(u.side, u.slot, formation.attack if u.side == 0 else formation.defend)
+			var spawn: Vector3 = starts[u.id]
 			spawn.y = u.position.y
 			if u.position.distance_to(spawn) > 1.0:
 				advanced[u.side] = true

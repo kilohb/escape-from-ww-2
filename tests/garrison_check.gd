@@ -12,6 +12,14 @@ func run() -> void:
 	root.add_child(map)
 	await frames(3)
 	expect(Battle.formation_options(["--approach=east"]).is_empty(), "Reject unknown approaches")
+	var full := Battle.formation_options(["--attack=12", "--attack_commander=6"])
+	game = Battle.new()
+	root.add_child(game)
+	game.start(map, [Astra.new(), Astra.new()], 1939, null, full)
+	expect(game.snapshot(0).squad.map(func(u): return u.weapon) == [6, 2, 3, 5, 4, 0, 2, 1, 3, 0, 5, 4],
+		"Twelve distinct slots follow the loadout with a custom P08 commander")
+	expect(Battle.formation_options(["--defend_commander=7"]).is_empty(), "Reject unknown commander gun")
+	game.free()
 	deploy(map, "random")
 	var lane := map.approach
 	game.free()
@@ -27,9 +35,16 @@ func run() -> void:
 	expect(state.attack_axis == Vector3.ZERO and not state.alarm and state.alarm_age == INF and state.alarm_pos == Vector3.ZERO,
 		"No leak of assault direction")
 	expect(state.patrol_points.is_read_only() and state.squad.all(func(u): return u.smokes == 0), "Defence has patrols but no smoke")
-	var watch: Battle.Fighter = game.commanders[1]
+	var watch: Battle.Fighter = game.fighters[10]
 	var patrol: Battle.Fighter = game.fighters[7]
 	var core: Battle.Fighter = game.fighters[8]
+	expect(game.commanders[0].weapon == 1 and game.commanders[1].weapon == 1, "Both commanders default to G43")
+	expect(watch.is_lookout and watch.position.y > 1 and Battle.Guns.GUNS[watch.weapon].role == "sniper"
+		and not game.commanders[1].is_lookout, "Sniper and commander exchange village posts")
+	expect(Battle.Fighter.lookout_slot(1, 4) == 0 and Battle.Fighter.lookout_slot(4, 12) == 0,
+		"Commander covers small teams and takes the post when carrying a scoped rifle")
+	var neon := preload("res://ai/brain_neon.gd").new().decide(state)
+	expect(neon[watch.id].move_target == map.lookout_pos and neon[watch.id].stance == "stand", "Neon holds the tower")
 	game._decide(1)
 	expect(watch.intent.move_target == map.lookout_pos and watch.intent.stance == "stand", "One exposed lookout")
 	expect(patrol.intent.move_target == map.patrol_points[0] and core.intent.peek and core.intent.move_target == core.position,
@@ -68,7 +83,8 @@ func run() -> void:
 	root.add_child(mirror)
 	deploy(mirror, "north")
 	state = game.snapshot(1)
-	expect(game.snapshot(0).attack_axis == Vector3.LEFT and state.lookout_pos == Vector3.ZERO and state.patrol_points.is_empty(),
+	expect(game.snapshot(0).attack_axis == Vector3.LEFT and state.lookout_pos == Vector3.ZERO and state.patrol_points.is_empty()
+		and not state.squad.any(func(u): return u.is_lookout),
 		"Mirror ignores the selected approach and disables sentry duties")
 	print("GARRISON CHECK  %d/%d" % [count - problems.size(), count])
 	quit(int(not problems.is_empty()))
@@ -138,14 +154,15 @@ func smoke() -> void:
 	var rolls := RandomNumberGenerator.new()
 	var passed := 0
 	var blocked := 0
+	var chance := Battle.Guns.chance(a.weapon, a.position.distance_to(b.position), false, 0, 0)
 	for seed_value in 100:
 		rolls.seed = seed_value
-		if rolls.randf() < 0.12 or rolls.randf() >= 0.8:
+		if rolls.randf() < 0.12 or rolls.randf() >= chance:
 			continue # Only otherwise accurate torso shots.
 		game.random.seed = seed_value
 		a.fire_delay = 0
 		a.heat = 0
-		a.ammo = 5
+		a.ammo = Battle.Guns.GUNS[a.weapon].mag
 		nearer.vest = 2
 		nearer.vest_hits_left = 3
 		game._shoot(a, b)

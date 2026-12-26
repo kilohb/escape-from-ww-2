@@ -28,16 +28,17 @@ func run() -> void:
 	var actor := unit.avatar as Node3D
 	for gear in [2, 0, 1]:
 		actor.set_gear("enemy", gear, gear)
-		actor.set_scope(true)
 		for crouch in [false, true]:
-			for smg in [false, true]:
-				actor.update_pose(0.3, Vector3.ZERO, crouch, smg, 0.0)
+			for gun in preload("res://weapon_data.gd").GUNS:
+				actor.set_weapon(gun.role)
+				actor.update_pose(0.3, Vector3.ZERO, crouch, gun.automatic, 0.0)
 				unit.sync_pose()
 				await physics_frame
 				var muzzle: Vector3 = actor.to_local(actor.muzzle_position())
 				check(is_equal_approx(muzzle.x, 0.13), "gun offset")
 				check(is_equal_approx(muzzle.y, 0.78 if crouch else 1.3938), "gun height")
-				check(actor._scope.is_visible_in_tree() == (not smg), "scope follows rifle")
+				check(actor._gun.is_visible_in_tree() and actor._tip.get_parent() == actor._gun, "active muzzle follows " + gun.role)
+				check(actor._rifle.has_node("Scope") == (gun.role == "sniper"), "scope follows sniper only")
 				check(is_equal_approx(actor._head.scale.x, 0.88), "B head")
 				check(is_equal_approx(actor._body.scale.x, 0.93), "B body")
 				check(is_equal_approx(unit._head.shape.radius, 0.3036), "head radius")
@@ -51,8 +52,8 @@ func run() -> void:
 				for thigh in actor._legs:
 					var boot := thigh.get_child(0).get_child(0) as Node3D
 					check(absf(boot.global_position.y - 0.0525) < 0.001, "planted foot")
-		actor.set_scope(false)
-		check(not actor._scope.visible, "unscoped")
+		actor.set_weapon("rifle")
+		check(actor._rifle.visible and not actor._smg.visible and actor._detail == null, "unscoped")
 	for condition in ["ready", "stun", "ready", "down", "ready"]:
 		unit._state(condition)
 		for frame in 12:

@@ -31,14 +31,15 @@ func _delay(seconds: float, voice: AudioStreamPlayer) -> Timer:
 	add_child(timer)
 	return timer
 
-func fired(automatic: bool, hit_steel: bool) -> void:
+func fired(role: String, hit_steel: bool) -> void:
 	if not can_process():
 		return
-	if not automatic:
-		rifle.play()
-		cycle.start()
-	else:
+	if role in ["smg", "lmg", "pistol"]:
 		smg.play()
+	else:
+		rifle.play()
+		if role in ["rifle", "sniper", "shotgun"]:
+			cycle.start()
 	if hit_steel:
 		ping.start()
 
@@ -55,9 +56,9 @@ func enemy_fire(at: Vector3) -> void:
 	shot.global_position = at
 	shot.play()
 
-func load_rounds(automatic: bool) -> void:
+func load_rounds(role: String) -> void:
 	cancel_handling()
-	if not automatic:
+	if role in ["rifle", "sniper", "shotgun"]:
 		rifle_reload.play()
 	else:
 		mag_reload.play()
