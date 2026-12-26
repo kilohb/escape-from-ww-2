@@ -13,11 +13,12 @@ class FiringLane extends "res://ai/battle.gd":
 class Guess extends "res://ai/brain_base.gd":
 	var decisions := 0
 	var toss: Variant
+	var flash: Variant
 
 	func decide(state: Dictionary) -> Dictionary:
 		decisions += 1
 		var u: Dictionary = state.squad[0]
-		return {u.id: {"move_target": u.position, "fire_target": 1 - u.id, "throw_target": toss}}
+		return {u.id: {"move_target": u.position, "fire_target": 1 - u.id, "throw_target": toss, "flash_target": flash}}
 
 func place(unit: Battle.Fighter, x: float, z := 0.0) -> void:
 	unit.position = Vector3(x, 0, z)
@@ -126,6 +127,32 @@ func run() -> void:
 	guess.toss = map.lookout_pos
 	game._decide(0)
 	expect(a.intent.get("throw_target") == map.lookout_pos, "AI throw intent preserves the tower deck height")
+	place(a, -5)
+	place(b, 5)
+	await frames(2)
+	guess.toss = null
+	guess.flash = b.position
+	b.fire_delay = 2.0
+	game._throw(a, b.position + Vector3.RIGHT * 0.1, "flash")
+	expect(a.flashes == 1 and game.flash_throws == 0, "Flash range capped at 10 m")
+	game._decide(0)
+	game.act(1.0 / 60)
+	expect(a.flashes == 0 and game.flash_throws == 1 and a.grenade_cd == 6 and a.grenades == 2, "AI flash intent spends one flash and starts shared cooldown")
+	await frames(60)
+	expect(b.condition == "stun" and not b.can_shoot() and b.time_left == 2.5, "Contact flash stuns an enemy without a fuse")
+	state = game.snapshot(1)
+	expect(state.squad[0].casualty_age == INF, "A flash is not a casualty")
+	game.advance(2.5, false)
+	expect(b.condition == "ready", "Flash wears off")
+	b.down(false)
+	game.advance(1.0, false)
+	expect(game.snapshot(1).squad[0].casualty_age == 1.0, "Squad sees elapsed time since a buddy fell")
+	b.revive()
+	expect(game.snapshot(1).squad[0].casualty_age == INF, "Rescue clears casualty age")
+	b.down(false)
+	game.advance(2, false)
+	b._die()
+	expect(game.snapshot(1).squad[0].casualty_age == 2.0, "Finishing a downed unit does not count as another loss")
 	game.queue_free()
 	await frames(2)
 
@@ -138,6 +165,7 @@ func run() -> void:
 	place(b, 5)
 	# Keep both alive long enough to observe the first exchange, regardless of aim rolls.
 	a.grenades = 0
+	a.flashes = 0
 	b.grenades = 0
 	a.grace = 0.8
 	b.grace = 0.8

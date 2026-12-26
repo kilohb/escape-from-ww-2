@@ -2,6 +2,7 @@ extends Node3D
 
 const Soldier := preload("res://field_unit.gd")
 const Climb := preload("res://field_climb.gd")
+const Throw := preload("res://field_throw.gd")
 const KITS := ["medkit", "grenade", "smoke"]
 const HIT_MASK := Soldier.NPC | Soldier.PRONE
 const AID_RADIUS := 2.2
@@ -27,7 +28,7 @@ var patients: Array[Soldier] = []
 var aid_held := false
 var medic_time := 0.0
 var target_point := Vector3.ZERO
-var thrower := preload("res://field_throw.gd").new()
+var thrower := Throw.new()
 var melee_pending := false
 var started := false
 var swing_left := 0.0
@@ -496,13 +497,12 @@ func _noise(source: Vector3, reach: float) -> void:
 		if source.distance_to(unit.position) <= reach:
 			_alert(unit)
 
-func safe_throw(point: Vector3, thrower_unit: Soldier) -> bool:
+func safe_throw(point: Vector3, thrower_unit: Soldier, flash := false) -> bool:
 	for unit in units + [me]:
 		if not unit or unit == thrower_unit or unit.condition == "dead":
 			continue
 		if (unit.team == "enemy") == (thrower_unit.team == "enemy"):
-			var offset: Vector3 = point - unit.position
-			if Vector2(offset.x, offset.z).length_squared() <= 16.0:
+			if not Throw.blast_safe(point - unit.position, flash):
 				return false
 	return true
 
@@ -510,10 +510,10 @@ func _burst(point: Vector3, kind: String, credit := true) -> void:
 	var flash := kind == "flash"
 	_noise(point, 12.0)
 	for unit in units + [me]:
-		if not unit or unit.condition == "dead" or (flash and unit.team not in ["player", "enemy"]):
+		if not unit or unit.condition == "dead":
 			continue
 		var distance := point.distance_to(unit.position)
-		if distance > (4.1 if flash else 3.5):
+		if distance > (Throw.FLASH_RADIUS if flash else Throw.FRAG_RADIUS):
 			continue
 		if not _clear(point, unit.avatar.body_center()):
 			continue

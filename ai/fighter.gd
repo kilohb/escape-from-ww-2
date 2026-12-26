@@ -9,6 +9,7 @@ var side: int
 var slot: int
 var is_lookout := false
 var grenades: int
+var flashes := 0
 var grenade_cd := 0.0
 var smokes := 0
 var smoke_cd := 0.0
@@ -18,6 +19,7 @@ var suppressed_from := Vector3.ZERO
 var suppressed_age := INF
 var heard_from := Vector3.ZERO
 var heard_age := INF
+var casualty_age := INF
 var peek_in := 0.25
 var peek_out := 0.22
 var phase := Peek.COVER
@@ -45,7 +47,8 @@ static func lookout_slot(command_gun: int, size: int) -> int:
 func deploy(commander_gun: int, random: RandomNumberGenerator, model = null) -> void:
 	weapon = commander_gun if slot == 0 else LOADOUT[slot - 1]
 	grenades = 2 if side == 0 else 1
-	smokes = int(side == 0 and slot < 3)
+	smokes = int(side == 0 and (slot < 3 or Guns.GUNS[weapon].role == "lmg"))
+	flashes = int(side == 0 and slot < 3 and not model)
 	peek_in = random.randf_range(0.23, 0.27)
 	peek_out = random.randf_range(0.20, 0.24)
 	ammo = Guns.GUNS[weapon].mag
@@ -55,6 +58,13 @@ func deploy(commander_gun: int, random: RandomNumberGenerator, model = null) -> 
 	avatar.rotation.y = -PI / 2 if side == 0 else PI / 2
 	avatar.set_weapon(Guns.GUNS[weapon].role)
 	_pose(0.2)
+
+func _state(next: String, duration := 0.0) -> void:
+	if next == "ready":
+		casualty_age = INF
+	elif next in ["down", "dead"] and condition != "down":
+		casualty_age = 0.0
+	super._state(next, duration)
 
 func _pose(dt: float) -> void:
 	var amount := -1.0

@@ -83,8 +83,6 @@ func _draw() -> void:
 	else:
 		_training(f)
 	_ammo(y-39, f and f.equipped)
-	if game.support_hint > 0 and not f:
-		_center_note("X 趴低或靠近低掩體架槍", GOLD)
 	if f:
 		_field_status(f)
 	else:
@@ -287,8 +285,6 @@ func _field_status(f) -> void:
 				_center_note(hint, DANGER if hostile else MINT)
 				if f.progress > 0:
 					draw_rect(Rect2(size.x/2-100,size.y-84,200*f.progress,4),MINT)
-			elif game.support_hint > 0 and not f.equipped:
-				_center_note("X 趴低或靠近低掩體架槍", GOLD)
 			elif f.notice != "":
 				_center_note(f.notice, LIGHT)
 			elif not game.observing:
@@ -493,7 +489,7 @@ func _overlay() -> void:
 		var lines := [
 			["WASD  Shift  Ctrl  X","跑步、按住慢行、按住蹲低、切換匍匐"],
 			["1–7     F5 狙擊","Kar  G43  MP40  M1897  狙擊  MG34  P08"],
-			["左鍵    R","射擊、手動換彈。輕機槍需趴低或架槍"],
+			["左鍵    R","射擊、手動換彈。MG 34 按住自動趴射"],
 			["滑鼠貼邊","狙擊槍停穩 0.65 秒後滑鏡，離邊鎖定位置"],
 			["T    F2    F4","重試、切換實戰同靶場、長短靶場切換"]]
 		if game.field:

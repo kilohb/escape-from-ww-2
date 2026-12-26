@@ -30,11 +30,13 @@ func run() -> void:
 	var attack: Dictionary = game.snapshot(0)
 	expect(attack.attack_axis == Vector3.LEFT and attack.squad[1].attack_axis == Vector3.FORWARD, "Split attack has two axes")
 	for u in attack.squad:
-		expect(u.smokes == int(u.slot < 3) and u.smoke_cd == 0 and not u.reloading, "Smoke loadout and weapon state")
+		var support: bool = Battle.Guns.GUNS[u.weapon].role == "lmg"
+		expect(u.smokes == int(u.slot < 3 or support) and u.flashes == int(u.slot < 3)
+			and u.smoke_cd == 0 and not u.reloading, "Breacher and support loadout")
 	var state: Dictionary = game.snapshot(1)
 	expect(state.attack_axis == Vector3.ZERO and not state.alarm and state.alarm_age == INF and state.alarm_pos == Vector3.ZERO,
 		"No leak of assault direction")
-	expect(state.patrol_points.is_read_only() and state.squad.all(func(u): return u.smokes == 0), "Defence has patrols but no smoke")
+	expect(state.patrol_points.is_read_only() and state.squad.all(func(u): return u.smokes == 0 and u.flashes == 0), "Defence has patrols but no smoke or flashes")
 	var watch: Battle.Fighter = game.fighters[10]
 	var patrol: Battle.Fighter = game.fighters[7]
 	var core: Battle.Fighter = game.fighters[8]
@@ -193,9 +195,9 @@ func smoke() -> void:
 	a.avatar.rotation.y = -PI / 2
 	await frames(2)
 	expect(game._sees(a, b) and game._sees(b, a), "Open lane before smoke")
-	game._throw(a, Vector3(13.1, 0, 0), true)
+	game._throw(a, Vector3(13.1, 0, 0), "smoke")
 	expect(a.smokes == 1, "Smoke range capped at 18 m")
-	game._throw(a, Vector3.ZERO, true)
+	game._throw(a, Vector3.ZERO, "smoke")
 	expect(a.smokes == 0 and a.smoke_cd == 6 and game.smoke_throws == 1 and a.grenades == 2, "Smoke uses its own stock and timer")
 	await frames(110)
 	var state: Dictionary = game.snapshot(0)
@@ -212,10 +214,12 @@ func smoke() -> void:
 	var passed := 0
 	var blocked := 0
 	var chance := Battle.Guns.chance(a.weapon, a.position.distance_to(b.position), false, 0, 0)
+	expect(is_equal_approx(chance, 0.75) and Battle.AI_ACCURACY == 0.72, "10 m G43 stays 75% for players, 54% for AI")
 	for seed_value in 100:
 		rolls.seed = seed_value
-		if rolls.randf() < 0.12 or rolls.randf() >= chance:
-			continue # Only otherwise accurate torso shots.
+		if rolls.randf() < 0.12:
+			continue # Only torso shots.
+		var expected := rolls.randf() < chance * 0.72 and rolls.randf() < 0.25
 		game.random.seed = seed_value
 		a.fire_delay = 0
 		a.heat = 0
@@ -223,12 +227,12 @@ func smoke() -> void:
 		nearer.vest = 2
 		nearer.vest_hits_left = 3
 		game._shoot(a, b)
-		if rolls.randf() < 0.25:
+		if expected:
 			passed += int(nearer.vest_hits_left == 2)
 		else:
 			blocked += int(nearer.vest_hits_left == 3)
 	expect(passed > 0 and blocked > 0 and passed + blocked == a.shots,
-		"Stray hits get one smoke penalty (%d hits + %d misses of %d)" % [passed, blocked, a.shots])
+		"Stray hits get one AI and one smoke penalty (%d hits + %d misses of %d)" % [passed, blocked, a.shots])
 	await frames(5)
 	expect(game.snapshot(1).smokes[0].remaining < state.smokes[0].remaining, "Snapshots never freeze live smoke")
 	await frames(670)

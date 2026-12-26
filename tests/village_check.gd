@@ -48,8 +48,13 @@ func run() -> void:
 	aim_screen(root.get_visible_rect().size * Vector2(0.75, 0.5))
 	await frames(130)
 	expect(game.field.first_fire < 0, "Both sides deploy before contact")
-	await frames(280)
+	await frames(60)
+	if formation.attack >= 5:
+		var team: Array = game.field.fighters
+		expect(team[1].position.z < -4 and team[2].position.z > 3, "Both wings split on the actual west approach")
 	await picture("watch")
+	await frames(220)
+	await picture("contact")
 	await check_autonomy(starts)
 	tap(KEY_F1)
 	var clock: float = game.field.remaining

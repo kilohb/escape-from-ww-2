@@ -120,10 +120,19 @@ func run() -> void:
 	edge.position.y = p.y
 	var above := soldier(0, 0)
 	above.position.y = 3.8
+	ally.position.y = p.y
 	ally.down(false)
 	expect(not game.safe_throw(p, player), "Downed ally at 4 m vetoes throw")
 	ally.position.z -= 0.05
 	expect(game.safe_throw(p, player), "Enemies do not block a safe throw")
+	expect(not game.safe_throw(p, player, true), "Flash protection extends to 4.1 m")
+	ally.position = Vector3(0, 0, -3.8)
+	expect(game.safe_throw(p + Vector3.UP * 1.6, player), "Ruin throw uses diagonal distance to friend")
+	ally.position = Vector3.ZERO
+	expect(not game.safe_throw(p + Vector3.UP * 1.6, player), "Ruin too low to protect a friend directly below")
+	expect(game.safe_throw(p + Vector3.UP * 3.8, player), "Ground friend clear of a tower frag")
+	expect(not game.safe_throw(p + Vector3.UP * 3.8, player, true), "Tower flash still reaches ground")
+	ally.position.z = -5.0
 	expect(not game.safe_throw(p, bare), "Defenders check own teammates too")
 	game._burst(p, "grenade", false)
 	expect(bare.condition == "dead" and light.condition == "dead", "Lethal inner 2 m penetrates light armour")
@@ -134,6 +143,10 @@ func run() -> void:
 	expect(hidden.condition == "ready" and hidden.suppression == 0, "Wall stops blast")
 	edge.tick(30.1)
 	expect(game.exp == 0 and edge.condition == "dead", "AI explosion grants no player EXP, including bleed-out")
+	ally.revive()
+	ally.position = player.position + Vector3.LEFT
+	game._burst(player.position, "flash", false)
+	expect(player.condition == "stun" and ally.condition == "stun", "Flash affects player and ally alike")
 	game._burst(player.position + Vector3.UP * 0.11, "grenade", false)
 	expect(player.condition == "dead", "AI blast hits the player")
 	print("THROW CHECK  %d/%d" % [count - problems.size(), count])

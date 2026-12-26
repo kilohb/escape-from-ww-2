@@ -109,6 +109,7 @@ func peek(a: Battle.Fighter, b: Battle.Fighter) -> void:
 
 func grenades(a: Battle.Fighter, target: Battle.Fighter) -> void:
 	var ally: Battle.Fighter = game.fighters[1]
+	a.flashes = 0
 	place(a, -5)
 	place(target, 5)
 	a.avatar.rotation.y = PI / 2
@@ -118,6 +119,7 @@ func grenades(a: Battle.Fighter, target: Battle.Fighter) -> void:
 		a.follow(STEP, target.position, true)
 	expect(a.facing(target.position), "A completed turn brings the gun to bear")
 	place(ally, 1)
+	ally.position.y = 0.11 # Same height as the frag centre for the exact 4 m boundary.
 	game._throw(a, target.position)
 	ally.down(false)
 	game._throw(a, target.position)

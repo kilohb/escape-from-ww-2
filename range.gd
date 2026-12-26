@@ -6,7 +6,7 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 02E"
+const VERSION := "ALPHA 02F"
 const Brain := preload("res://ai/brain_base.gd")
 const Battle := preload("res://ai/battle.gd")
 const PRESETS := [5, 6, 8, 10]
@@ -37,7 +37,7 @@ var pause_on_focus_loss := true
 var hud := preload("res://hud.gd").new()
 var weapon := 0
 var braced := false
-var support_hint := 0.0
+var _auto_prone := 0.0 # Release grace. Zero leaves crawling under manual control.
 var ammo: Array[int] = []
 var reserve: Array[int] = []
 var crouching := false
@@ -360,9 +360,11 @@ func _input(e: InputEvent) -> void:
 			return
 		match e.keycode:
 			KEY_X:
-				avatar.crawling = not avatar.crawling
+				avatar.crawling = _auto_prone > 0 or not avatar.crawling
+				_auto_prone = 0
 			KEY_CTRL:
 				avatar.crawling = false
+				_auto_prone = 0
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7: select_weapon(e.keycode - KEY_1)
 			KEY_F5: select_weapon(4)
 			KEY_R:
@@ -426,7 +428,6 @@ func select_weapon(slot: int) -> void:
 	trigger = false
 	weapon = slot
 	automatic_shots = 0
-	support_hint = 0
 	scoped = WeaponData.GUNS[slot].get("scope", false)
 	avatar.set_weapon(WeaponData.GUNS[slot].role)
 	stance_motion = 1.0
@@ -500,7 +501,9 @@ func restart(moving: bool) -> void:
 	moving_targets = moving
 	observing = false
 	pan = Vector3.ZERO
-	support_hint = 0
+	if _auto_prone > 0:
+		avatar.crawling = false
+		_auto_prone = 0
 	stance_motion = float(WeaponData.GUNS[weapon].sight_range > WeaponData.NORMAL_SIGHT)
 	motion_time = 0
 	if props:
@@ -552,7 +555,7 @@ func _physics_process(dt: float) -> void:
 	var speed := 2.55 if Input.is_key_pressed(KEY_SHIFT) else 4.55
 	if crouching:
 		speed = 2.1
-	elif avatar.crawling:
+	elif avatar.crawling and _auto_prone == 0:
 		speed = 1.05
 	var gun: Dictionary = WeaponData.GUNS[weapon]
 	if not field or not field.equipped:
@@ -570,7 +573,18 @@ func _physics_process(dt: float) -> void:
 			player.position.y = 0
 	var armed: bool = not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting)
 	braced = armed and WeaponData.braced(player)
-	var settle := WeaponData.settle_time(weapon, avatar.low_profile(), braced)
+	if not avatar.crawling or _auto_prone > 0:
+		if not armed or braced or direction != Vector3.ZERO or not gun.get("needs_support", false):
+			_auto_prone = 0
+		elif trigger and (ammo[weapon] > 0 or _auto_prone > 0) and not finished:
+			if _auto_prone == 0:
+				stance_motion = 1.0
+			_auto_prone = 0.35
+		else:
+			_auto_prone = maxf(0, WeaponData.cooldown_step(_auto_prone, dt))
+		avatar.crawling = _auto_prone > 0
+		crouching = crouching and not avatar.crawling
+	var settle := WeaponData.settle_time(weapon, avatar.low_profile() or _auto_prone > 0, braced)
 	# Taking a step spoils a steady shot immediately. Only accuracy eases back.
 	stance_motion = 1.0 if direction != Vector3.ZERO or not armed else maxf(0, stance_motion - dt / settle)
 	if stance_motion < 0.00001:
@@ -600,7 +614,6 @@ func _physics_process(dt: float) -> void:
 		field.update_sight()
 		_shade_terrain()
 	_aim_at_cursor(dt)
-	support_hint = 0.0 if not armed or WeaponData.can_fire(weapon, avatar.low_profile(), braced) else maxf(0, support_hint - dt)
 	if field:
 		field.interact(dt)
 	if armed and not finished and reload_time <= 0:
@@ -664,8 +677,11 @@ func _aim_at_cursor(dt: float) -> void:
 	if crouching:
 		spread *= 0.76
 
+func _supported() -> bool:
+	return (_auto_prone == 0 or stance_motion == 0) and WeaponData.can_fire(weapon, avatar.low_profile(), braced)
+
 func aim_chance() -> float:
-	if not WeaponData.can_fire(weapon, avatar.low_profile(), braced):
+	if not _supported():
 		return 0.0
 	if blocked and origin.distance_squared_to(endpoint) < origin.distance_squared_to(aim):
 		return 0.0
@@ -686,8 +702,7 @@ func shot_trace(angle: float, elevation := 0.0, preview := false) -> Dictionary:
 	return {"position": end, "collider": null} if result.is_empty() else result
 
 func fire() -> void:
-	if not WeaponData.can_fire(weapon, avatar.low_profile(), braced):
-		support_hint = 1.2
+	if not _supported():
 		return
 	ammo[weapon] -= 1
 	shots += 1

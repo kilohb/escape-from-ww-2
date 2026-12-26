@@ -4,6 +4,8 @@ signal burst(point: Vector3, kind: String, credit: bool)
 
 const STEPS := 20
 const FRAG_RANGE := 16.0
+const FRAG_RADIUS := 3.5
+const FLASH_RADIUS := 4.1
 const FUSE := 1.2
 const SMOKE_RANGE := 18.0
 const SMOKE_RADIUS := 4.5
@@ -12,6 +14,12 @@ const SMOKE_PENALTY := 0.25
 const REACH := {"grenade": FRAG_RANGE, "smoke": SMOKE_RANGE, "flash": 10.0}
 var live_grenades: Array[Vector3] = []
 var smokes: Array[Dictionary] = []
+
+static func blast_safe(offset: Vector3, flash := false) -> bool:
+	# Leave half a metre of running room on the same level, not between floors.
+	if not flash and absf(offset.y) > FRAG_RADIUS:
+		return true
+	return offset.length() > (FLASH_RADIUS if flash else 4.0)
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE

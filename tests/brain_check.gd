@@ -12,13 +12,14 @@ func expect(ok: bool, label: String) -> void:
 
 func _initialize() -> void:
 	var state := {"squad": [], "enemies": [], "last_seen": {}, "covers": [], "live_grenades": [], "held": 0.0,
-		"safe_covers": [], "last_seen_age": {},
+		"safe_covers": [], "last_seen_age": {}, "smokes": [], "attack_axis": Vector3.LEFT,
 		"attacking": true, "remaining": 90.0, "objective": Vector3.ZERO, "radius": 4.0}
 	var team: Array = state.squad
 	for i in 5:
 		team.append({"id": i, "slot": i, "position": Vector3(-20, 0, i - 2), "condition": "ready",
 			"suppressed_age": INF, "suppressed_from": Vector3.ZERO, "heat": 0.0, "motion": 0.0,
-			"grenades": 2, "grenade_cd": 0.0, "braced": false, "in_cover": false, "is_commander": i == 0,
+			"grenades": 2, "grenade_cd": 0.0, "flashes": 0, "casualty_age": INF,
+			"braced": false, "in_cover": false, "is_lookout": false, "is_commander": i == 0,
 			"weapon": [0, 2, 0, 5, 4][i], "manual": false, "kits": 1, "ammo": 3,
 			"vest": 0, "helmet": 0, "visible": [], "suppression": 0.0})
 	var before := state.duplicate(true)
@@ -134,11 +135,142 @@ func _initialize() -> void:
 	expect(a[41].move_target == team[1].position and a[42].move_target == team[2].position, "Two soldiers hold the point while reserves guard the approach")
 	check_arsenal(before.duplicate(true))
 	check_lmg(before.duplicate(true))
-	for agent in [preload("res://ai/brain_astra.gd").new(), preload("res://ai/brain_neon.gd").new()]:
-		check_awareness(agent, before.duplicate(true))
+	for agent in [preload("res://ai/brain_astra.gd"), preload("res://ai/brain_neon.gd")]:
+		check_awareness(agent.new(), before.duplicate(true))
+		check_wings(agent.new(), before.duplicate(true))
+		check_pressure(agent.new(), before.duplicate(true))
+		check_breach(agent.new(), before.duplicate(true))
 	check_roles(before)
 	print("BRAIN CHECK  ", count - failures, "/", count, "  failures=", failures)
 	quit(1 if failures else 0)
+
+func check_wings(b, s: Dictionary) -> void:
+	const Fighter := preload("res://ai/fighter.gd")
+	s.objective = Vector3(4, 0, -7)
+	var full: Array = s.squad
+	for i in 12:
+		if i >= full.size():
+			full.append(full[2].duplicate())
+		full[i].id = i
+		full[i].slot = i
+		full[i].weapon = Fighter.LOADOUT[i - 1] if i else 1
+	for n in [5, 6]:
+		s.squad = full.slice(0, n)
+		var wings := [0, 1, 2] if n == 5 else [0, 1, 2, 5]
+		for axis: Vector3 in [Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+			var flank := axis.cross(Vector3.UP)
+			for u in s.squad:
+				u.attack_axis = axis
+				u.position = s.objective + axis * 33 + flank * (2 - u.slot)
+			var orders: Dictionary = b.decide(s)
+			for pair in [[0, 1], [3, 4], [2, 5]]:
+				if pair[1] < n:
+					var gap: float = orders[pair[0]].move_target.distance_to(orders[pair[1]].move_target)
+					expect(gap >= 2.5 and gap <= 5, "Buddy spacing %.2f m" % gap)
+			for i in [3, 4]:
+				var depth: float = (orders[i].move_target - s.objective).dot(axis)
+				expect(depth >= 18 and depth <= 25, "Base of fire stages behind the wings")
+			for i in wings:
+				var side := 1 if i < 2 else -1
+				var wide: Vector3 = orders[i].move_target - s.objective
+				var lateral := wide.dot(flank) * side
+				expect(lateral >= 9 and lateral <= 12, "Wide approach along each soldier's axis")
+				s.squad[i].position = s.objective + axis * 12 + flank * side * 10
+			orders = b.decide(s)
+			for i in wings:
+				var pinch: Vector3 = orders[i].move_target - s.objective
+				var lateral := pinch.dot(flank) * (1 if i < 2 else -1)
+				expect(lateral >= 5 and lateral <= 6 and pinch.dot(axis) >= 5.79 and pinch.dot(axis) <= 8.21,
+					"Close on opposite sides of the objective")
+			expect(orders[0].move_target.distance_to(orders[1].move_target) >= 2.5, "Maintain spacing at the inner posts")
+	s.squad = full
+	for depth in [33, 12, 6]:
+		for u in s.squad:
+			u.attack_axis = Vector3.LEFT
+			u.position = s.objective + u.attack_axis * depth
+		if depth == 6:
+			s.remaining = 24.0
+		var goals := {}
+		for intent in b.decide(s).values():
+			if depth != 6 or intent.move_target.distance_to(s.objective) <= s.radius:
+				goals[intent.move_target] = true
+		expect(goals.size() == 12, "Twelve distinct attack posts at depth %d m" % depth)
+
+func check_pressure(b, s: Dictionary) -> void:
+	var u: Dictionary = s.squad[1]
+	var buddy: Dictionary = s.squad[0]
+	s.squad = [buddy, u]
+	u.contacts = []
+	u.heard_from = u.position + Vector3.LEFT * 9
+	u.heard_age = 0.0
+	u.kits = 0
+	expect(b.decide(s)[1].get("watch_target") == u.heard_from, "Unengaged attacker checks a gunshot")
+	var cover: Vector3 = u.position + Vector3.BACK * 2
+	s.safe_covers = [cover]
+	s.covers = [u.position + Vector3.RIGHT, cover]
+	u.suppression = 0.35
+	expect(b.decide(s)[1].move_target == cover, "Suppression overrides listening")
+	u.suppression = 0.0
+	u.suppressed_age = 1.19
+	expect(b.decide(s)[1].move_target == cover, "Recent near miss overrides listening")
+	u.suppressed_age = INF
+	buddy.position = u.position + Vector3.RIGHT * 9.9
+	buddy.casualty_age = 2.9
+	for condition in ["down", "dead"]:
+		buddy.condition = condition
+		expect(b.decide(s)[1].move_target == cover, "Nearby casualty prompts cover")
+	s.safe_covers = []
+	var exposed: Dictionary = b.decide(s)[1]
+	expect(exposed.stance == "prone" and exposed.move_target == u.position, "Go prone when exposed")
+	buddy.casualty_age = 3.1
+	u.heard_age = INF
+	expect(b.decide(s)[1].move_target != u.position, "Stale casualty cannot pin the squad")
+	buddy.casualty_age = 0.1
+	buddy.position = u.position + Vector3.RIGHT * 10.1
+	expect(b.decide(s)[1].move_target != u.position, "Distant casualty cannot pin the squad")
+	buddy.casualty_age = INF
+	u.heard_age = 0.1
+	u.position = Vector3(-5, 0, -2)
+	s.last_seen_age = {9: 0.5}
+	s.last_seen = {9: Vector3.ZERO}
+	expect(b.decide(s)[1].get("watch_target") != u.heard_from, "Engaged attacker does not stop to listen")
+	s.last_seen_age.clear()
+	s.last_seen.clear()
+	u.heard_age = INF
+	b.decide(s)
+	s.remaining = 27.9
+	u.position = Vector3(-12, 0, 0)
+	u.heard_age = 0.0
+	expect(b.decide(s)[1].move_target.distance_to(s.objective) < s.radius, "Late breach ignores noise")
+
+func check_breach(b, s: Dictionary) -> void:
+	var u: Dictionary = s.squad[1]
+	u.merge({"smokes": 1, "smoke_cd": 0.0, "reloading": false, "attack_axis": Vector3.LEFT})
+	var smoke = b.decide(s)[1].get("smoke_target")
+	expect(smoke is Vector3 and smoke.distance_to(u.position) <= 18, "Screen the approach before closing")
+	u.smokes = 0
+	u.position = Vector3(-12, 0, 0)
+	expect(b.decide(s)[1].move_target.length() > s.radius, "Keep the crossfire angle until the smoke blooms")
+	s.smokes = [{"position": Vector3(-7, 0, 0), "radius": 4.5, "remaining": 11.0}]
+	expect(b.decide(s)[1].move_target.length() <= s.radius, "Advance under active smoke")
+	s.smokes.clear()
+	u.position = Vector3(-8, 0, 0)
+	u.contacts = [{"id": 9, "position": s.objective, "condition": "ready", "in_cover": true, "suppression": 0.0}]
+	u.visible = [9]
+	u.flashes = 1
+	expect(b.decide(s)[1].get("flash_target") == null, "No instant flash on first sight")
+	s.remaining -= 1.0
+	var prep: Dictionary = b.decide(s)[1]
+	expect(prep.get("flash_target") == s.objective and prep.get("throw_target") == null and prep.get("smoke_target") == null,
+		"Breacher flashes a dug-in defender without throwing two items")
+	u.grenade_cd = 0.5
+	expect(b.decide(s)[1].get("flash_target") == null, "Shared throw cooldown prevents a flash")
+	u.position.x = -12
+	u.contacts[0].suppression = 0.8
+	expect(b.decide(s)[1].move_target.length() <= s.radius, "Push a suppressed defender")
+	u.contacts[0].suppression = 0
+	u.contacts[0].condition = "stun"
+	expect(b.decide(s)[1].move_target.length() <= s.radius, "Push a stunned defender")
 
 func check_awareness(b, s: Dictionary) -> void:
 	s.attacking = false
@@ -170,6 +302,11 @@ func check_awareness(b, s: Dictionary) -> void:
 	orders = b.decide(s)
 	expect(orders[1].move_target.x > -20, "Sustained noise cannot freeze an advance")
 	expect(orders.values().all(func(intent): return intent.throw_target == null), "No grenades from a squad report alone")
+	s.alarm_age = 8.1
+	s.squad[4].position = s.lookout_pos
+	var watch: Vector3 = b.decide(s)[4].watch_target
+	s.remaining -= 0.6
+	expect(watch != s.lookout_pos and b.decide(s)[4].watch_target != watch, "Lookout keeps scanning after the alarm")
 	var rifle: Dictionary = s.squad[0]
 	s.squad = [rifle]
 	rifle.contacts = [{"position": rifle.position + Vector3.LEFT * 3, "id": 9, "condition": "ready", "in_cover": false}]
@@ -276,7 +413,7 @@ func check_roles(s: Dictionary) -> void:
 	expect(a[4].fire_target == 5 and a[1].fire_target == -1, "Settled sniper opens fire while MP pauses")
 	s.remaining = 58.4
 	a = brain.decide(s)
-	expect(a[1].move_target.z == -3 and not a[1].peek and a[0].peek, "MP flanks after a short stay")
+	expect(a[1].move_target.z < 0 and a[1].move_target.length() <= s.radius and not a[1].peek and a[0].peek, "MP flanks after a short stay")
 	s.remaining = 54.8
 	a = brain.decide(s)
 	expect(not a[0].peek and a[4].peek, "Rifle moves before the sniper")

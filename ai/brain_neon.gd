@@ -11,9 +11,9 @@ func decide(state: Dictionary) -> Dictionary:
 	var r: float = state.radius
 	var recent: bool = state.last_seen_age.values().any(func(a): return a <= 3.5)
 	var order := _order(state, ready, recent)
-	var late: bool = state.attacking and state.held == 0 and state.remaining < 24.0
+	var late: bool = state.attacking and state.held == 0 and state.remaining < 28
 	var medics := {} if late else _rescue(state, ready)
-	var scans := _listen(ready, state.remaining, order, medics)
+	var scans := _listen(ready, state, order, medics, recent)
 	var in_ring: int = ready.filter(func(u): return u.position.distance_to(obj) <= r).size()
 	var reserved: Array[Vector3] = []
 	var intents := {}
@@ -22,27 +22,25 @@ func decide(state: Dictionary) -> Dictionary:
 	for u in ready:
 		var pos: Vector3 = u.position
 		var role: String = Guns.GUNS[u.weapon].role
-		var close := role in ["smg", "shotgun", "pistol"]
 		var support := role in ["sniper", "lmg"]
 		var pace := fmod((u.id + 3) * 0.618034, 1.0)
 		var target := _pick_target(u, state)
 		var dist := INF if not target else pos.distance_to(target.position)
 		var elapsed := _reaction(u, target, state.remaining, pace, 0.22 + 0.26 * pace, 1.7)
 		var fire: int = target.id if target and u.ammo > 0 and elapsed > -0.2 else -1
-		if (close and dist > (12 if role == "shotgun" else 20)) or \
-				(role == "sniper" and Guns.chance(u.weapon, dist, false, u.motion, u.heat, u.braced) < 0.30):
+		if fire >= 0 and not _can_aim(u, dist, STOP_RANGE, 0.30):
 			fire = -1
 		elif role == "smg" and fmod(elapsed, 0.78 + pace * 0.28) > 0.36:
 			fire = -1
 		elif role == "lmg" and fmod(elapsed, 1.0) >= 0.8:
 			fire = -1
-		var dest := _assign_move(u, state, order, in_ring, reserved, close)
+		var rush := _breach(state, u)
+		var dest := _approach(state, u, role, ready.size(), rush) if state.attacking else _defend(u, state, in_ring, reserved)
 		var watch: Vector3 = target.position if target else pos
 		var stance := "stand"
 		var peek := false
-		var grenade = null
-		var danger := _dodge(pos, state.live_grenades)
-		var pinned: bool = u.suppression >= 0.42 or u.suppressed_age < 0.60
+		var danger := _dodge(pos, state.live_grenades, 4.8, 5.2)
+		var pinned := _pinned(u, state)
 		var engaged: bool = not target.is_empty() or pinned or (recent and pos.distance_to(obj) < 13.0)
 		var hold: bool = engaged and (u.braced or dist <= STOP_RANGE[role])
 		if not hold:
@@ -57,7 +55,7 @@ func decide(state: Dictionary) -> Dictionary:
 		if danger != pos:
 			dest = danger
 			fire = -1
-		elif medics.has(u.id):
+		elif medics.has(u.id) and not pinned:
 			dest = medics[u.id]
 			fire = -1
 		elif scans.has(u.id):
@@ -72,30 +70,29 @@ func decide(state: Dictionary) -> Dictionary:
 			balcony = Vector3.ZERO
 			watch = target.position if target else obj
 			peek = u.braced
-		elif anchor or pinned or hold_mg or (base_fire and not late) or (stay and not late):
+		elif anchor or pinned or hold_mg or ((base_fire or stay) and not rush):
 			var c := pos if (u.braced or hold_mg) and not pinned else _best_cover(u, state, obj, reserved, pinned)
 			if pos.distance_to(c) < 0.85:
 				dest = pos
-				stance = "prone" if role == "lmg" and not u.braced else "crouch"
-				peek = (anchor or engaged) and u.braced and u.suppression < 0.82
+				stance = "prone" if not u.braced and (role == "lmg" or (pinned and state.attacking)) else "crouch"
+				peek = (anchor or engaged) and u.braced and not (state.attacking and pinned)
 				if anchor and not target:
 					watch = pos + obj.direction_to(pos)
 			else:
 				dest = c
-		elif not target.is_empty() and (dist <= STOP_RANGE[role] or support) and (not late or pos.distance_to(obj) <= r):
+		elif not target.is_empty() and (dist <= STOP_RANGE[role] or support) and (not rush or pos.distance_to(obj) <= r):
 			dest = pos
 			stance = "prone" if role == "lmg" and not u.braced else "crouch"
 			peek = u.braced and u.suppression < 0.82
 		elif order != "attack" and pos.distance_to(obj) <= r * (1.9 if in_ring >= 2 else 1.0):
 			dest = pos
 			stance = "prone" if role == "lmg" and not u.braced else "crouch"
-		if not tossed and danger == pos and not medics.has(u.id) and u.grenades > 0 and u.grenade_cd <= 0.0001:
-			grenade = _pick_grenade(u, target, state, elapsed)
-			tossed = grenade != null
 		if not Guns.can_fire(u.weapon, stance == "prone", u.braced):
 			fire = -1
 		intents[u.id] = {"move_target": dest, "watch_target": watch, "stance": stance, "fire_target": fire, "order": order,
-			"throw_target": grenade, "peek": peek, "delay": maxf(0.0, -elapsed)}
+			"throw_target": null, "peek": peek, "delay": maxf(0.0, -elapsed)}
+		if danger == pos and u.id not in medics:
+			tossed = _prepare(state, u, target, elapsed, intents[u.id], tossed)
 	return intents
 
 func _order(state: Dictionary, ready: Array, recent: bool) -> String:
@@ -119,32 +116,17 @@ func _pick_target(u: Dictionary, state: Dictionary) -> Dictionary:
 			best = e
 	return best
 
-func _assign_move(u: Dictionary, state: Dictionary, order: String, in_ring: int, reserved: Array[Vector3], close: bool) -> Vector3:
+func _defend(u: Dictionary, state: Dictionary, in_ring: int, reserved: Array[Vector3]) -> Vector3:
 	var obj: Vector3 = state.objective
 	var pos: Vector3 = u.position
-	var side := -1.0 if state.attacking else 1.0
-	if not state.attacking:
-		if state.held > 0 and in_ring == 0:
-			return obj + Vector3(0.4, 0, (u.slot % 3 - 1) * 1.1)
-		if u.braced and pos.distance_to(obj) < 10.0:
-			return pos
-		var c := _best_cover(u, state, obj, reserved, false)
-		if c != pos and c.distance_to(obj) <= 10.5 and pos.distance_to(c) <= 8.0:
-			return c
-		return obj + Vector3(0.8, 0, (u.slot % 3 - 1) * 1.2) if pos.distance_to(obj) > 5.0 else pos
-	var lane := -1.0 if u.slot < state.squad.size() * 0.5 else 1.0
-	if (pos.x - obj.x) * side > 9.0:
-		return obj + Vector3(side * 7.4, 0, lane * (1.2 + 0.9 * (u.slot % 3)))
-	if close and pos.distance_to(obj) > state.radius + 0.8:
-		return obj + Vector3(-0.5, 0, lane * (1.3 if Guns.GUNS[u.weapon].role == "shotgun" else 2.2))
-	if in_ring >= 2 and state.held > 0:
-		var screen := _best_cover(u, state, obj, reserved, false)
-		if screen != pos and screen.distance_to(obj) <= 9.5:
-			return screen
-	var cols := ceili(state.squad.size() / 5.0)
-	var rows := ceili(float(state.squad.size()) / cols)
-	var depth := 0.25 if order == "attack" else 0.8
-	return obj + Vector3(side * (depth + (u.slot % cols) * 1.05), 0, (floorf(float(u.slot) / cols) - (rows - 1) * 0.5) * 1.28)
+	if state.held > 0 and in_ring == 0:
+		return obj + Vector3(0.4, 0, (u.slot % 3 - 1) * 1.1)
+	if u.braced and pos.distance_to(obj) < 10.0:
+		return pos
+	var c := _best_cover(u, state, obj, reserved, false)
+	if c != pos and c.distance_to(obj) <= 10.5 and pos.distance_to(c) <= 8.0:
+		return c
+	return obj + Vector3(0.8, 0, (u.slot % 3 - 1) * 1.2) if pos.distance_to(obj) > 5.0 else pos
 
 func _best_cover(u: Dictionary, state: Dictionary, anchor: Vector3, reserved: Array[Vector3], safe_only: bool) -> Vector3:
 	var pool: Array = state.safe_covers if not state.safe_covers.is_empty() else ([] if safe_only else state.covers)
@@ -163,29 +145,6 @@ func _best_cover(u: Dictionary, state: Dictionary, anchor: Vector3, reserved: Ar
 			best = p
 	if best != u.position:
 		reserved.append(best)
-	return best
-
-func _pick_grenade(u: Dictionary, target: Dictionary, state: Dictionary, elapsed: float) -> Variant:
-	if not target or elapsed < 0.25:
-		return null
-	var d: float = u.position.distance_to(target.position)
-	if d < 5.5 or d > (15.5 if target.in_cover else 13.0):
-		return null
-	if state.squad.any(func(a): return a.condition != "dead" and a.position.distance_to(target.position) <= 4.3):
-		return null
-	return target.position
-
-func _dodge(pos: Vector3, live: Array) -> Vector3:
-	var best := pos
-	var nearest := 4.8
-	for b: Vector3 in live:
-		var away := pos - b
-		if absf(away.y) > 3.5:
-			continue
-		away.y = 0.0
-		if away.length() < nearest:
-			nearest = away.length()
-			best = pos + (away.normalized() if nearest > 0.01 else Vector3.BACK) * 5.2
 	return best
 
 func _rescue(state: Dictionary, ready: Array) -> Dictionary:
