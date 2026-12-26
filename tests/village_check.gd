@@ -33,7 +33,7 @@ func run() -> void:
 	for unit in game.field.fighters:
 		expect(unit.avatar._role == Battle.Guns.GUNS[unit.weapon].role, "Role icon matches the soldier's weapon")
 	expect(not game.player.visible and not game.marker.visible and not game.veil.visible, "No phantom player in overview")
-	expect(game.camera.size >= 96 and game.scenery.houses.size() == 8, "Village framing and farmhouse shadows")
+	expect(game.camera.size >= 96 and game.scenery.houses.size() == 7 and game.scenery.ruin_pos.y >= 1.5, "Seven farmhouses and ruined east wing")
 	expect(game.formation.approach == formation.approach, "Configured approach")
 	var route: int = Battle.APPROACHES.find(formation.approach)
 	for step in range(1, Battle.APPROACHES.size() + 1):
@@ -112,9 +112,9 @@ func run() -> void:
 	expect(not game.field._find_vault(Vector3.BACK), "No lengthwise vault from the narrow end")
 	game.player.position = Vector3(-32, 0, 12.1)
 	expect(game.field._find_vault(Vector3.FORWARD) and Battle.Guns.braced(game.player), "Hay supports a vault and an LMG")
-	game.player.position = game.scenery.lookout_pos + Vector3.LEFT * 1.4
+	game.player.position = game.scenery.TOWER * Vector3(1, 0, 1)
 	await frames(2)
-	expect(game.player.position.y > 1 and game.marker.position == game.player.position, "Player and marker reach the lookout deck")
+	expect(game.player.position.y == 0 and game.marker.position == game.player.position, "Walking beneath the stilts never lifts the player")
 	tap(KEY_TAB)
 	await frames(3)
 	expect(game.spectating and game.field.remaining > 89, "Tab restarts in spectator mode")
@@ -128,7 +128,8 @@ func run() -> void:
 	await switch_scene(KEY_F10, true)
 	expect(not game.mirrored and game.formation.approach == "west" and game.scenery.span == Vector2(96, 72) and game.scenery.covers.size() > 14, "Map button restores village and approach")
 	expect(game.field.fighters.any(func(u): return u.side == 1 and u.position.length() < game.scenery.RADIUS), "Garrison already holds the well")
-	expect(game.field.fighters.any(func(u): return u.side == 1 and u.is_lookout and u.position.y > 1), "Lookout is elevated")
+	await frames(185)
+	expect(game.field.fighters.any(func(u): return u.side == 1 and u.is_lookout and u.position.y >= 3.4), "Lookout climbs before contact")
 	await check_selector()
 	await switch_scene(KEY_F9, true)
 	expect(not game.village and game.field.units.size() == 12, "Return button opens training")
@@ -239,7 +240,7 @@ func check_autonomy(starts: Array) -> void:
 				fired[u.side] = true
 		if game.field.winner >= 0 or (false not in fired and false not in advanced):
 			break
-	expect(game.field.fighters.all(func(u): return is_equal_approx(u.position.y, game.scenery.elevation(u.position))), "Soldiers stand on the terrain or lookout deck")
+	expect(game.field.fighters.all(func(u): return u.nav.climb != null or u.position.y in [0.0, game.scenery.lookout_pos.y, game.scenery.ruin_pos.y]), "Height changes only while climbing")
 	expect(game.field.first_fire > 3.0, "First fire after three seconds")
 	for side in 2:
 		expect(advanced[side], "Side %d advanced without player" % side)

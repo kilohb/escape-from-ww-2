@@ -1,6 +1,7 @@
 extends Node3D
 
 const Soldier := preload("res://field_unit.gd")
+const Climb := preload("res://field_climb.gd")
 const KITS := ["medkit", "grenade", "smoke"]
 const HIT_MASK := Soldier.NPC | Soldier.PRONE
 const AID_RADIUS := 2.2
@@ -38,6 +39,7 @@ var vault_hint := ""
 var vault_pending := false
 var vaulting := false
 var vault_phase := 0.0
+var climb: Climb
 var _takeoff := Vector3.ZERO
 var _landing := Vector3.ZERO
 var _grip := Vector3.ZERO
@@ -133,7 +135,7 @@ func _find_vault(direction: Vector3) -> bool:
 	var ray := feet + Vector3.UP * 0.5
 	var hit := get_world_3d().direct_space_state.intersect_ray(
 		PhysicsRayQueryParameters3D.create(ray, ray + direction * 1.25, 1))
-	if not hit or not hit.collider.is_in_group("vault_fence"):
+	if not hit or not hit.collider.is_in_group("vault_fence") or hit.collider.is_in_group("high_rail"):
 		return false
 	var rail: StaticBody3D = hit.collider
 	# Only cross a long face, never jump along a fence from its end.
@@ -158,14 +160,50 @@ func _find_vault(direction: Vector3) -> bool:
 	_passage.exclude = [rail.get_rid()]
 	return true
 
+func _at_entrance(pressed: bool) -> bool:
+	var terrain = game.scenery
+	var feet: Vector3 = game.player.position
+	var above := feet.y > 0
+	for height: float in [terrain.TOWER.y, terrain.RUIN.y]:
+		var entry := Climb.entrance(terrain, height, above)
+		if feet.distance_to(entry) > 0.96:
+			continue
+		var ladder: bool = height == terrain.TOWER.y
+		if ladder:
+			vault_hint = "按住 Space 爬落" if above else "按住 Space 爬梯"
+		else:
+			vault_hint = "Space 跳落" if above else "Space 爬上"
+		if pressed and (not ladder or Input.is_key_pressed(KEY_SPACE)):
+			climb = Climb.new(terrain, feet, height)
+			if climb.blocked(game.player):
+				climb = null
+				vault_hint = "落腳位受阻"
+			else:
+				vault_hint = ""
+				vaulting = true
+				melee_pending = false
+				equip(equipped)
+		return true
+	return false
+
 func move_vault(dt: float, direction: Vector3) -> bool:
 	var pressed := vault_pending
 	vault_pending = false
 	vault_hint = ""
 	var player: CharacterBody3D = game.player
 	if not vaulting:
-		if me.condition != "ready" or swing_left > 0 or toss_left > 0 or not _find_vault(direction):
+		if me.condition != "ready" or swing_left > 0 or toss_left > 0:
 			return false
+		if game.village and not game.mirrored and _at_entrance(pressed):
+			if not climb:
+				return false
+		elif player.position.y > 0 or not _find_vault(direction):
+			return false
+	if climb:
+		if climb.advance(player, game.avatar, dt, Input.is_key_pressed(KEY_SPACE), me.condition == "ready"):
+			climb = null
+			vaulting = false
+		return true
 	var blocked := not get_world_3d().direct_space_state.intersect_shape(_passage, 1).is_empty()
 	if not vaulting:
 		vault_hint = "落腳位受阻" if blocked else "Space"
@@ -534,7 +572,7 @@ func _guard(unit: Soldier) -> void:
 	if hit.get("collider") == me:
 		var head: bool = hit.shape == 0
 		var rifle: Dictionary = game.WeaponData.GUNS[0]
-		var result := me.hit(head, false, false, rifle.armor_power)
+		var result := me.hit(head, false, false, rifle.armor_power, rifle.heavy)
 		say("中彈　" + result, 0.9)
 
 func _rescue(dt: float) -> void:

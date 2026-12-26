@@ -17,6 +17,7 @@ var swing := 0.0
 var toss := 0.0
 var vault_phase := 0.0
 var vault_grip := Vector3.ZERO
+var climbing := false
 var _vault_arms: Array[Node3D]
 
 # The Blender pivots keep both hands on the selected weapon. Feet follow
@@ -41,6 +42,7 @@ var _equipped := ""
 var _fallen := 0.0
 var _aid := 0.0
 var _gear := ""
+var _uniform: Array = Gear.UNIFORMS.player
 
 
 func _ready() -> void:
@@ -102,6 +104,7 @@ func set_gear(team: String, helmet: int, vest: int) -> void:
 	if _gear == key:
 		return
 	_gear = key
+	_uniform = Gear.UNIFORMS[team]
 	Gear.paint(_body.get_parent(), team, helmet)
 	Gear.armor(_body, _head, team, helmet, vest)
 
@@ -204,42 +207,79 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 		_arms.rotation.x -= 0.54 * _aid + 0.22 * press
 		_arms.position.y -= 0.05 * press
 
+	if vaulting:
+		if _vault_arms.is_empty():
+			_vault_arms = [Gear.vault_arm(self, -1, _uniform), Gear.vault_arm(self, 1, _uniform)]
+		if climbing:
+			_ladder_pose()
+			return
+
 	# Two equal links per leg. Lift the foot during recovery, and keep
 	# the toe level when it plants, including during the crouch blend.
 	for j in 2:
 		var side := 2.0 * j - 1.0
-		var thigh := _legs[j]
-		var shin := thigh.get_child(0) as Node3D
-		var boot := shin.get_child(0) as Node3D
 		var step := side * (0.046 + 0.257 * stride * sin(_phase))
 		var lift := maxf(side * cos(_phase), 0.0) * stride * (0.161 - 0.08 * _stance)
-		var reach := hips - 0.0525 - lift
-		var bend := acos(clampf(Vector2(step, reach).length() / LEG_LENGTH, 0.0, 1.0))
-		var pitch := atan2(step, reach) + bend
-		thigh.position = Vector3(side * 0.151 * WIDTH, hips, 0.18 * _stance).rotated(Vector3.UP, _yaw)
-		thigh.rotation = Vector3(pitch, _yaw, 0.0)
-		shin.rotation = Vector3(-2.0 * bend, 0, 0)
-		boot.rotation.x = 2.0 * bend - pitch
+		var hip := Vector3(side * 0.151 * WIDTH, hips, 0.18 * _stance).rotated(Vector3.UP, _yaw)
+		_plant_leg(_legs[j], hip, _yaw, step, hips - 0.0525 - lift)
 	if _fallen > 0.0:
 		_prone_pose(speed)
 	if vaulting:
 		_vault_pose()
 
 
+func _plant_leg(thigh: Node3D, hip: Vector3, yaw: float, step: float, reach: float) -> void:
+	var shin := thigh.get_child(0) as Node3D
+	var boot := shin.get_child(0) as Node3D
+	var bend := acos(clampf(Vector2(step, reach).length() / LEG_LENGTH, 0.0, 1.0))
+	var pitch := atan2(step, reach) + bend
+	thigh.position = hip
+	thigh.rotation = Vector3(pitch, yaw, 0.0)
+	shin.rotation = Vector3(-2.0 * bend, 0, 0)
+	boot.rotation.x = 2.0 * bend - pitch
+
+
+func _ladder_pose() -> void:
+	var rail := to_local(vault_grip)
+	var rungs := -rail.y / 0.30
+	var sway := sin(PI * rungs)
+	var weight := smoothstep(0, 0.08, vault_phase) * (1.0 - smoothstep(0.86, 1.0, vault_phase))
+	_body.position = _body.position.lerp(Vector3(0.04 * sway, 0.64, 0.065), weight)
+	_body.rotation = _body.rotation.lerp(Vector3(-0.15, 0.14 * sway, 0.06 * sway), weight)
+	_head.position = _head.position.lerp(_body.transform * Vector3(0, 0.625, 0.06), weight)
+	_head.rotation.x = 0.19 * weight
+	# Opposite hand and boot stay on their rungs while the other pair advances.
+	# Use height so reversing direction also reverses the grip sequence.
+	for j in 2:
+		var side := float(2 * j - 1)
+		var phase := fposmod(rungs + 0.55 + j, 2.0)
+		var rung := (0.55 - phase + 2.0 * smoothstep(1, 2, phase)) * 0.30
+		var lift := sin(PI * maxf(0, phase - 1))
+		var hip := _body.transform * Vector3(0.15 * side, 0, 0)
+		var heel := lerpf(0.0525, rung + 0.085, weight)
+		var step := lerpf(0.046 * side, hip.z - minf(rail.z, -0.4) - 0.19 - 0.16 * lift, weight)
+		_plant_leg(_legs[j], hip, 0, step, hip.y - heel)
+		var shoulder := _body.transform * Vector3(-0.30 * side, 0.51, 0)
+		var pole := smoothstep(3.90, 4.20, rung + 1.5 - rail.y)
+		var grip := Vector3(-side * lerpf(0.28, 0.47, pole), minf(rung + 1.5, rail.y + 4.65), rail.z + 0.12 * lift)
+		var hand := shoulder + Vector3(0, -0.24, -0.41)
+		_place_arm(_vault_arms[1 - j], -side, shoulder, hand.lerp(grip, weight))
+
+
 func _vault_pose() -> void:
-	if _vault_arms.is_empty():
-		_vault_arms = [Gear.vault_arm(self, -1), Gear.vault_arm(self, 1)]
 	var t := vault_phase
 	var brace := smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(0.71, 1.0, t))
 	var tuck := smoothstep(0.20, 0.49, t) * (1.0 - smoothstep(0.66, 0.89, t))
 	var land := smoothstep(0.75, 0.88, t) * (1.0 - smoothstep(0.88, 1.0, t))
+	# Keep knees within the narrow gap when mantling the high ledge.
+	var turn := 0.0 if vault_grip.y > 1.4 else tuck
 	# Shoulder leads, hips swing right over the hands, knees absorb the landing.
-	_body.position = _body.position.lerp(Vector3(0.50 * tuck, 0.73 - 0.37 * tuck, 0), brace)
+	_body.position = _body.position.lerp(Vector3(0.50 * turn, 0.73 - 0.37 * tuck, 0), brace)
 	_body.position.y -= 0.14 * land
-	_body.rotation = _body.rotation.lerp(Vector3(-0.46 - 0.77 * tuck, 0.28 * tuck, 0.84 * tuck), brace)
+	_body.rotation = _body.rotation.lerp(Vector3(-0.46 - 0.77 * tuck, 0.28 * turn, 0.84 * turn), brace)
 	_body.scale.y = lerpf(_body.scale.y, 1.0, brace)
 	_head.position = _head.position.lerp(_body.transform * Vector3(0, 0.625, 0), brace)
-	_head.rotation = _head.rotation.lerp(Vector3(-0.29, 0.0, 0.72 * tuck), brace)
+	_head.rotation = _head.rotation.lerp(Vector3(-0.29, 0.0, 0.72 * turn), brace)
 	_head.scale.y = lerpf(_head.scale.y, HEAD_SCALE, brace)
 	for j in 2:
 		var side := float(2 * j - 1)
@@ -250,7 +290,7 @@ func _vault_pose() -> void:
 		var bend := 0.40 + 0.69 * fold + 0.33 * land
 		var pitch := bend + fold * (0.20 - 0.44 * side) - smoothstep(0.1, 0.31, t) * (1.0 - smoothstep(0.40, 0.56, t)) * 0.67
 		var hip := _body.transform * Vector3(0.15 * side, 0, 0)
-		var swing_out := Basis(Vector3.BACK, 1.22 * tuck)
+		var swing_out := Basis(Vector3.BACK, 1.22 * turn)
 		thigh.position = thigh.position.lerp(hip, brace)
 		thigh.quaternion = thigh.quaternion.slerp((swing_out * Basis(Vector3.RIGHT, pitch)).get_rotation_quaternion(), brace)
 		shin.rotation.x = lerpf(shin.rotation.x, -2.0 * bend, brace)

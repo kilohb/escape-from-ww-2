@@ -1,6 +1,8 @@
 extends NavigationAgent3D
 
 const Soldier := preload("res://field_unit.gd")
+const Climb := preload("res://field_climb.gd")
+var climb: Climb
 @onready var unit: Soldier = get_parent()
 var stalls := 0
 var terrain: Node3D
@@ -13,7 +15,6 @@ var _goal := Vector3.INF
 func _ready() -> void:
 	radius = 0.44
 	neighbor_distance = 4.0
-	time_horizon_agents = 0.65
 	path_desired_distance = 0.36
 	target_desired_distance = 0.42
 	path_max_distance = 1.2
@@ -23,17 +24,33 @@ func _ready() -> void:
 
 func steer(target: Vector3, speed: float) -> void:
 	var p := unit.global_position
-	# The navigation plane continues under the raised timber steps.
-	if terrain:
-		path_desired_distance = 0.36 + p.y
-		path_max_distance = 1.2 + p.y
-		p.y = 0
-		target.y = 0
 	_moving = false
-	avoidance_enabled = unit.condition == "ready"
+	avoidance_enabled = unit.condition == "ready" and not climb
+	# Each small upper floor has one doorway and no interior obstacles.
+	# Navigate to its foot on the baked mesh, then use the player's crossing.
+	if not climb and terrain and p.y != target.y:
+		var height := p.y if p.y > 0 else target.y
+		target = Climb.entrance(terrain, height, p.y > 0)
+		if speed > 0 and avoidance_enabled and p.distance_to(target) < 0.58:
+			climb = Climb.new(terrain, p, height)
+			if climb.blocked(unit):
+				climb = null
+	if climb:
+		avoidance_enabled = false
+		_goal = Vector3.INF
+		_idle = 0
+		if climb.advance(unit, unit.avatar, get_physics_process_delta_time(), true, unit.condition == "ready"):
+			climb = null
+		return
 	var tasked := speed > 0 and avoidance_enabled and p.distance_to(target) > target_desired_distance
 	avoidance_priority = 0.5 if tasked else 1.0
-	if tasked:
+	# In a queue, avoid immediate collisions instead of anticipating the
+	# whole group around the corner. Keep the same physical separation.
+	time_horizon_agents = 0.18 if tasked and _idle >= 0.5 else 0.65
+	if tasked and p.y > 0:
+		_moving = true
+		velocity = p.direction_to(target) * speed
+	elif tasked:
 		if _goal.distance_to(target) > 0.15:
 			_goal = target
 			target_position = target
@@ -62,7 +79,6 @@ func steer(target: Vector3, speed: float) -> void:
 func _move(safe: Vector3) -> void:
 	if _moving and unit.condition == "ready":
 		unit.velocity = safe
-		unit.move_and_slide()
 		# Tilted hit capsules must not lift a soldier over a teammate.
-		unit.position.y = terrain.elevation(unit.position) if terrain else 0.0
+		Climb.walk(unit)
 	_moving = false

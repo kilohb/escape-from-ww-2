@@ -133,6 +133,7 @@ func _initialize() -> void:
 	a = brain.decide(state)
 	expect(a[41].move_target == team[1].position and a[42].move_target == team[2].position, "Two soldiers hold the point while reserves guard the approach")
 	check_arsenal(before.duplicate(true))
+	check_lmg(before.duplicate(true))
 	check_roles(before)
 	print("BRAIN CHECK  ", count - failures, "/", count, "  failures=", failures)
 	quit(1 if failures else 0)
@@ -164,6 +165,42 @@ func check_arsenal(s: Dictionary) -> void:
 		orders = b.decide(s)
 		expect(orders[5].peek and orders[5].stance == "crouch", "Supported MG 34 uses overwatch")
 		expect(orders[3].fire_target == -1 and orders[1].fire_target == 7, "Shotgun holds fire where G43 engages")
+		s.squad[3].position = Vector3(-10.01, 0, 0)
+		var close: Dictionary = b.decide(s)[3]
+		expect(close.fire_target == -1 and close.move_target.x > -10, "Shotgun closes without firing beyond 12 m")
+		s.squad[3].position.x = -10
+		expect(b.decide(s)[3].fire_target == 7, "Shotgun fires at 12 m")
+		s.squad[3].position.x = -15
+
+func check_lmg(s: Dictionary) -> void:
+	var u: Dictionary = s.squad[3]
+	s.squad = [u]
+	u.position = Vector3(-35, 0, 0)
+	u.visible = [24]
+	u.grenades = 0
+	s.safe_covers = [u.position + Vector3.RIGHT * 4.0]
+	s.enemies = [{"id": 24, "position": Vector3.ZERO, "condition": "ready", "in_cover": false}]
+	var brains := [preload("res://ai/brain_astra.gd").new(), preload("res://ai/brain_neon.gd").new()]
+	for i in brains.size():
+		u.id = [12, 10][i] # Fastest reaction for each brain in a 12v12 match.
+		var opening := []
+		var held := true
+		for tick in 42:
+			s.remaining = 90 - tick * 0.2
+			var order: Dictionary = brains[i].decide(s)[u.id]
+			held = held and order.stance == "prone" and order.move_target == u.position
+			if tick < 8:
+				opening.append(order.fire_target == 24)
+		expect(opening == [false, true, true, true, true, true, false, true], "MG reacts, sustains first burst, rests and resumes")
+		expect(held, "Unsupported MG stays prone on target past maximum dwell")
+		s.enemies[0].id = 25
+		u.visible = [25]
+		expect(brains[i].decide(s)[u.id].fire_target == -1, "MG must reacquire a new target")
+		s.enemies[0].id = 24
+		u.visible = [24]
+		s.remaining = 20
+		var late: Dictionary = brains[i].decide(s)[u.id]
+		expect(late.stance == "prone" and late.move_target == u.position, "Late push keeps a lone engaged MG prone")
 
 func check_roles(s: Dictionary) -> void:
 	brain = preload("res://ai/brain_astra.gd").new()

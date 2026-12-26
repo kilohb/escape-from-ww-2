@@ -6,7 +6,7 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 02C"
+const VERSION := "ALPHA 02D"
 const Brain := preload("res://ai/brain_base.gd")
 const Battle := preload("res://ai/battle.gd")
 const PRESETS := [5, 6, 8, 10]
@@ -455,6 +455,7 @@ func switch_mode(active: bool) -> void:
 	avatar.swing = 0
 	avatar.toss = 0
 	avatar.vault_phase = 0.0
+	avatar.climbing = false
 	avatar.crawling = false
 	avatar.set_gear("player", 1, 0)
 	if village:
@@ -562,10 +563,14 @@ func _physics_process(dt: float) -> void:
 		speed = 1.15 if field.me.condition == "down" else 0.0
 	if not field or not field.move_vault(dt, direction):
 		player.velocity = direction * speed
-		player.move_and_slide()
-		player.position.y = scenery.elevation(player.position) if village else 0.0
+		if village:
+			field.Climb.walk(player)
+		else:
+			player.move_and_slide()
+			player.position.y = 0
 	var armed: bool = not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting)
-	var settle := WeaponData.settle_time(weapon, avatar.low_profile())
+	braced = armed and WeaponData.braced(player)
+	var settle := WeaponData.settle_time(weapon, avatar.low_profile(), braced)
 	# Taking a step spoils a steady shot immediately. Only accuracy eases back.
 	stance_motion = 1.0 if direction != Vector3.ZERO or not armed else maxf(0, stance_motion - dt / settle)
 	if stance_motion < 0.00001:
@@ -594,7 +599,6 @@ func _physics_process(dt: float) -> void:
 	if field:
 		field.update_sight()
 		_shade_terrain()
-	braced = armed and WeaponData.braced(player)
 	_aim_at_cursor(dt)
 	support_hint = 0.0 if not armed or WeaponData.can_fire(weapon, avatar.low_profile(), braced) else maxf(0, support_hint - dt)
 	if field:
@@ -687,6 +691,7 @@ func fire() -> void:
 	var gun: Dictionary = WeaponData.GUNS[weapon]
 	cooldown = gun.rate + (minf(cooldown, 0.0) if gun.automatic and trigger else 0.0)
 	var ends := PackedVector3Array()
+	var struck = [] if gun.has("pellets") else null
 	var steel := false
 	var scatter := Vector2.ZERO if field else Vector2(rng.randf_range(-spread, spread), rng.randf_range(-spread, spread))
 	for i in gun.get("pellets", 1):
@@ -708,6 +713,8 @@ func fire() -> void:
 			hit_time = 0.21
 			hits += 1
 		if field:
+			if struck != null and actual.collider is Soldier:
+				actual.collider.pellet_contact(struck)
 			field.gunshot(actual)
 	kick = 1
 	flash_time = 0.045

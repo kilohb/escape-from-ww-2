@@ -79,7 +79,7 @@ func _peek(dt: float, request: bool, hide: bool) -> void:
 		exposure = 1.0
 
 func can_shoot() -> bool:
-	if condition != "ready" or avatar.treating or toss_left > 0 or reload_left > 0 or ammo <= 0 or fire_delay > 0:
+	if condition != "ready" or nav.climb or avatar.treating or toss_left > 0 or reload_left > 0 or ammo <= 0 or fire_delay > 0:
 		return false
 	if phase in [Peek.RISE, Peek.LOWER] or (braced and crouched):
 		return false
@@ -106,6 +106,11 @@ func follow(dt: float, target: Vector3, firing: bool) -> void:
 	avatar.crawling = stance == "prone" and not crouched and phase == Peek.COVER
 	var speed := 1.05 if avatar.crawling else (2.1 if crouched else 4.55)
 	nav.steer(intent.get("move_target", position), speed * gun.get("speed", 1.0) if active else 0.0)
+	if nav.climb:
+		crouched = false
+		motion = 1.0
+		_pose(dt)
+		return
 	var toward: Vector3 = target - position if firing else intent.get("watch_target", position) - position
 	if not firing and velocity.length_squared() > 0.01:
 		toward = velocity
@@ -121,5 +126,5 @@ func follow(dt: float, target: Vector3, firing: bool) -> void:
 		elif ammo == 0 and reserve > 0:
 			reload_left = gun.reload
 	_pose(dt)
-	var settle := Guns.settle_time(weapon, avatar.low_profile())
+	var settle := Guns.settle_time(weapon, avatar.low_profile(), braced)
 	motion = 1.0 if velocity.length_squared() > 0.01 else maxf(0, motion - dt / settle)

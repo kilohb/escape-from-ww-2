@@ -7,7 +7,7 @@ func run() -> void:
 	root.add_child(TestPointer.new())
 	aim_screen(root.get_visible_rect().size * Vector2(0.62, 0.45))
 	await frames(5)
-	expect(game.ammo == [5, 10, 30, 5, 5, 60, 8], "Seven separate magazines on spawn")
+	expect(game.ammo == [5, 10, 32, 7, 5, 50, 8], "Seven separate magazines on spawn")
 	expect(game.reserve == [30, 50, 90, 25, 20, 120, 32], "Seven separate reserves")
 	for slot in 7:
 		tap(KEY_1 + slot)
@@ -28,14 +28,14 @@ func run() -> void:
 	shoot(true)
 	await frames(8)
 	shoot(false)
-	expect(not game.braced and game.ammo[5] == 60 and game.shots == 0 and game.support_hint > 0, "No unsupported shots in the open")
+	expect(not game.braced and game.ammo[5] == 50 and game.shots == 0 and game.support_hint > 0, "No unsupported shots in the open")
 	expect(game.aim_chance() == 0 and game.heat == 0, "Unsupported LMG shows no chance and generates no heat")
 	await picture("lmg_standing")
 	key(KEY_CTRL, true)
 	shoot(true)
 	await frames(8)
 	shoot(false)
-	expect(game.crouching and game.shots == 0 and game.ammo[5] == 60, "Crouching alone cannot support an LMG")
+	expect(game.crouching and game.shots == 0 and game.ammo[5] == 50, "Crouching alone cannot support an LMG")
 	key(KEY_CTRL, false)
 	await physics_frame
 	tap(KEY_X)
@@ -45,28 +45,31 @@ func run() -> void:
 	await frames(29)
 	expect(game.avatar.low_profile() and game.stance_motion > 0, "Prone LMG does not settle early")
 	await frames(1)
-	expect(game.stance_motion == 0 and is_equal_approx(game.field.trial_chance(20, true), 0.16), "Prone LMG settles at tick 30")
+	expect(game.stance_motion == 0 and is_equal_approx(game.field.trial_chance(20, true), 0.32), "Prone LMG settles at tick 30")
 	await picture("lmg_prone")
 	await physics_frame
 	shoot(true)
-	await frames(57)
-	expect(game.shots == 10, "LMG cannot fire the eleventh round before 0.95 s")
+	await frames(48)
+	expect(game.shots == 10, "LMG cannot fire the eleventh round before 0.80 s")
 	await frames(1)
 	shoot(false)
-	expect(game.ammo[5] == 49 and game.shots == 11, "LMG fires 11 rounds over ten 0.095 s intervals")
+	expect(game.ammo[5] == 39 and game.shots == 11, "LMG fires 11 rounds over ten 0.080 s intervals")
+	expect(is_equal_approx(game.field.trial_chance(20, true), 0.32 * (1.0 - 0.45 * game.heat * game.heat)), "MG 34 sustained fire loses accuracy")
 	tap(KEY_R)
 	await frames(215)
-	expect(game.ammo[5] == 49 and game.reload_time > 0, "LMG reload does not finish early")
+	expect(game.ammo[5] == 39 and game.reload_time > 0, "LMG reload does not finish early")
 	await frames(1)
-	expect(game.ammo[5] == 60 and game.reserve[5] == 109, "LMG reload at 3.6 s")
+	expect(game.ammo[5] == 50 and game.reserve[5] == 109, "LMG reload at 3.6 s")
 	tap(KEY_3)
 	await frames(14)
 	expect(game.avatar._smg.scale.z == 1.0, "Normal MP 40 restored")
 	shoot(true)
-	await frames(61)
+	await frames(57)
+	expect(game.ammo[2] == 22, "MP 40 cannot fire the eleventh round before 0.95 s")
+	await frames(1)
 	shoot(false)
-	expect(game.ammo[2] == 19 and game.heat > 0.8, "MP 40 fires every six ticks and builds heat")
-	expect(is_equal_approx(game.field.trial_chance(10, true), 0.45 * 0.97 * (1.0 - 0.35 * game.heat * game.heat)), "Prone MP 40 uses its stance and heat losses")
+	expect(game.ammo[2] == 21 and game.heat > 0.8, "MP 40 fires every 0.095 s and builds heat")
+	expect(is_equal_approx(game.field.trial_chance(10, true), 0.46 * 0.97 * (1.0 - 0.35 * game.heat * game.heat)), "Prone MP 40 uses its stance and heat losses")
 	tap(KEY_5)
 	await frames(45)
 	shoot(true)
@@ -93,18 +96,26 @@ func run() -> void:
 	shoot(true)
 	await frames(2)
 	shoot(false)
-	expect(game.braced and not game.avatar.crawling and game.ammo[5] == 59 and game.support_hint == 0, "Sandbags support standing LMG within 1.2 m")
+	expect(game.braced and not game.avatar.crawling and game.ammo[5] == 49 and game.support_hint == 0, "Sandbags support standing LMG within 1.2 m")
 	tap(KEY_F2)
 	game.player.position = Vector3(0, 0, 2.8)
-	await frames(3)
-	expect(game.braced and is_equal_approx(game.field.trial_chance(20, true), 0.16), "Braced LMG uses prone accuracy")
+	tap(KEY_1)
+	tap(KEY_6)
+	await frames(29)
+	expect(game.braced and game.stance_motion > 0, "Braced LMG does not settle early")
+	await frames(1)
+	expect(game.stance_motion == 0 and is_equal_approx(game.field.trial_chance(20, true), 0.32), "Braced LMG matches prone accuracy at tick 30")
 	tap(KEY_1)
 	key(KEY_CTRL, true)
 	await frames(26)
-	expect(game.braced and is_equal_approx(game.field.trial_chance(20, true), 0.62 * 1.12), "Kar support supersedes crouch")
+	expect(game.braced and is_equal_approx(game.field.trial_chance(20, true), 0.68 * 1.12), "Kar support supersedes crouch")
 	game.player.position = Vector3(4.25, 0, 24)
 	await frames(2)
-	expect(not game.braced and is_equal_approx(game.field.trial_chance(20, true), 0.62 * 1.09), "Kar crouch in the open")
+	expect(not game.braced and is_equal_approx(game.field.trial_chance(20, true), 0.68 * 1.09), "Kar crouch in the open")
+	var bare = game.field.units[2]
+	var before: int = game.rng.state
+	game.field.gunshot({"collider": bare, "shape": 1})
+	expect(bare.condition == "dead" and game.rng.state == before, "Kar kills an unarmoured torso without a wound roll")
 	key(KEY_CTRL, false)
 	tap(KEY_3)
 	tap(KEY_T)
@@ -128,6 +139,16 @@ func check_new_guns() -> void:
 		tap(KEY_R)
 		await frames(roundi(gun.reload * 60) + 1)
 		expect(game.ammo[slot] == gun.mag and game.reserve[slot] == gun.reserve - 1, gun.name + " reload")
+		if gun.role == "semi":
+			# At 60 Hz the first legal tap after a 0.275 s cooldown is 17 ticks later.
+			var gain: float = gun.heat - 17 * game.WeaponData.COOLING / 60
+			for i in 5:
+				shoot(true)
+				shoot(false)
+				await frames(1)
+				expect(is_equal_approx(game.heat, 0.36 + i * gain), "G43 consecutive taps accumulate heat")
+				await frames(16)
+			expect(game.ammo[slot] == 5 and game.field.trial_chance(20, true) < 0.45, "Hot G43 loses midrange precision")
 	tap(KEY_4)
 	var enemy = game.field.units[7]
 	enemy.position = game.player.position + Vector3.FORWARD * 4
@@ -140,18 +161,52 @@ func check_new_guns() -> void:
 	var before: int = game.shots
 	game.fire()
 	var fx = game.get_child(-1)
-	expect(game.shots == before + 1 and game.ammo[3] == 4 and is_equal_approx(game.heat, 0.35),
+	expect(game.shots == before + 1 and game.ammo[3] == 6 and is_equal_approx(game.heat, 0.35),
 		"One shell and one recoil cycle")
-	expect(fx.show_muzzle and fx.ends.size() == 5, "Five pellet streaks from one muzzle")
+	expect(fx.show_muzzle and fx.ends.size() == 7, "Seven pellet streaks from one muzzle")
 	var hits := 0
 	var directions := []
 	for end: Vector3 in fx.ends:
 		var dir: Vector3 = game.origin.direction_to(end)
-		expect(dir not in directions and dir.angle_to(game.aim_dir) < 0.043, "Distinct pellet inside cone")
+		expect(dir not in directions and dir.angle_to(game.aim_dir) < 0.0376, "Distinct pellet inside cone")
 		directions.append(dir)
 		hits += int(end.distance_to(enemy.position) < 2)
-	expect(hits > 0 and hits < 5, "One shell can score both contacts and misses")
+	expect(hits > 0 and hits < 7, "One shell can score both contacts and misses")
+	expect(enemy.condition == "ready" and enemy.grace > 0, "Pellets cannot cancel prior grace")
 	await picture("shotgun")
+	await check_blast(enemy)
+
+func check_blast(enemy) -> void:
+	# Keep the real hit shapes, rolls and armour, outside the scenery and guard lanes.
+	const N := 512
+	game.set_physics_process(false)
+	game.sounds.process_mode = Node.PROCESS_MODE_DISABLED
+	game.player.position = Vector3(100, 0, 0)
+	game.origin = game.player.position + Vector3.UP * game.avatar.STANDING_BORE
+	game.rng.seed = 1939
+	for metres in [5, 10, 20]:
+		enemy.position = game.player.position + Vector3.FORWARD * metres
+		await frames(2)
+		game.aim_dir = game.origin.direction_to(enemy.avatar.body_center())
+		for vest in [0, 1]:
+			var kills := 0
+			var xp: int = game.field.exp
+			for trial in N:
+				enemy._state("ready")
+				enemy.grace = 0
+				enemy.vest = vest
+				game.heat = 0
+				game.ammo[3] = 7
+				game.fire()
+				game.get_child(-1).free() # Discard the tracer between trials.
+				kills += int(enemy.condition == "dead")
+			var rate := float(kills) / N
+			print("M1897 %dm vest%d %d/%d dead" % [metres, vest, kills, N])
+			expect(game.field.exp - xp == kills * 100, "One credit per kill")
+			if metres <= 10:
+				expect(rate >= (0.75 if vest else 0.90), "Close quarters one-shot kill rate")
+			else:
+				expect(rate < (0.30 if vest else 0.50), "Shotgun loses lethality by 20 m")
 
 func check_range() -> void:
 	var f = game.field
@@ -182,7 +237,7 @@ func check_range() -> void:
 	await frames(5)
 	await aim_along_lane(enemy)
 	first = game.shot_trace(0)
-	expect(first.collider == enemy and is_equal_approx(game.aim_chance(), 0.12), "Reticle and 20 m MP 40 chance agree")
+	expect(first.collider == enemy and is_equal_approx(game.aim_chance(), 0.18), "Reticle and 20 m MP 40 chance agree")
 	game.rng.seed = 1939
 	var misses := 0
 	var grazes := 0

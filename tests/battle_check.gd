@@ -143,9 +143,10 @@ func run() -> void:
 	place(pump, -3)
 	game._shoot(pump, b)
 	game._shoot(pump, b)
-	expect(pump.shots == 1 and pump.ammo == 4 and is_equal_approx(pump.fire_delay, 0.78), "M1897 fires one shell per cycle")
-	expect(game.paths.size() == 5 and game.paths.all(func(dir): return game.paths.count(dir) == 1),
-		"One AI shotgun shell produces five distinct pellet paths")
+	expect(pump.shots == 1 and pump.ammo == 6 and is_equal_approx(pump.fire_delay, 0.72), "M1897 fires one shell per cycle")
+	expect(game.paths.size() == 7 and game.paths.all(func(dir): return game.paths.count(dir) == 1),
+		"One AI shotgun shell produces seven distinct pellet paths")
+	expect(b.condition == "ready" and b.grace == 2, "Pellets respect pre-existing protection")
 	place(pump, -20)
 	for slot in [1, 3]:
 		var shooter: Battle.Fighter = game.fighters[slot]
@@ -159,7 +160,7 @@ func run() -> void:
 			shooter.tick(1.0 / 60.0)
 			if shooter.fire_delay <= 0:
 				game._shoot(shooter, b)
-		expect(shooter.shots == (10 if slot == 1 else 11), "Automatic rate over one second, slot %d" % slot)
+		expect(shooter.shots == (11 if slot == 1 else 13), "Automatic rate over one second, slot %d" % slot)
 		place(shooter, -20)
 	place(a, 0)
 	place(b, 1)
@@ -178,6 +179,14 @@ func run() -> void:
 	place(b, 6)
 	game._score(15)
 	expect(game.winner == 0, "Fifteen uninterrupted seconds break through")
+	place(pump, 1)
+	pump.tick(1.0)
+	pump.motion = 0
+	b.grace = 0
+	game.random.seed = 1939
+	expect(b.vest == 1, "Target still has its light vest")
+	game._shoot(pump, b)
+	expect(b.condition == "dead" and pump.shots == 2, "One AI blast defeats a light vest")
 	game.queue_free()
 	await frames(2)
 	game = Battle.new()

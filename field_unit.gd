@@ -133,6 +133,13 @@ func revive() -> bool:
 	_state("ready")
 	return true
 
+# Pellets arrive together. Only this shell can finish a casualty it just downed.
+func pellet_contact(struck: Array) -> void:
+	if self in struck:
+		grace = 0.0
+	elif grace <= 0:
+		struck.append(self)
+
 # Damage belongs to a hit, kill credit belongs to the single transition to dead.
 func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, heavy := false) -> String:
 	if condition == "dead" or grace > 0:

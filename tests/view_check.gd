@@ -186,7 +186,7 @@ func check_limits() -> void:
 	tap(KEY_5)
 	await frames(38)
 	expect(not game.extended and not distant.visible, "Sniper cannot immediately reveal 65 m")
-	await frames(3 + 158)
+	await frames(158)
 	var parked: Vector3 = game.pan
 	expect(absf(parked.length() - 47.4) < 0.1, "Sniper parks between the two targets")
 	for metres in [40, 55]:

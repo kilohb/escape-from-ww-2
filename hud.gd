@@ -445,7 +445,8 @@ func _reticle() -> void:
 		draw_circle(impact,3.5,Color("d9d9d2"))
 	var extent: float
 	if game.field:
-		extent = lerpf(29.0, 5.0, game.aim_chance())
+		var chance: float = game.WeaponData.volley_chance(game.aim_chance(), game.WeaponData.GUNS[game.weapon])
+		extent = lerpf(29.0, 5.0, chance)
 		draw_arc(mouse, extent, 0, TAU, 48, SHADOW, 2.5, true)
 		draw_arc(mouse, extent, 0, TAU, 48, LIGHT, 1.0, true)
 	else:
@@ -493,7 +494,7 @@ func _overlay() -> void:
 			["WASD  Shift  Ctrl  X","跑步、按住慢行、按住蹲低、切換匍匐"],
 			["1–7     F5 狙擊","Kar  G43  MP40  M1897  狙擊  MG34  P08"],
 			["左鍵    R","射擊、手動換彈。輕機槍需趴低或架槍"],
-			["滑鼠貼邊","狙擊槍停穩 0.7 秒後滑鏡，離邊鎖定位置"],
+			["滑鼠貼邊","狙擊槍停穩 0.65 秒後滑鏡，離邊鎖定位置"],
 			["T    F2    F4","重試、切換實戰同靶場、長短靶場切換"]]
 		if game.field:
 			lines.append_array([
@@ -506,6 +507,7 @@ func _overlay() -> void:
 			lines.append(["空白鍵","切換固定靶與移動靶"])
 		if game.village:
 			lines[4] = ["Tab   T   F10   F9","落場／觀戰（重開）、重試、換圖、返回訓練"]
+			lines[5] = ["V    Space","近戰、翻欄或爬上廢墟，按住爬梯"]
 			lines[8] = ["進攻","據點圈內連續 15 秒有更多可戰鬥士兵"]
 			lines[9] = ["防守","阻止攻方突破 90 秒，或令攻方失去戰力"]
 			lines.insert(5, ["觀戰頂部按鈕", "切換大腦、人數、進攻路線同地圖"])

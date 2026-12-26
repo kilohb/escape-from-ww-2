@@ -58,6 +58,7 @@ func peek(a: Battle.Fighter, b: Battle.Fighter) -> void:
 	a.peek_in = 0.33
 	a.peek_out = 0.26
 	a.intent = {"stance": "crouch", "peek": false}
+	a.motion = 1
 	expect(game.snapshot(0).squad[0].braced, "LMG has real wall support")
 	step_peek(a, b, 17)
 	var low: float = a.avatar.head_center().y
@@ -67,7 +68,11 @@ func peek(a: Battle.Fighter, b: Battle.Fighter) -> void:
 	var middle: float = a.avatar.head_center().y
 	expect(middle > low + 0.15 and a.phase == Peek.RISE and a.shots == 0, "Visible rise before firing")
 	expect(a._head.global_position.is_equal_approx(a.avatar.head_center()), "Head collider follows rising model")
-	step_peek(a, b, 9)
+	step_peek(a, b, 2)
+	expect(a.motion > 0, "Supported AI MG 34 still settling at 29 ticks")
+	step_peek(a, b, 1)
+	expect(is_zero_approx(a.motion), "Supported AI MG 34 settles in 0.50 s")
+	step_peek(a, b, 6)
 	expect(a.shots == 0 and a.phase == Peek.RISE, "No shot before configured rise time")
 	step_peek(a, b, 1)
 	expect(a.avatar.head_center().y > middle + 0.15 and game._sees(b, a) and a.shots == 1, "Braced LMG shoots when fully exposed")

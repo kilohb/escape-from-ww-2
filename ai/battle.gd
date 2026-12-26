@@ -88,7 +88,6 @@ func start(terrain: Village, teams: Array, match_seed: int, controller = null, o
 			if lookout > 0 and slot in [0, lookout]:
 				post = lookout if slot == 0 else 0
 			u.position = map.spawn(side, post, size)
-			u.position.y = map.elevation(u.position)
 			if game and not game.spectating and side == 0 and slot == 0:
 				me = u
 				game.player.position = u.position
@@ -146,7 +145,7 @@ func _sees(u: Fighter, target: Fighter) -> bool:
 	if u == me:
 		return target.visible
 	var on_watch: bool = u.side == 1 and map.lookout_pos != Vector3.ZERO and u.position.distance_to(map.lookout_pos) < 2.1 \
-		and not u.avatar.is_crouched() and not u.avatar.low_profile()
+		and not u.nav.climb and not u.avatar.is_crouched() and not u.avatar.low_profile()
 	var sight := 60.0 if on_watch else Guns.NORMAL_SIGHT
 	if u.position.distance_squared_to(target.position) > sight * sight:
 		return false
@@ -211,7 +210,7 @@ func snapshot(side: int) -> Dictionary:
 		"last_seen_age": last_seen_age[side].duplicate(), "safe_covers": _safe_covers(threats),
 		"covers": map.covers.duplicate(), "objective": Vector3.ZERO, "radius": Village.RADIUS,
 		"remaining": remaining, "attacking": side == 0, "held": held,
-		"attack_axis": axis, "lookout_pos": map.lookout_pos, "patrol_points": map.patrol_points.duplicate(),
+		"attack_axis": axis, "lookout_pos": map.lookout_pos, "ruin_pos": map.ruin_pos, "patrol_points": map.patrol_points.duplicate(),
 		"alarm": broadcast, "alarm_pos": alarm_pos if broadcast else Vector3.ZERO,
 		"alarm_age": alarm_age if broadcast else INF, "smokes": thrower.smokes.duplicate(true),
 		"live_grenades": thrower.live_grenades.duplicate()}
@@ -245,7 +244,10 @@ func _decide(side: int) -> void:
 			continue
 		var goal = order.get("move_target")
 		if goal is Vector3 and goal.is_finite():
-			u.intent.move_target = Vector3(goal.x, 0, goal.z)
+			# A dodge beyond the parapet must route downstairs.
+			if goal.y != 0 and not Climb.on_deck(goal):
+				goal.y = 0
+			u.intent.move_target = goal
 		if order.get("stance") in ["stand", "crouch", "prone"]:
 			u.intent.stance = order.stance
 		var id = order.get("fire_target")
@@ -260,7 +262,7 @@ func _decide(side: int) -> void:
 				u.intent[key] = Vector3(point.x, 0, point.z)
 
 func _throw(u: Fighter, point: Vector3, smoke := false) -> void:
-	if u.condition != "ready" or u.avatar.treating or u.toss_left > 0 or u.reload_left > 0:
+	if u.condition != "ready" or u.nav.climb or u.avatar.treating or u.toss_left > 0 or u.reload_left > 0:
 		return
 	if u.position.distance_to(point) > (thrower.SMOKE_RANGE if smoke else thrower.FRAG_RANGE):
 		return
@@ -303,7 +305,7 @@ func act(dt: float) -> void:
 			target = null
 		var key := "smoke_target" if u.intent.has("smoke_target") else "throw_target"
 		var toss: Vector3 = u.intent.get(key, Vector3.INF)
-		_aid(u, dt, target == null and not toss.is_finite() and u.toss_left <= 0 and not thrower.live_grenades.any(
+		_aid(u, dt, not u.nav.climb and target == null and not toss.is_finite() and u.toss_left <= 0 and not thrower.live_grenades.any(
 			func(bomb): return u.position.distance_to(bomb) < 4.7))
 		if toss.is_finite():
 			u.follow(dt, toss, true)
@@ -354,6 +356,7 @@ func _shoot(u: Fighter, target: Fighter) -> void:
 	if target.avatar.low_profile():
 		chance *= 0.75
 	var ends := PackedVector3Array()
+	var struck = [] if gun.has("pellets") else null
 	for i in gun.get("pellets", 1):
 		var dir := start.direction_to(aim)
 		if gun.has("pellets"):
@@ -383,6 +386,8 @@ func _shoot(u: Fighter, target: Fighter) -> void:
 		ends.append(end)
 		_suppress(u.side, start, end, u.weapon)
 		if victim and victim.position.distance_to(u.position) <= gun.max_range:
+			if struck != null:
+				victim.pellet_contact(struck)
 			victim.hit(hit.shape == 0, false, false, gun.armor_power, gun.get("heavy", false))
 		elif game and hit and not victim:
 			game._sparks(end, false)

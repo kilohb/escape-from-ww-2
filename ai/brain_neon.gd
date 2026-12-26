@@ -19,6 +19,7 @@ func decide(state: Dictionary) -> Dictionary:
 	var reserved: Array[Vector3] = []
 	var intents := {}
 	var tossed := false
+	var balcony: Vector3 = state.get("ruin_pos", Vector3.ZERO) if not state.attacking and state.held == 0 else Vector3.ZERO
 	for u in ready:
 		var pos: Vector3 = u.position
 		var role: String = Guns.GUNS[u.weapon].role
@@ -27,12 +28,14 @@ func decide(state: Dictionary) -> Dictionary:
 		var pace := fmod((u.id + 3) * 0.618034, 1.0)
 		var target := _pick_target(u, state)
 		var dist := INF if not target else pos.distance_to(target.position)
-		var elapsed := _react(u.id, target, state.remaining, pace)
+		var elapsed := _react(u, target, state.remaining, pace)
 		var fire: int = target.id if target and u.ammo > 0 and elapsed > -0.2 else -1
-		if (close and dist > (16 if role == "shotgun" else 20)) or \
+		if (close and dist > (12 if role == "shotgun" else 20)) or \
 				(role == "sniper" and Guns.chance(u.weapon, dist, false, u.motion, u.heat, u.braced) < 0.30):
 			fire = -1
-		elif Guns.GUNS[u.weapon].automatic and elapsed > 0.0 and fmod(elapsed, 0.78 + pace * 0.28) > (0.36 if role == "smg" else 0.56):
+		elif role == "smg" and fmod(elapsed, 0.78 + pace * 0.28) > 0.36:
+			fire = -1
+		elif role == "lmg" and fmod(elapsed, 1.0) >= 0.8:
 			fire = -1
 		var dest := _assign_move(u, state, order, in_ring, reserved, close)
 		var stance := "stand"
@@ -48,6 +51,7 @@ func decide(state: Dictionary) -> Dictionary:
 			_hold_at[u.id] = state.remaining
 		var dwell: Vector2 = DWELL[role]
 		var stay: bool = hold and (_hold_at[u.id] - state.remaining) < lerpf(dwell.x, dwell.y, pace)
+		var hold_mg: bool = hold and role == "lmg" and not u.braced
 		var anchor: bool = (not state.attacking and u.braced and state.held == 0 and pos.distance_to(obj) < 10.0)
 		var base_fire: bool = state.attacking and support and engaged and pos.distance_to(obj) < 28.0
 		if danger != pos:
@@ -56,10 +60,14 @@ func decide(state: Dictionary) -> Dictionary:
 		elif medics.has(u.id):
 			dest = medics[u.id]
 			fire = -1
-		elif u.get("is_lookout", false) and not pinned and state.held == 0 and (role == "sniper" or (not state.alarm and not target)):
+		elif u.get("is_lookout", false) and (not pinned or u.braced) and state.held == 0 and (role == "sniper" or (not state.alarm and not target)):
 			dest = state.lookout_pos
-		elif anchor or pinned or (base_fire and not late) or (stay and not late):
-			var c := pos if (u.braced and not pinned) else _best_cover(u, state, obj, reserved, pinned)
+		elif role == "lmg" and balcony != Vector3.ZERO and not u.is_lookout:
+			dest = balcony
+			balcony = Vector3.ZERO
+			peek = u.braced
+		elif anchor or pinned or hold_mg or (base_fire and not late) or (stay and not late):
+			var c := pos if (u.braced or hold_mg) and not pinned else _best_cover(u, state, obj, reserved, pinned)
 			if pos.distance_to(c) < 0.85:
 				dest = pos
 				stance = "prone" if role == "lmg" and not u.braced else "crouch"
@@ -82,11 +90,11 @@ func decide(state: Dictionary) -> Dictionary:
 			"throw_target": grenade, "peek": peek, "delay": maxf(0.0, -elapsed)}
 	return intents
 
-func _react(id: int, target: Dictionary, time: float, pace: float) -> float:
+func _react(u: Dictionary, target: Dictionary, time: float, pace: float) -> float:
 	if target.is_empty():
 		return 0.0
-	var f: Dictionary = _focus.get_or_add(id, {})
-	if f.is_empty() or f.seen - time > 1.7:
+	var f: Dictionary = _focus.get_or_add(u.id, {})
+	if f.is_empty() or f.seen - time > 1.7 or (f.id != target.id and Guns.GUNS[u.weapon].get("needs_support", false)):
 		f.at = time - (0.22 + 0.26 * pace)
 	f.id = target.id
 	f.seen = time
@@ -179,6 +187,8 @@ func _dodge(pos: Vector3, live: Array) -> Vector3:
 	var nearest := 4.8
 	for b: Vector3 in live:
 		var away := pos - b
+		if absf(away.y) > 3.5:
+			continue
 		away.y = 0.0
 		if away.length() < nearest:
 			nearest = away.length()

@@ -3,9 +3,10 @@ extends "res://scenery.gd"
 const RADIUS := 4.0
 const GATE := Vector3(-23, 0, -7)
 const MILL := Vector3(-6.5, 0, 22.3)
-const DECK := 1.35
+const TOWER := Vector3(-0.5, 3.8, -13.5)
+const RUIN := Vector3(11, 1.6, -0.8)
 const GARRISON := [
-	Vector2(-0.5, -13.5), Vector2(0.5, -1.5), Vector2(-5, 2.5), Vector2(-1.4, -5.7),
+	Vector2(-0.5, -10.45), Vector2(0.5, -1.5), Vector2(-5, 2.5), Vector2(-1.4, -5.7),
 	Vector2(-1.3, 5.5), Vector2(6.5, -4.7), Vector2(7, 2), Vector2(7, 6.5),
 	Vector2(2.5, -7), Vector2(1.7, 2.4), Vector2(8, -6), Vector2(0.3, 6),
 ]
@@ -13,6 +14,9 @@ var span := Vector2(96, 72)
 var midpoint := Vector3.ZERO
 var approach := "west"
 var lookout_pos := Vector3.ZERO
+var ruin_pos := Vector3.ZERO
+var ladder := Vector3.ZERO
+var ledge := Vector3.ZERO
 var patrol_points: Array[Vector3] = []
 var covers: Array[Vector3] = []
 var region := NavigationRegion3D.new()
@@ -44,14 +48,6 @@ func spawn(side: int, slot: int, count := 5) -> Vector3:
 	return axis * depth + Vector3.UP.cross(axis) * (lateral + (3.65 if axis == Vector3.BACK else 0.0))
 
 
-# The shallow timber steps change actor height, not the ground-plane steering mesh.
-func elevation(p: Vector3) -> float:
-	if lookout_pos == Vector3.ZERO:
-		return 0.0
-	var d := (p - lookout_pos).abs()
-	return DECK * clampf((3.5 - maxf(d.x, d.z)) * 0.5, 0, 1)
-
-
 func _ready() -> void:
 	rng.seed = 193909
 	add_child(region)
@@ -72,7 +68,6 @@ func _ready() -> void:
 
 
 func _layout() -> void:
-	lookout_pos = spawn(1, 0)
 	patrol_points = [Vector3(-8, 0, -6), Vector3(-8, 0, 4), Vector3(1, 0, 10),
 		Vector3(7, 0, 5), Vector3(6, 0, -8), Vector3(-5, 0, -15)]
 	# The western farm screens the approach. A footpath passes through its stockyard.
@@ -82,13 +77,14 @@ func _layout() -> void:
 	_gate_wall(-23, 2.45, 4.8)
 	_barn(Vector3(-12, 0, 0), -0.22, Color("efd6a4"))
 	_barn(Vector3(-16, 0, -8.7), 0.21, Color("eeddbc"), Color("5e6263"))
-	_barn(Vector3(11.7, 0, -0.8), 1.12, Color("c69661"), Color("864131"))
+	_ruin()
 	_barn(Vector3(6.8, 0, 11.4), -0.29, Color("e5d8ae"), Color("996944"))
 	_barn(Vector3(-1, 0, -22), -0.12, PAINT, Color("ac8244"))
 	_barn(Vector3(2, 0, 21.6), 0.24, Color("efdbb1"), Color("85532f"))
 	_barn(Vector3(25.5, 0, -5.2), 0.3, PAINT)
 	_well(Vector3(2.5, 0, -4.9))
 	_church()
+	_watchtower()
 	_windmill()
 	_cross(Vector3(-6, 0, -9), 2.6)
 	_fence(Vector3(-44, 0, -8.8), 6.5, 0.15)
@@ -107,7 +103,7 @@ func _layout() -> void:
 	_post(posts, Vector3(4.9, 0, 6.5), 3.7, 0.35, false)
 	_post(posts, Vector3(-9.8, 0, 7.1), 4.5, -0.28, false)
 	_post(posts, Vector3(-11.5, 0, -6), 3.7, 0.28, false)
-	for corner in [Vector3(-26.3, 0, 1), Vector3(-16, 0, 0), Vector3(-8, 0, 0), Vector3(8, 0, -2)]:
+	for corner in [Vector3(-26.3, 0, 1), Vector3(-16, 0, 0), Vector3(-8, 0, 0), Vector3(7.5, 0, -2)]:
 		covers.append(corner)
 	for grove in [Vector2(-41,-10), Vector2(-36,-9), Vector2(-38,-14), Vector2(-29,11),
 			Vector2(-19,-13), Vector2(-14,-11), Vector2(-11,-15), Vector2(-10,9),
@@ -133,20 +129,112 @@ func _cross(p: Vector3, height: float) -> void:
 	_box(p + Vector3.UP * height * 0.73, Vector3(0.12, 0.12, 0.21), Color("deb156"))
 
 
+# Both upper floors have one 1.4 m opening towards the road (+Z).
+func _parapets(p: Vector3, half: Vector2, stone: bool) -> void:
+	var rail := StaticBody3D.new()
+	cover.add_child(rail)
+	rail.add_to_group("vault_fence")
+	rail.add_to_group("high_rail")
+	rail.position = p
+	var thick := 0.3 if stone else 0.14
+	for face in 4:
+		var rot := Basis(Vector3.UP, face * PI / 2)
+		var length := half.x * 2 if face % 2 == 0 else half.y * 2 - thick * 2
+		var edge := p + rot.z * ((half.y if face % 2 == 0 else half.x) - thick / 2)
+		if face == 0:
+			length = half.x - 0.7
+		for side: int in ([-1, 1] if face == 0 else [0]):
+			var centre := edge + rot.x * (side * (0.7 + length / 2))
+			_solid(centre - p + Vector3.UP * 0.39, Vector3(length, 0.78, thick), rot, rail)
+			if stone:
+				_box(centre + Vector3.UP * 0.32, Vector3(length, 0.64, thick), Color("c4b292"), rot)
+				var n := ceili(length / 0.57)
+				for i in n:
+					var cap := centre + rot.x * length * ((i + 0.5) / n - 0.5)
+					_box(cap + Vector3.UP * 0.70, Vector3(length / n - 0.012, _r(0.10, 0.21), 0.34),
+							_shade(Color("a0785f"), _r(0.86, 1.2)), rot)
+			else:
+				for i in 4:
+					_box(centre + Vector3.UP * (0.10 + i * 0.18), Vector3(length, 0.17, thick),
+							_shade(Color("946541"), _r(0.88, 1.16)), rot)
+				_box(centre + Vector3.UP * 0.75, Vector3(length, 0.07, 0.22), Color("c79661"), rot)
+
+
+func _watchtower() -> void:
+	lookout_pos = TOWER + Vector3.LEFT * 0.92
+	ladder = Vector3(TOWER.x, 0, TOWER.z + 1.6 + 0.65)
+	# Leave the ground route between the four stilts open.
+	for side in [-1, 1]:
+		for end in [-1, 1]:
+			var foot := Vector3(TOWER.x + side * 1.43, 0, TOWER.z + end * 1.43)
+			_solid(foot + Vector3.UP * 2.33, Vector3(0.28, 4.66, 0.28))
+			_box(foot + Vector3.UP * 2.33, Vector3(0.24, 4.66, 0.24), BARK)
+			_box(foot + Vector3.UP * 0.17, Vector3(0.41, 0.34, 0.41), Color("898275"))
+			_box(foot + Vector3.UP * 4.69, Vector3(0.27, 0.08, 0.27), Color("c09563"))
+			_box(foot + Vector3(0, 2.87, -end * 0.66), Vector3(0.17, 0.16, 1.93), TIMBER, Basis(Vector3.RIGHT, end * 0.78))
+		_box(TOWER + Vector3(0, -0.27, side * 1.43), Vector3(3.48, 0.26, 0.23), BARK)
+		var stile := ladder + Vector3(side * 0.47, 2.35, -0.50)
+		_box(stile, Vector3(0.1, 4.7, 0.13), Color("885234"))
+		_box(stile + Vector3.UP * 2.18, Vector3(0.11, 0.18, 0.14), PAINT)
+	_solid(TOWER + Vector3.DOWN * 0.12, Vector3(3.2, 0.16, 3.2))
+	for i in 10:
+		_box(TOWER + Vector3((i - 4.5) * 0.32, -0.08, 0), Vector3(0.315, 0.16, 3.2),
+				_shade(Color("b58857"), _r(0.86, 1.08)))
+	_solid(ladder + Vector3(0, 1.86, -0.50), Vector3(1.0, 3.72, 0.10))
+	for i in range(1, 14):
+		_box(ladder + Vector3(0, 0.30 * i, -0.50), Vector3(0.91, 0.075, 0.11), Color("d6a361"))
+	_parapets(TOWER, Vector2(1.6, 1.6), false)
+
+
+func _ruin() -> void:
+	ruin_pos = RUIN + Vector3.LEFT * 1.92
+	ledge = Vector3(RUIN.x, 0, RUIN.z + 2.3 + 0.65)
+	_solid(RUIN + Vector3.DOWN * 0.82, Vector3(5.2, 1.56, 4.6))
+	_box(RUIN + Vector3.DOWN * 0.83, Vector3(5.17, 1.54, 4.57), Color("a59880"))
+	_box(RUIN + Vector3.DOWN * 1.47, Vector3(5.24, 0.28, 4.64), Color("766d5e"))
+	for i in 8:
+		_box(RUIN + Vector3((i - 3.5) * 0.65, -0.08, 0), Vector3(0.64, 0.16, 4.6),
+				_shade(Color("bfa886"), _r(0.92, 1.1)))
+	_parapets(RUIN, Vector2(2.6, 2.3), true)
+	# Jagged gable and exposed brickwork around the surviving window.
+	var brick := Color("a25538")
+	var heights := [1, 0, 0, 2, 3, 6, 0, 0, 8, 7, 6, 4, 2, 1]
+	for i in heights.size():
+		if not heights[i]:
+			continue
+		var rot := Basis.IDENTITY if i < 10 else Basis(Vector3.UP, -PI/2)
+		var base := RUIN + Vector3((i - 4.5) * 0.52, 0.76, -2.15) if i < 10 else RUIN + Vector3(2.45, 0.76, -1.74 + (i - 10) * 0.52)
+		var h: float = heights[i] * 0.27
+		_solid(base + Vector3.UP * h / 2, Vector3(0.52, h, 0.3), rot)
+		_box(base + Vector3.UP * h / 2, Vector3(0.52, h, 0.29), PAINT, rot)
+		for j in mini(heights[i], 3):
+			_box(base + Vector3.UP * (h - 0.13 - j * 0.27), Vector3(0.51, 0.25, 0.32), _shade(brick, _r(0.8,1.24)), rot)
+	var lintel := RUIN + Vector3(1.04, 2.36, -2.15)
+	_solid(lintel, Vector3(1.55, 0.18, 0.32))
+	_box(lintel, Vector3(1.55, 0.18, 0.32), BARK)
+	# Cellar vents and patches of missing plaster below the broken floor.
+	for z in [-1.05, 1.05]:
+		_box(RUIN + Vector3(-2.60, -0.64, z), Vector3(0.05, 0.54, 0.97), Color("514138"))
+		_box(RUIN + Vector3(-2.61, -0.91, z), Vector3(0.14, 0.11, 1.04), Color("867460"))
+		for j in [-1, 0, 1]:
+			_box(RUIN + Vector3(-2.62, -0.64, z + j * 0.23), Vector3(0.05, 0.54, 0.04), TIMBER)
+	for i in 5:
+		for s in [-1, 1]:
+			for j in ([3,4,3,1,2][i] if s < 0 else [2,1,0,0,0][i]):
+				var chip := RUIN + Vector3(s * (2.349 - 0.47 * j - 0.20 * (i%2)), -0.27 - 0.22 * i, 2.29)
+				_box(chip, Vector3(0.45, 0.20, 0.06), _shade(brick, _r(0.76, 1.16)))
+	for i in 12:
+		var rock := RUIN + Vector3(_r(0.98, 2.12), _r(0.07, 0.16), _r(-1.88, -1.01))
+		_box(rock, Vector3(0.37, 0.18, 0.24), brick if i % 3 else PAINT, Basis(Vector3.UP, _r(0, PI)))
+	for i in 3:
+		_box(RUIN + Vector3(1.6 + 0.22 * i, 0.16, -0.81), Vector3(0.16, 0.17, 1.8),
+				Color("594035"), Basis(Vector3.UP, -0.4 + i * 0.17))
+
+
 func _church() -> void:
-	# Timber nave, belfry and a stepped viewing platform on the west side.
+	# Timber nave and belfry.
 	var p := Vector3(8, 0, -14)
 	var slate := Color("4f5b63")
-	for i in 10:
-		var side := 6.8 - i * 0.4
-		_box(lookout_pos + Vector3.UP * (i + 0.5) * DECK / 10, Vector3(side, DECK / 10, side),
-				_shade(Color("84694d"), _r(0.9, 1.08)))
-	for i in 10:
-		_box(lookout_pos + Vector3((i - 4.5) * 0.32, DECK, 0), Vector3(0.3, 0.04, 3.2), Color("aa8c67"))
-	for side: float in [-1, 1]:
-		for end: float in [-1, 1]:
-			_box(lookout_pos + Vector3(1.54 * side, DECK + 0.4, 1.54 * end), Vector3(0.18, 0.94, 0.18), BARK)
-		_box(lookout_pos + Vector3(1.54 * side, DECK + 0.7, 0), Vector3(0.12, 0.11, 3.1), TIMBER)
 	_solid(p + Vector3.UP * 2.2, Vector3(6.6, 4.4, 4.8))
 	for i in 14:
 		_box(p + Vector3.UP * (i + 0.5) * 0.3, Vector3(6.6, 0.31, 4.8), _shade(TIMBER, _r(0.89, 1.16)))

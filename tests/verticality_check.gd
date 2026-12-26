@@ -1,0 +1,142 @@
+extends "res://tests/range_check.gd"
+
+const Battle := preload("res://ai/battle.gd")
+const Idle := preload("res://ai/brain_base.gd")
+var terrain: Battle.Village
+var battle: Battle
+
+func run() -> void:
+	game = preload("res://village.tscn").instantiate()
+	game.pause_on_focus_loss = false
+	root.add_child(game)
+	terrain = game.scenery
+	game.formation.approach = "west"
+	game.rng.seed = 1939
+	tap(KEY_T)
+	game.field.brains[0] = Idle.new()
+	await frames(420)
+	await panorama()
+	tap(KEY_TAB)
+	battle = game.field
+	battle.brains = [Idle.new(), Idle.new()]
+	for u in battle.units:
+		u.position = Vector3(-30, 0, 18 + u.id)
+		u.sync_pose()
+	var enemy := battle.commanders[1]
+	game.player.position = terrain.ladder
+	await frames(4)
+	expect(battle.vault_hint == "按住 Space 爬梯", "Ladder prompt at feet")
+	tap(KEY_SPACE)
+	await frames(6)
+	expect(not battle.vaulting and game.player.position.y == 0, "A tap is not a ladder hold")
+	var away := enemy.position
+	enemy.position = battle.Climb.entrance(terrain, terrain.TOWER.y, true)
+	await frames(3)
+	key(KEY_SPACE, true)
+	await frames(10)
+	key(KEY_SPACE, false)
+	expect(not battle.vaulting and game.player.position.y == 0, "Occupied landing blocks attachment")
+	enemy.position = away
+	await frames(3)
+	key(KEY_SPACE, true)
+	await frames(43)
+	expect(battle.vaulting and game.avatar.climbing and not game.avatar._gun.visible, "Climbing stows the weapon")
+	expect(game.player.position.y > 0.7 and game.player.position.y < 1.2, "Rung speed near 1.8 m/s")
+	expect(battle.me._head.global_position.y > 2.0 and battle.me.collision_layer == battle.me.PLAYER, "Hit volume follows the climber")
+	shoot(true)
+	shoot(false)
+	key(KEY_SPACE, false)
+	await frames(27)
+	expect(game.shots == 0 and not battle.vaulting and game.player.position.y == 0, "Early release returns to ground without firing")
+	key(KEY_SPACE, true)
+	await frames(45)
+	battle.me.down(false)
+	await frames(3)
+	key(KEY_SPACE, false)
+	expect(not battle.vaulting and game.player.position.y == 0 and not game.avatar.climbing, "Injury releases the ladder")
+	battle.me.revive()
+	await frames(24)
+	key(KEY_SPACE, true)
+	await frames(172)
+	key(KEY_SPACE, false)
+	expect(game.player.position.y >= 3.4 and game.player.position == game.marker.position and not battle.vaulting, "Step onto tower")
+	expect(battle.vault_hint == "按住 Space 爬落", "Descend prompt")
+	var top: Vector3 = game.player.position
+	key(KEY_S, true)
+	await frames(11)
+	key(KEY_S, false)
+	expect(game.player.position.z <= terrain.TOWER.z + 1.2, "No walking into empty air")
+	game.player.position = top
+	key(KEY_SPACE, true)
+	await frames(170)
+	key(KEY_SPACE, false)
+	expect(game.player.position.y == 0 and not battle.vaulting and not game.avatar.climbing, "Descend to road")
+	game.player.position = terrain.ledge
+	await frames(4)
+	expect(battle.vault_hint == "Space 爬上" and not game.braced, "Ground cannot brace against balcony")
+	tap(KEY_SPACE)
+	await frames(30)
+	expect(battle.vaulting and not game.avatar.climbing and not game.avatar._gun.visible and game.player.position.y > 0.7, "Mantle clears ledge")
+	await frames(35)
+	expect(game.player.position.y >= 1.5 and battle.vault_hint == "Space 跳落", "Reach first floor")
+	var upper: Vector3 = game.player.position
+	game.player.position = terrain.ruin_pos
+	await frames(3)
+	tap(KEY_SPACE)
+	await frames(5)
+	expect(game.braced and not battle.vaulting and game.player.position.y == terrain.RUIN.y, "Parapet can brace but is not a ground vault")
+	game.player.position = upper
+	await frames(2)
+	tap(KEY_SPACE)
+	await frames(65)
+	expect(not battle.vaulting and game.player.position.y == 0, "Drop to ground")
+	for post in [terrain.lookout_pos, terrain.ruin_pos]:
+		await crossfire(post, enemy)
+	print("VERTICALITY CHECK  %d/%d" % [count - problems.size(), count])
+	await finish_checks()
+
+func crossfire(post: Vector3, enemy: Battle.Fighter) -> void:
+	var road := Vector3(post.x - 10, 0, post.z)
+	for upstairs in [true, false]:
+		game.player.position = post if upstairs else road
+		enemy.position = road if upstairs else post
+		enemy._state("ready")
+		enemy.grace = 0
+		enemy.helmet = 0
+		enemy.vest = 0
+		enemy.sync_pose()
+		tap(KEY_6 if upstairs else KEY_1)
+		await frames(3)
+		point(enemy.avatar.body_center() if upstairs else enemy.avatar.head_center())
+		await frames(55)
+		expect(enemy.visible and battle._sees(enemy, battle.me), "Two-way visibility at %s" % post)
+		expect(game.braced if upstairs else Battle.Guns.braced(enemy), "Upper rail supports the gun")
+		var contact: Dictionary = game.shot_trace(0)
+		expect(contact.collider == enemy and (upstairs or contact.shape == 0), "Clear bore from %s to %s, hit %s" % [game.player.position, enemy.position, contact.position])
+		# Force a successful accuracy roll, not the outcome of the physical ray.
+		var dice := RandomNumberGenerator.new()
+		dice.seed = 1939
+		while dice.randf() >= 0.05:
+			dice.seed += 1
+		game.rng.seed = dice.seed
+		shoot(true)
+		shoot(false)
+		await frames(3)
+		expect(enemy.condition != "ready", "Live fire reaches %s" % enemy.position)
+
+func panorama() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	game.set_physics_process(false)
+	game.hud.hide()
+	var centre := Vector3(4.8, 1.2, -6.0)
+	var original: Transform3D = game.camera.transform
+	game.camera.size = 29
+	game.camera.position = centre + Vector3(-16, 21, 33)
+	game.camera.look_at(centre)
+	await frames(4)
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png("res://.godot/verticality.png")
+	game.camera.transform = original
+	game.hud.show()
+	game.set_physics_process(true)

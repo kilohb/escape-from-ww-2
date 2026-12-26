@@ -39,7 +39,7 @@ func run() -> void:
 	var patrol: Battle.Fighter = game.fighters[7]
 	var core: Battle.Fighter = game.fighters[8]
 	expect(game.commanders[0].weapon == 1 and game.commanders[1].weapon == 1, "Both commanders default to G43")
-	expect(watch.is_lookout and watch.position.y > 1 and Battle.Guns.GUNS[watch.weapon].role == "sniper"
+	expect(watch.is_lookout and watch.position.distance_to(map.ladder) < 1 and watch.position.y == 0 and Battle.Guns.GUNS[watch.weapon].role == "sniper"
 		and not game.commanders[1].is_lookout, "Sniper and commander exchange village posts")
 	expect(Battle.Fighter.lookout_slot(1, 4) == 0 and Battle.Fighter.lookout_slot(4, 12) == 0,
 		"Commander covers small teams and takes the post when carrying a scoped rifle")
@@ -61,6 +61,8 @@ func run() -> void:
 	expect(patrol.intent.watch_target == Vector3(noise.x, 0, noise.z) and patrol.suppression == 0
 		and watch.heard_age == INF and not game.alarm, "Nearby shots draw local attention without a radio alert")
 	var a: Battle.Fighter = game.commanders[0]
+	game.brains[0] = preload("res://ai/brain_base.gd").new()
+	await check_posts(watch, game.fighters[9])
 	var far := false
 	for z in range(-31, 33):
 		place(a, -46, z)
@@ -71,6 +73,10 @@ func run() -> void:
 	watch.crouched = true
 	watch._pose(0.4)
 	expect(not game._sees(watch, a), "Hiding removes lookout range")
+	game.free()
+	deploy(map, "west")
+	game.brains = [preload("res://ai/brain_base.gd").new(), preload("res://ai/brain_neon.gd").new()]
+	await check_posts(game.fighters[10], game.fighters[9])
 	game.free()
 	deploy(map, "west")
 	await relay()
@@ -88,6 +94,31 @@ func run() -> void:
 		"Mirror ignores the selected approach and disables sentry duties")
 	print("GARRISON CHECK  %d/%d" % [count - problems.size(), count])
 	quit(int(not problems.is_empty()))
+
+func check_posts(watch: Battle.Fighter, gunner: Battle.Fighter) -> void:
+	var ladder := false
+	var mantle := false
+	game.set_physics_process(true)
+	for i in 560:
+		await physics_frame
+		if watch.nav.climb:
+			ladder = watch.avatar.climbing and not watch.can_shoot() and not watch.avatar._gun.visible
+		if gunner.nav.climb:
+			mantle = not gunner.avatar.climbing and not gunner.can_shoot() and not gunner.avatar._gun.visible
+		if watch.position.distance_to(game.map.lookout_pos) < 0.43 and gunner.position.distance_to(game.map.ruin_pos) < 0.43:
+			break
+	game.set_physics_process(false)
+	expect(ladder and mantle, "Both vertical approaches stow weapons during transit")
+	for u in [watch, gunner]:
+		var goal: Vector3 = game.map.lookout_pos if u == watch else game.map.ruin_pos
+		expect(u.position.distance_to(goal) < 0.43 and u.nav.stalls == 0 and Battle.Guns.braced(u),
+			"Braced at %s without stalling, actual %s, stalls %d" % [goal, u.position, u.nav.stalls])
+	watch.suppression = 0.75
+	game.thrower.live_grenades.append(Vector3(watch.position.x, 0.11, watch.position.z))
+	game._decide(1)
+	expect(watch.intent.move_target == game.map.lookout_pos, "Duck behind the rail instead of descending toward a grenade below")
+	game.thrower.live_grenades.clear()
+	watch.suppression = 0.0
 
 func relay() -> void:
 	var a: Battle.Fighter = game.commanders[0]

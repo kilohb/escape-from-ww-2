@@ -1,6 +1,6 @@
 # Escape from WW2｜STATUS（Goal · Todo · Done）
 
-**2026-12-26 更新　·　Alpha 02C Sprint 1（基線 `c4e39b7`，未提交）　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
+**2026-12-26 更新　·　Alpha 02D Sprint 2 ＋ 七槍平衡（基線 `feffa73`，未提交）　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
 
 [啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[操作與快速上手](README.md)　·　[長期玩法規則](design/Direction.md)　·　[武器研究與 TTFH](design/WeaponStudy.md)　·　[AI 研究](design/AiStudy.md)　·　[槍械對齊](design/WeaponAlignment.md)　·　[資源短名單](design/Assets.md)　·　[AI 接手規則](AGENTS.md)
 
@@ -17,9 +17,9 @@
 
 ## TODO（優先順序）
 
-### Next（Alpha 02C）
-- [ ] **Neon 審閱**　睇 `.godot/village-watch-1366.png`、`village-play-1366.png`、`village-fire-1366.png`、`shotgun.png`。未提交。
-- [ ] **試玩**　用 `5` 推鏡後拉返游標試瞄 40／55 米。試近距霰彈壓制、密集兵種圖示、兩圖交火同卡路。
+### Next（Alpha 02D）
+- [ ] **Neon 覆核**　睇 `.godot/verticality.png`、`village-watch-1366.png`、`village-play-1366.png` 同 `shotgun.png`。核對平衡審計後再存檔。
+- [ ] **試玩**　按住 Space 爬教堂旁木梯，中途放手。試廢墟上落、上下交火、近距離破甲、守方高位火力同攻方入村路線。
 - [ ] **後續**　前線重生與勝負。
 
 ### Later（Alpha 03+）
@@ -31,24 +31,26 @@
 
 | 版本 / Commit | 已交付 | 驗證結果與已知限制 |
 | --- | --- | --- |
-| **Alpha 02C Sprint 1** | 七槍、E 副手、狙擊鎖鏡、槍焰幼彈道、兵種圖示、Astra 同 Neon 按兵種分工。 | 無畫面 20 組 **2553/2553**，另 4 份 probe 零失敗。D3D12 1366×768 八組 **1226/1226**，訓練同村戰各啟動 100 幀。村戰無畫面 114/114、D3D12 116/116，另驗 6v5 夾擊自訂指揮官配槍 115/115。未有人手試玩。 |
-| **Alpha 02B**（`9bb92fb`、`c4e39b7`） | 可點擊觀戰介面、煙霧彈、持續探頭、96×72 米大村、多路進攻、哨兵同巡邏。保留 Astra 同 Neon。 | 無畫面 1862/1862、4 份 probe 零失敗、D3D12 789/789。 |
+| **Alpha 02D Sprint 2**（未提交） | 木塔、廢墟、玩家同 AI 攀爬、七槍平衡、機槍壓制同霰彈近戰。 | 無畫面 21 組 **2703/2703** 同 4 組 probe 零失敗，另驗 6v5 夾擊 115/115。D3D12 1366×768 六組 **1092/1092**，兩場景各啟動 100 幀。村戰 114/114、實機 116/116。未有人手試玩。 |
+| **Alpha 02C Sprint 1**（`feffa73`） | 七槍、E 副手、狙擊鎖鏡、槍焰幼彈道、兵種圖示、Astra 同 Neon 按兵種分工。 | 無畫面 20 組 **2553/2553**，另 4 份 probe 零失敗。D3D12 1366×768 八組 **1226/1226**，訓練同村戰各啟動 100 幀。村戰無畫面 114/114、D3D12 116/116，另驗 6v5 夾擊自訂指揮官配槍 115/115。未有人手試玩。 |
 
-**[武器](weapon_data.gd)**　`1–7` 揀 Kar 98k、G43、MP 40、M1897、Kar 狙擊版、MG 34、P08。MG 34 趴低或架低牆先可射。M1897 每發五粒，0.085 弧度全錐角，各自判定命中、遮擋同壓制。姿勢倍率暫同 P08，新槍沿用現有音效。[首次命中測試](tests/ttfh_check.gd) 輸出 `.godot/ttfh-alpha-02c.csv`，霰彈按五粒全對準估算，實戰會散開。
+**[武器](weapon_data.gd)**　`1–7` 揀 Kar 98k、G43、MP 40、M1897、Kar 狙擊版、MG 34、P08。Kar 無甲身體即死，G43 連點會積熱。M1897 裝 7 發，每發 7 粒，0.075 弧度全錐角。準星同 [TTFH](tests/ttfh_check.gd) 按整發至少命中一次估算，未扣散佈。實測瞄準軀幹每組 512 槍，一槍即死率（無甲／一級甲）10 米 96.7%／93.6%，20 米 39.6%／22.1%。同發可補殺，保留射前已有嘅倒地保護。
 
-**鏡頭同槍火**　普通槍置中。狙擊槍停穩 0.70 秒，游標超過中心到邊緣 92% 時以 18 米／秒推鏡，超過半米離邊鎖定，維持 80 米辨敵。移動、換槍、拎副手回中。槍焰 45 毫秒，幼彈道 50 毫秒，連射每第四發偏暖。
+**MG 34**　50 發，趴低或架槍先可射，兩者回穩同為 0.50 秒。停步至首次命中 10／15／20 米平均 0.603／0.633／0.674 秒，見 `.godot/ttfh-alpha-02d.csv`。已架槍連射追瞄一級甲軀幹，每距離 2,000 次，計埋倒地保護，10／15 米開火至死亡平均 0.767／0.835 秒（10.59／11.43 發），未計遮擋。兩個大腦嘅機槍手喺 35 米內交火唔會因停留期滿起身直衝。同一目標每秒點射約 0.8 秒，換目標先重新瞄準。霰彈兵 12 米內先開火。
+
+**鏡頭同槍火**　普通槍置中。狙擊槍停穩 0.65 秒，游標超過中心到邊緣 92% 時以 18 米／秒推鏡，超過半米離邊鎖定，維持 80 米辨敵。移動、換槍、拎副手回中。槍焰 45 毫秒，幼彈道 50 毫秒，連射每第四發偏暖。
 
 **[新村](ai/village_map.gd)**　西路經農院、北路經白樺林、南路經風車麥田，夾擊走西＋北。隨機跟對戰種子。井邊半徑 4 米內攻方連續佔優 15 秒就突破，平手或落後歸零，90 秒超時或攻方失去戰力由守方勝出。[對稱擂台](ai/mirror_map.gd) 保持 64×34 米，忽略路線，唔啟用瞭望警報。
 
-**瞭望台**　教堂旁木台高 1.35 米。導航沿用平面，人物、命中判定同視線跟梯級高度，木梯同欄杆唔擋彈。驗過上落台、巡邏點、草垛翻越同架槍。今輪窄門測試最小間距 0.88 米。西路全速直跑首次見敵 4.90 秒，實戰因走線同兵種而異。
+**[高位](field_climb.gd)**　教堂旁木塔高 3.8 米，南面按住 Space 上落，放手去較近一端。東面廢墟高 1.6 米，南面輕按 Space 攀上或跳落。攀爬收槍但可中彈。平台矮牆可架槍，雙向射線受實體遮擋。兩處各有單一入口，地面導航到梯腳，玩家同 AI 共用攀爬，平台內直行。
 
 **戰鬥**　低掩體探頭後持續外露，換彈、壓制達 0.65 或明令蹲低隱蔽先縮低。攻方頭三人各一粒煙霧彈，射程 18 米。落地 1 秒後遮蔽半徑 4.5 米，維持 11 秒，最後 2 秒淡出。遮斷雙方視線，盲射命中率乘 0.25。副手用 `Q` 循環急救包、手榴彈、煙霧彈。
 
-**[大腦介面](ai/brain_base.gd)**　每 0.2 秒呼叫 `func decide(state: Dictionary) -> Dictionary`。唯讀快照加 `attack_axis`、`lookout_pos`、`patrol_points`、`alarm`、`alarm_pos`、`alarm_age`、`smokes`。每兵加 `is_lookout`、`smokes`、`smoke_cd`、`reloading`、個人 `attack_axis`、`contacts`、`heard_from`、`heard_age`。可回傳 `smoke_target` 同 `watch_target`，詳見[接入方法](README.md#自動對戰)。
+**[大腦介面](ai/brain_base.gd)**　每 0.2 秒呼叫 `func decide(state: Dictionary) -> Dictionary`。唯讀快照加 `attack_axis`、`lookout_pos`、`ruin_pos`、`patrol_points`、`alarm`、`alarm_pos`、`alarm_age`、`smokes`。每兵加 `is_lookout`、`smokes`、`smoke_cd`、`reloading`、個人 `attack_axis`、`contacts`、`heard_from`、`heard_age`。可回傳 `smoke_target` 同 `watch_target`，詳見[接入方法](README.md#自動對戰)。
 
-**[Astra](ai/brain_astra.gd)**　未接敵先結伴前進，有近期敵情先交替推進。進攻分批投煙，守方一人瞭望、一至兩人巡邏，其餘分區駐防。守方優先派狙擊手上台，冇就派指揮官。瞭望台外露守兵辨敵 60 米。通報前用個人目擊同 12 米內槍聲。每個目擊者獨立傳訊 1 秒，中途倒地或陣亡就取消。通報傳目擊時位置，唔會隔牆追蹤。只讀共用 `enemies` 嘅舊腦要等警報。
+**[Astra](ai/brain_astra.gd)**　未接敵先結伴前進，有近期敵情先交替推進。攻方接近村口或受壓先分批投煙，守方一人瞭望、一至兩人巡邏，其餘分區駐防。守方優先派狙擊手上塔，冇就派指揮官，機槍手上廢墟。瞭望台外露守兵辨敵 60 米。通報前用個人目擊同 12 米內槍聲。每個目擊者獨立傳訊 1 秒，中途倒地或陣亡就取消。通報傳目擊時位置，唔會隔牆追蹤。只讀共用 `enemies` 嘅舊腦要等警報。
 
-**6v5 快測**　Astra 對 Neon，seed 1939–1941 換邊。村戰 3–3，進攻突破 4/6，平均首槍 2.90 秒，卡路 2 次。對稱擂台 2–4，進攻突破 5/6，平均首槍 5.12 秒，卡路 1 次。改為接敵前同行後，12 場雙方都有開火。北路兩場 1.67 秒就交火，節奏待試。樣本細，實時避讓會影響戰果。
+**6v5 快測**　Astra 對 Neon，seed 1939–1941 換邊。村戰 2–4，進攻突破 5/6，平均首槍 2.92 秒。對稱擂台 3–3，突破 6/6，平均首槍 5.14 秒。今輪 12 場雙方都有開火，卡路 0 次，兩個大腦上塔同廢墟均無停滯。北路最快 1.28 秒交火。樣本細，避讓同走線會影響結果。
 
 ---
 
@@ -63,18 +65,20 @@
 
 ```powershell
 $godot = 'D:\App\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe'
-foreach ($t in 'range_check','field_check','pose_check','observation_check','view_check','cone_check','vault_check','movement_check','no_hp_check','trial_check','weapon_check','ttfh_check','aim_probe','accuracy_probe','figure_probe','crawl_probe','navigation_check','battle_check','brain_check','village_check','throw_check','tactics_check','garrison_check') {
+foreach ($t in 'range_check','field_check','pose_check','observation_check','view_check','cone_check','vault_check','movement_check','no_hp_check','trial_check','weapon_check','ttfh_check','aim_probe','accuracy_probe','figure_probe','crawl_probe','navigation_check','battle_check','brain_check','village_check','throw_check','tactics_check','garrison_check','verticality_check') {
     & $godot --headless --path . --fixed-fps 60 --script "res://tests/$t.gd" --quit-after 6000
     if ($LASTEXITCODE -ne 0) { throw "$t failed" }
 }
 & $godot --headless --path . --max-fps 120 --script res://tests/feedback_check.gd --quit-after 2200
 if ($LASTEXITCODE -ne 0) { throw "feedback_check failed" }
+& $godot --headless --path . --fixed-fps 60 --script res://tests/village_check.gd --quit-after 6000 '--' --attack=6 --defend=5 --approach=split --attack_commander=6 --defend_commander=4
+if ($LASTEXITCODE -ne 0) { throw "split formation failed" }
 foreach ($map in 'village','mirror') {
-    & $godot --headless --path . --fixed-fps 60 --script res://tests/ai_arena.gd '--' "--map=$map" --approach=random --brain_a=astra --brain_b=neon --attack=6 --defend=5 --matches=6 --seed=1939 "--csv=res://.godot/02c-final-$map-astra-neon.csv"
+    & $godot --headless --path . --fixed-fps 60 --script res://tests/ai_arena.gd '--' "--map=$map" --approach=random --brain_a=astra --brain_b=neon --attack=6 --defend=5 --matches=6 --seed=1939 "--csv=res://.godot/02d-final-$map-astra-neon.csv"
     if ($LASTEXITCODE -ne 0) { throw "arena failed" }
 }
 $gpu = '--path','.','--windowed','--resolution','1366x768','--position','10000,10000','--rendering-driver','d3d12','--audio-driver','Dummy','--fixed-fps','60'
-foreach ($t in 'village_check','weapon_check','trial_check','view_check','observation_check','cone_check','pose_check','battle_check') {
+foreach ($t in 'verticality_check','village_check','weapon_check','garrison_check','pose_check','battle_check') {
     & $godot @gpu --script "res://tests/$t.gd" --quit-after 6000
     if ($LASTEXITCODE -ne 0) { throw "$t failed" }
 }

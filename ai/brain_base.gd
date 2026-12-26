@@ -19,7 +19,7 @@ extends RefCounted
 # Village defenders use individual contacts until a spotter survives the 1 s relay.
 # state.alarm: bool, alarm_pos: Vector3 (reported sighting), alarm_age: seconds or INF.
 # state.attack_axis: Vector3 from objective toward main approach, ZERO for unaware defenders.
-# state.lookout_pos: Vector3 (ZERO on mirror), patrol_points: Array[Vector3].
+# state.lookout_pos, ruin_pos: Vector3 (ZERO on mirror), patrol_points: Array[Vector3].
 # state.smokes: Array of active {position: Vector3, radius: float, remaining: float}.
 # state.last_seen: enemy ID -> last observed position. Never a fire solution.
 # state.last_seen_age: enemy ID -> seconds since sighting (0 if in sight).
@@ -30,7 +30,7 @@ extends RefCounted
 # state.attacking: bool, state.held: float. Hold a local majority for 15 s within 90 s.
 #
 # Return a Dictionary keyed by ready AI soldier ID. Each intent has:
-#   move_target: Vector3 (own position to stop)
+#   move_target: Vector3 (own position to stop, preserve the Y of elevated posts)
 #   stance: "stand" / "crouch" / "prone"
 #   fire_target: int (one of that soldier's visible IDs, or -1 to hold fire)
 #   delay: optional float, defer this shot by up to 0.2 s within the decision interval

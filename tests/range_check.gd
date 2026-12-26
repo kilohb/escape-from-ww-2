@@ -129,7 +129,7 @@ func run() -> void:
 	shoot(false)
 	expect(game.weapon == 2 and game.ammo[2] < 25 and game.spread > spread_before, "Automatic fire and increasing spread")
 	expect(abs(game.props.plates[0].global_position.x - target_x) > 0.1, "Moving targets traverse")
-	var spent: int = 30 - game.ammo[2]
+	var spent: int = 32 - game.ammo[2]
 	tap(KEY_R)
 	await frames(3)
 	expect(game.reload_time > 0, "Reload starts")
@@ -140,7 +140,7 @@ func run() -> void:
 	expect(game.paused and game.elapsed == paused_time, "Pause freezes drill timer")
 	tap(KEY_ESCAPE)
 	await frames(110)
-	expect(not game.paused and game.ammo[2] == 30 and game.heat == 0, "Resume, reload and spread recovery")
+	expect(not game.paused and game.ammo[2] == 32 and game.heat == 0, "Resume, reload and spread recovery")
 	expect(game.reserve[2] == 90 - spent, "Only replace the rounds fired")
 	shoot(true)
 	await frames(370)

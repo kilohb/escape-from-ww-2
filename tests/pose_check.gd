@@ -63,5 +63,30 @@ func run() -> void:
 			check(hit_shape(actor.head_center()) == 0, "head during " + condition)
 			check(hit_shape(unit._body.global_position) == 1, "torso during " + condition)
 		check(actor._rifle.visible == (condition == "ready"), "fallen rifle")
+	actor.climbing = true
+	actor.vault_grip = Vector3.ZERO
+	for j in 2:
+		var boot: Node3D = actor._legs[j].get_child(0).get_child(0)
+		for p in [0.2, 0.8, 0.2]:
+			unit.position = Vector3(0, (6 + j + p - 0.55) * 0.30, 0.40)
+			actor.vault_phase = unit.position.y / 3.8
+			actor.update_pose(1.0 / 60.0, Vector3.ZERO, false, false, 0.0)
+			unit.sync_pose()
+			await physics_frame
+			var glove: Node3D = actor._vault_arms[1 - j].get_child(2)
+			check(not actor._gun.visible and glove.is_visible_in_tree(), "empty hands on ladder")
+			check(absf(glove.global_position.y - (11 + j) * 0.30) < 0.001 and absf(glove.global_position.z) < 0.001, "fixed ladder grip")
+			check(absf(boot.global_position.y - (6 + j) * 0.30 - 0.085) < 0.001, "boot stays planted on rung")
+			check(hit_shape(actor.head_center()) == 0 and hit_shape(unit._body.global_position) == 1, "vulnerable while climbing")
+	actor.climbing = false
+	actor.vault_grip = Vector3(0, 1.6, 0)
+	unit.position = Vector3(0, 1.6, 0.46)
+	actor.vault_phase = 0.60
+	actor.update_pose(1.0 / 60.0, Vector3.ZERO, false, false, 0.0)
+	for leg in actor._legs:
+		check(absf(leg.get_child(0).get_child(0).global_position.x) < 0.55, "boots clear the ruin parapets")
+	actor.vault_phase = 0.0
+	actor.update_pose(1.0 / 60.0, Vector3.ZERO, false, false, 0.0)
+	check(actor._gun.visible and not actor._vault_arms[0].visible, "weapon restored on deck")
 	print("POSE CHECK  ", count - errors.size(), "/", count, "  failures ", errors)
 	quit(int(not errors.is_empty()))
