@@ -299,6 +299,12 @@ func interact(dt: float) -> void:
 func _ground_aim() -> Vector3:
 	var start: Vector3 = game.camera.project_ray_origin(game.mouse)
 	var dir: Vector3 = game.camera.project_ray_normal(game.mouse)
+	if game.village and not game.mirrored:
+		for height: float in [game.scenery.TOWER.y, game.scenery.RUIN.y]:
+			var point := start + dir * ((height - start.y) / dir.y)
+			point.y = height
+			if Climb.on_deck(point):
+				return point
 	return start - dir * (start.y / dir.y)
 
 func _clear(a: Vector3, b: Vector3, peek := false) -> bool:
@@ -506,8 +512,7 @@ func _burst(point: Vector3, kind: String, credit := true) -> void:
 	for unit in units + [me]:
 		if not unit or unit.condition == "dead" or (flash and unit.team not in ["player", "enemy"]):
 			continue
-		var offset: Vector3 = point - unit.position
-		var distance := offset.length() if flash else Vector2(offset.x, offset.z).length()
+		var distance := point.distance_to(unit.position)
 		if distance > (4.1 if flash else 3.5):
 			continue
 		if not _clear(point, unit.avatar.body_center()):

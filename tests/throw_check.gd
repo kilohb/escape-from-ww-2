@@ -115,6 +115,11 @@ func run() -> void:
 	var player := soldier(-10, 0, 0, "player")
 	var ally := soldier(0, -4, 0, "ally")
 	var p := Vector3(0, 0.11, 0)
+	# Test exact 3D boundaries at the height of the blast centre.
+	light.position.y = p.y
+	edge.position.y = p.y
+	var above := soldier(0, 0)
+	above.position.y = 3.8
 	ally.down(false)
 	expect(not game.safe_throw(p, player), "Downed ally at 4 m vetoes throw")
 	ally.position.z -= 0.05
@@ -125,6 +130,7 @@ func run() -> void:
 	expect(heavy.condition == "ready" and heavy.vest_hits_left == 1, "Heavy armour expends two layers")
 	expect(edge.condition == "down" and edge.suppression == 1, "Outer limit downs and fully suppresses")
 	expect(distant.condition == "ready" and distant.suppression == 0, "Outside 3.5 m safe")
+	expect(above.condition == "ready" and above.suppression == 0, "Tower height alone prevents injury and suppression")
 	expect(hidden.condition == "ready" and hidden.suppression == 0, "Wall stops blast")
 	edge.tick(30.1)
 	expect(game.exp == 0 and edge.condition == "dead", "AI explosion grants no player EXP, including bleed-out")

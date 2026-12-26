@@ -49,7 +49,8 @@ func run() -> void:
 	await frames(27)
 	expect(game.shots == 0 and not battle.vaulting and game.player.position.y == 0, "Early release returns to ground without firing")
 	key(KEY_SPACE, true)
-	await frames(45)
+	await frames(100)
+	expect(battle.vaulting and game.player.position.y > terrain.TOWER.y * 0.5, "Injury test starts above halfway")
 	battle.me.down(false)
 	await frames(3)
 	key(KEY_SPACE, false)
@@ -104,9 +105,15 @@ func crossfire(post: Vector3, enemy: Battle.Fighter) -> void:
 		enemy.grace = 0
 		enemy.helmet = 0
 		enemy.vest = 0
+		enemy.avatar.rotation.y = -PI / 2 if upstairs else PI / 2
 		enemy.sync_pose()
 		tap(KEY_6 if upstairs else KEY_1)
 		await frames(3)
+		if upstairs:
+			var lead := road + Vector3.BACK * 1.2
+			point(lead)
+			await frames(2)
+			expect(game.aim.distance_to(lead) < 0.05 and game.endpoint.distance_to(lead) < 0.05, "Off-target shot reaches the road from %s" % post)
 		point(enemy.avatar.body_center() if upstairs else enemy.avatar.head_center())
 		await frames(55)
 		expect(enemy.visible and battle._sees(enemy, battle.me), "Two-way visibility at %s" % post)
@@ -123,6 +130,16 @@ func crossfire(post: Vector3, enemy: Battle.Fighter) -> void:
 		shoot(false)
 		await frames(3)
 		expect(enemy.condition != "ready", "Live fire reaches %s" % enemy.position)
+	await frames(40)
+	tap(KEY_Q if battle.kit == "medkit" else KEY_E)
+	point(post)
+	await frames(2)
+	var preview := battle.target_point
+	expect(preview.distance_to(post + Vector3.UP * 0.11) < 0.05, "Deck throw at %s previewed at %s" % [post, preview])
+	shoot(true)
+	shoot(false)
+	await frames(90)
+	expect(battle.thrower.live_grenades.has(preview), "Actual throw lands at the elevated preview")
 
 func panorama() -> void:
 	if DisplayServer.get_name() == "headless":

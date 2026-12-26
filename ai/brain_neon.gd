@@ -1,10 +1,8 @@
 extends "res://ai/brain_base.gd"
 
-const Guns := preload("res://weapon_data.gd")
 const STOP_RANGE := {"rifle": 28, "semi": 23, "smg": 10, "shotgun": 7, "sniper": 45, "lmg": 35, "pistol": 8}
 const DWELL := {"rifle": Vector2(2.8, 4.6), "semi": Vector2(2, 3.5), "smg": Vector2(0.4, 1.2),
 	"shotgun": Vector2(0.3, 0.9), "sniper": Vector2(6, 9.5), "lmg": Vector2(4, 7), "pistol": Vector2(0.6, 1.6)}
-var _focus := {}
 var _hold_at := {}
 
 func decide(state: Dictionary) -> Dictionary:
@@ -15,6 +13,7 @@ func decide(state: Dictionary) -> Dictionary:
 	var order := _order(state, ready, recent)
 	var late: bool = state.attacking and state.held == 0 and state.remaining < 24.0
 	var medics := {} if late else _rescue(state, ready)
+	var scans := _listen(ready, state.remaining, order, medics)
 	var in_ring: int = ready.filter(func(u): return u.position.distance_to(obj) <= r).size()
 	var reserved: Array[Vector3] = []
 	var intents := {}
@@ -28,7 +27,7 @@ func decide(state: Dictionary) -> Dictionary:
 		var pace := fmod((u.id + 3) * 0.618034, 1.0)
 		var target := _pick_target(u, state)
 		var dist := INF if not target else pos.distance_to(target.position)
-		var elapsed := _react(u, target, state.remaining, pace)
+		var elapsed := _reaction(u, target, state.remaining, pace, 0.22 + 0.26 * pace, 1.7)
 		var fire: int = target.id if target and u.ammo > 0 and elapsed > -0.2 else -1
 		if (close and dist > (12 if role == "shotgun" else 20)) or \
 				(role == "sniper" and Guns.chance(u.weapon, dist, false, u.motion, u.heat, u.braced) < 0.30):
@@ -38,6 +37,7 @@ func decide(state: Dictionary) -> Dictionary:
 		elif role == "lmg" and fmod(elapsed, 1.0) >= 0.8:
 			fire = -1
 		var dest := _assign_move(u, state, order, in_ring, reserved, close)
+		var watch: Vector3 = target.position if target else pos
 		var stance := "stand"
 		var peek := false
 		var grenade = null
@@ -60,18 +60,26 @@ func decide(state: Dictionary) -> Dictionary:
 		elif medics.has(u.id):
 			dest = medics[u.id]
 			fire = -1
+		elif scans.has(u.id):
+			intents[u.id] = scans[u.id]
+			continue
 		elif u.get("is_lookout", false) and (not pinned or u.braced) and state.held == 0 and (role == "sniper" or (not state.alarm and not target)):
 			dest = state.lookout_pos
+			if not target:
+				watch = _scan(u, state.remaining)
 		elif role == "lmg" and balcony != Vector3.ZERO and not u.is_lookout:
 			dest = balcony
 			balcony = Vector3.ZERO
+			watch = target.position if target else obj
 			peek = u.braced
 		elif anchor or pinned or hold_mg or (base_fire and not late) or (stay and not late):
 			var c := pos if (u.braced or hold_mg) and not pinned else _best_cover(u, state, obj, reserved, pinned)
 			if pos.distance_to(c) < 0.85:
 				dest = pos
 				stance = "prone" if role == "lmg" and not u.braced else "crouch"
-				peek = engaged and u.braced and u.suppression < 0.82
+				peek = (anchor or engaged) and u.braced and u.suppression < 0.82
+				if anchor and not target:
+					watch = pos + obj.direction_to(pos)
 			else:
 				dest = c
 		elif not target.is_empty() and (dist <= STOP_RANGE[role] or support) and (not late or pos.distance_to(obj) <= r):
@@ -86,19 +94,9 @@ func decide(state: Dictionary) -> Dictionary:
 			tossed = grenade != null
 		if not Guns.can_fire(u.weapon, stance == "prone", u.braced):
 			fire = -1
-		intents[u.id] = {"move_target": dest, "stance": stance, "fire_target": fire, "order": order,
+		intents[u.id] = {"move_target": dest, "watch_target": watch, "stance": stance, "fire_target": fire, "order": order,
 			"throw_target": grenade, "peek": peek, "delay": maxf(0.0, -elapsed)}
 	return intents
-
-func _react(u: Dictionary, target: Dictionary, time: float, pace: float) -> float:
-	if target.is_empty():
-		return 0.0
-	var f: Dictionary = _focus.get_or_add(u.id, {})
-	if f.is_empty() or f.seen - time > 1.7 or (f.id != target.id and Guns.GUNS[u.weapon].get("needs_support", false)):
-		f.at = time - (0.22 + 0.26 * pace)
-	f.id = target.id
-	f.seen = time
-	return f.at - time
 
 func _order(state: Dictionary, ready: Array, recent: bool) -> String:
 	var mine: int = ready.filter(func(u): return u.position.distance_to(state.objective) <= state.radius).size()
@@ -111,7 +109,7 @@ func _pick_target(u: Dictionary, state: Dictionary) -> Dictionary:
 	var best := {}
 	var best_score := INF
 	var sticky: int = _focus.get(u.id, {}).get("id", -1)
-	for e in u.contacts if u.get("contacts") else state.enemies:
+	for e in u.get("contacts", state.enemies):
 		if e.condition != "ready" or e.id not in u.visible:
 			continue
 		var d: float = u.position.distance_to(e.position)
@@ -168,19 +166,14 @@ func _best_cover(u: Dictionary, state: Dictionary, anchor: Vector3, reserved: Ar
 	return best
 
 func _pick_grenade(u: Dictionary, target: Dictionary, state: Dictionary, elapsed: float) -> Variant:
-	var candidates: Array[Vector3] = []
-	if not target.is_empty() and elapsed >= 0.25 and (target.in_cover or u.position.distance_to(target.position) <= 13.0):
-		candidates.append(target.position)
-	for id in state.last_seen:
-		if state.last_seen_age.get(id, 99.0) <= 3.5:
-			candidates.append(state.last_seen[id])
-	for pt in candidates:
-		var d: float = u.position.distance_to(pt)
-		if d < 5.5 or d > 15.5:
-			continue
-		if not state.squad.any(func(a): return a.condition != "dead" and a.position.distance_to(pt) <= 4.3):
-			return pt
-	return null
+	if not target or elapsed < 0.25:
+		return null
+	var d: float = u.position.distance_to(target.position)
+	if d < 5.5 or d > (15.5 if target.in_cover else 13.0):
+		return null
+	if state.squad.any(func(a): return a.condition != "dead" and a.position.distance_to(target.position) <= 4.3):
+		return null
+	return target.position
 
 func _dodge(pos: Vector3, live: Array) -> Vector3:
 	var best := pos

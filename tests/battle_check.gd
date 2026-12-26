@@ -12,15 +12,31 @@ class FiringLane extends "res://ai/battle.gd":
 
 class Guess extends "res://ai/brain_base.gd":
 	var decisions := 0
+	var toss: Variant
 
 	func decide(state: Dictionary) -> Dictionary:
 		decisions += 1
 		var u: Dictionary = state.squad[0]
-		return {u.id: {"move_target": u.position, "fire_target": 1 - u.id}}
+		return {u.id: {"move_target": u.position, "fire_target": 1 - u.id, "throw_target": toss}}
 
 func place(unit: Battle.Fighter, x: float, z := 0.0) -> void:
 	unit.position = Vector3(x, 0, z)
 	unit.sync_pose()
+
+func check_cone(a: Battle.Fighter, b: Battle.Fighter) -> void:
+	place(a, 0)
+	place(b, 5)
+	for angle in [74, 76, -74, -76]:
+		a.avatar.rotation.y = -PI / 2 + deg_to_rad(angle)
+		expect(game._sees(a, b) == (absi(angle) < 75), "Forward cone at %d degrees" % angle)
+	a.avatar.rotation.y = -PI / 2
+	for age in [1.99, 2.0, INF]:
+		a.suppressed_age = age
+		var radius := 6.0 if age == 1.99 else 3.8
+		place(b, -radius)
+		expect(game._sees(a, b), "Rear awareness at %.1f m" % radius)
+		place(b, -radius - 0.1)
+		expect(not game._sees(a, b), "Blind behind beyond %.1f m" % radius)
 
 func run() -> void:
 	var map := Battle.Village.new()
@@ -29,7 +45,7 @@ func run() -> void:
 	game = Battle.new()
 	root.add_child(game)
 	var guess := Guess.new()
-	var duel := Battle.formation_options(["--attack=1", "--defend=1", "--attack_commander=0", "--defend_commander=0"])
+	var duel := Battle.formation_options(["--attack=1", "--defend=1", "--attack_commander=0", "--defend_commander=0", "--approach=west"])
 	game.start(map, [guess, Guess.new()], 1939, null, duel)
 	var a: Battle.Fighter = game.fighters[0]
 	var b: Battle.Fighter = game.fighters[1]
@@ -44,8 +60,13 @@ func run() -> void:
 	game._noise(a.position, 11.0)
 	expect(b.alert and b.fire_delay == 0.2, "Gun noise cannot postpone an AI shot")
 	game.set_physics_process(false)
+	check_cone(a, b)
 	place(a, -5)
 	place(b, 5)
+	state = game.snapshot(0)
+	expect(state.squad[0].contacts.size() == 1 and state.squad[0].contacts[0].is_read_only()
+		and state.enemies.is_empty() and state.last_seen.is_empty() and state.safe_covers.is_empty(), "Attacker sees before sharing")
+	game.advance(1, false)
 	state = game.snapshot(0)
 	expect(state.squad[0].visible == [1] and state.enemies.size() == 1, "Own sight and shared contacts")
 	var shelter := Vector3(-7, 0, 2.5)
@@ -69,9 +90,11 @@ func run() -> void:
 	expect(state.safe_covers.is_empty() and state.last_seen[1] == Vector3(5, 0, 0), "Stale contact retains position but stops guiding cover")
 	place(a, -22.6, 30.0)
 	place(b, 22.6, 30.0)
-	expect(game.snapshot(0).enemies.is_empty(), "No contact past 45 m")
+	expect(game.snapshot(0).squad[0].contacts.is_empty(), "No contact past 45 m")
 	place(a, -22.4, 30.0)
 	place(b, 22.4, 30.0)
+	game.snapshot(0)
+	game.advance(1, false)
 	state = game.snapshot(0)
 	expect(state.enemies.size() == 1 and state.last_seen_age[1] == 0, "Contact inside 45 m resets sighting age")
 	place(a, -4)
@@ -100,6 +123,9 @@ func run() -> void:
 	game.advance(6.0, false)
 	expect(b.suppression == 0, "Suppression clears")
 	expect(game.snapshot(1).safe_covers.is_empty(), "A stale shot no longer guides cover")
+	guess.toss = map.lookout_pos
+	game._decide(0)
+	expect(a.intent.get("throw_target") == map.lookout_pos, "AI throw intent preserves the tower deck height")
 	game.queue_free()
 	await frames(2)
 
@@ -140,8 +166,11 @@ func run() -> void:
 	b.grace = 2
 	await frames(2) # Sync hitboxes after moving the garrison out of the firing lane.
 	var pump: Battle.Fighter = game.fighters[2]
+	pump.avatar.rotation.y = -PI / 2
 	place(pump, -3)
+	expect(game.snapshot(0).last_seen.is_empty(), "Unreported contact before first shot")
 	game._shoot(pump, b)
+	expect(game.snapshot(0).last_seen.get(b.id) == b.position, "Firing shares the target without waiting one second")
 	game._shoot(pump, b)
 	expect(pump.shots == 1 and pump.ammo == 6 and is_equal_approx(pump.fire_delay, 0.72), "M1897 fires one shell per cycle")
 	expect(game.paths.size() == 7 and game.paths.all(func(dir): return game.paths.count(dir) == 1),
@@ -165,6 +194,9 @@ func run() -> void:
 	place(a, 0)
 	place(b, 1)
 	place(game.fighters[6], -7, 0.4)
+	a.avatar.rotation.y = PI / 2
+	game.snapshot(0)
+	game.advance(1, false)
 	state = game.snapshot(0)
 	expect(5 in state.squad[0].visible and 6 in state.squad[0].visible and shelter not in state.safe_covers,
 		"A second angle exposes the first gun's blind side")

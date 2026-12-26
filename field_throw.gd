@@ -23,18 +23,22 @@ func obscured(a: Vector3, b: Vector3) -> bool:
 			return true
 	return false
 
-# The range has a flat floor. Preview and flight use the very same segments
+# Preview and flight use the very same segments
 # so a blocked throw ends on the near face of cover, never beyond it.
 func _path(origin: Vector3, desired: Vector3, kind: String) -> PackedVector3Array:
 	var frag := kind == "grenade"
 	var flat := desired - origin
 	flat.y = 0.0
+	var raised := desired.y > 0.5 and flat.length() <= float(REACH[kind])
 	flat = flat.limit_length(REACH[kind])
 	var end := origin + flat
-	end.y = 0.11 if frag else 0.08
+	end.y = (desired.y if raised else 0.0) + (0.11 if frag else 0.08)
 	# Reserve the final five percent of travel for two diminishing skips.
-	var touch := end - flat * 0.05 if frag else end
+	# On a deck lob over the parapet and bounce in place.
+	var touch := end - flat * 0.05 if frag and not raised else end
 	var lift := 0.68 + 0.11 * origin.distance_to(end)
+	if raised:
+		lift = maxf(lift, flat.length() * 0.5)
 	var points := PackedVector3Array([origin])
 	var query := PhysicsRayQueryParameters3D.create(origin, end, 1)
 	query.hit_from_inside = true

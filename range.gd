@@ -6,7 +6,7 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 02D"
+const VERSION := "ALPHA 02E"
 const Brain := preload("res://ai/brain_base.gd")
 const Battle := preload("res://ai/battle.gd")
 const PRESETS := [5, 6, 8, 10]
@@ -620,7 +620,8 @@ func _aim_at_cursor(dt: float) -> void:
 	var ray := camera.project_ray_normal(pixel)
 	var start := camera.project_ray_origin(pixel)
 	var y := avatar.bore_height(crouching)
-	aim = start + ray * ((player.position.y + y - start.y) / ray.y)
+	var plane := 0.0 if player.position.y > 0.5 else player.position.y + y
+	aim = start + ray * ((plane - start.y) / ray.y)
 	# A crouching shooter can still point upwards at a visible plate. Picking
 	# the plate does not override the following muzzle obstruction check.
 	var pick := PhysicsRayQueryParameters3D.create(start, start + ray * camera.far, (1 | field.HIT_MASK) if field else 2)
@@ -675,6 +676,8 @@ func shot_trace(angle: float, elevation := 0.0, preview := false) -> Dictionary:
 	if elevation != 0:
 		dir = dir.rotated(avatar.basis.x, elevation)
 	var end := origin + dir * MAX_RANGE
+	if end.y < 0:
+		end = origin - dir * (origin.y / dir.y)
 	var query := PhysicsRayQueryParameters3D.create(origin, end, (1 | field.HIT_MASK) if field else 3)
 	if preview and field:
 		query.exclude = field.unseen

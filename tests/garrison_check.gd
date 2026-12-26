@@ -44,9 +44,13 @@ func run() -> void:
 	expect(Battle.Fighter.lookout_slot(1, 4) == 0 and Battle.Fighter.lookout_slot(4, 12) == 0,
 		"Commander covers small teams and takes the post when carrying a scoped rifle")
 	var neon := preload("res://ai/brain_neon.gd").new().decide(state)
-	expect(neon[watch.id].move_target == map.lookout_pos and neon[watch.id].stance == "stand", "Neon holds the tower")
+	expect(neon[watch.id].move_target == map.lookout_pos and neon[watch.id].stance == "stand"
+		and neon[watch.id].watch_target != watch.position, "Neon scans from the tower")
 	game._decide(1)
 	expect(watch.intent.move_target == map.lookout_pos and watch.intent.stance == "stand", "One exposed lookout")
+	var guard: Battle.Fighter = game.commanders[1]
+	expect(guard.intent.watch_target.z > guard.position.z, "Commander faces out from the swapped southern post")
+	expect(neon[guard.id].peek and neon[guard.id].watch_target.z > guard.position.z, "Neon watches the approach from cover")
 	expect(patrol.intent.move_target == map.patrol_points[0] and core.intent.peek and core.intent.move_target == core.position,
 		"Patrol walks while garrison covers the square")
 	patrol.position = map.patrol_points[0]
@@ -55,14 +59,16 @@ func run() -> void:
 	game.remaining -= 1.8
 	game._decide(1)
 	expect(patrol.intent.move_target == map.patrol_points[1], "Patrol moves on")
-	var noise := patrol.position + Vector3(-7, 1, 2)
+	var noise := patrol.position + Vector3(-21.9, 1, 0)
 	game._suppress(0, noise, noise + Vector3.LEFT)
+	game._suppress(0, noise + Vector3.LEFT * 0.2, noise + Vector3.LEFT)
 	game._decide(1)
-	expect(patrol.intent.watch_target == Vector3(noise.x, 0, noise.z) and patrol.suppression == 0
-		and watch.heard_age == INF and not game.alarm, "Nearby shots draw local attention without a radio alert")
+	expect(patrol.heard_age == 0 and patrol.intent.watch_target == Vector3(noise.x, 0, noise.z) and patrol.suppression == 0
+		and watch.heard_age == INF and not game.alarm, "A shot inside 22 m draws local attention without an alarm")
 	var a: Battle.Fighter = game.commanders[0]
 	game.brains[0] = preload("res://ai/brain_base.gd").new()
 	await check_posts(watch, game.fighters[9])
+	watch.avatar.rotation.y = PI / 2
 	var far := false
 	for z in range(-31, 33):
 		place(a, -46, z)
@@ -124,10 +130,12 @@ func relay() -> void:
 	var a: Battle.Fighter = game.commanders[0]
 	var b: Battle.Fighter = game.commanders[1]
 	var c: Battle.Fighter = game.fighters[7]
+	var flank: Battle.Fighter = game.fighters[1]
 	for u in game.fighters:
-		if u not in [a, b, c]:
+		if u not in [a, b, c, flank]:
 			u._die()
-	place(a, -5)
+	place(flank, -46)
+	place(a, -5, -1)
 	place(b, 5)
 	place(c, 17)
 	await frames(2)
@@ -137,7 +145,7 @@ func relay() -> void:
 	game.advance(0.9, false)
 	b.down(false)
 	game.advance(0.2, false)
-	expect(not game.alarm, "Downed spotter cannot finish a relay")
+	expect(not game.alarm and game.snapshot(1).last_seen.is_empty(), "Downed spotter cannot finish a relay")
 	b.revive()
 	game.snapshot(1)
 	game.advance(0.3, false)
@@ -145,16 +153,33 @@ func relay() -> void:
 	game.snapshot(1)
 	b._die()
 	game.advance(0.99, false)
-	expect(not game.alarm, "Second witness must complete its own second")
+	expect(not game.alarm and game.snapshot(1).last_seen.is_empty(), "Dead witness cannot finish a second observer's relay")
 	place(a, -17)
 	game.advance(0.01, false)
+	expect(not game.alarm and game.snapshot(1).safe_covers.is_empty(), "Losing sight between decisions interrupts a relay")
+	place(a, -5, -1)
+	game.snapshot(1)
+	game.advance(0.99, false)
+	expect(not game.alarm and game.snapshot(1).last_seen.is_empty(), "Reacquisition starts a fresh second")
+	game.advance(0.01, false)
 	state = game.snapshot(1)
-	expect(state.alarm and state.alarm_age == 0 and state.alarm_pos == Vector3(-5, 0, 0)
-		and state.attack_axis == Vector3.LEFT and state.enemies.is_empty(), "Relay reports original sighting, never tracks through walls")
+	expect(state.alarm and state.alarm_age == 0 and state.alarm_pos == a.position and state.enemies.size() == 1
+		and state.attack_axis.is_equal_approx(a.position.normalized()), "Alarm reports observed bearing, not spawn lane")
+	place(a, -17)
+	state = game.snapshot(1)
+	expect(state.enemies.is_empty() and state.last_seen.get(a.id) == state.alarm_pos, "No tracking through walls")
 	game._decide(1)
 	expect(c.intent.watch_target == state.alarm_pos and c.intent.move_target.x < 0, "Garrison turns toward reported contact")
 	game.advance(0.5, false)
 	expect(game.snapshot(1).alarm_age == 0.5 and not game.snapshot(0).alarm, "Only the defence receives its alarm")
+	place(flank, -5)
+	state = game.snapshot(1)
+	expect(state.squad[c.slot].visible == [flank.id] and state.squad[c.slot].contacts.size() == 1
+		and state.enemies.is_empty() and not state.last_seen.has(flank.id), "Post-alarm contact stays personal")
+	game.advance(0.9, false)
+	c._die()
+	game.advance(0.2, false)
+	expect(not game.snapshot(1).last_seen.has(flank.id), "Silencing the last witness keeps the flank secret")
 
 func smoke() -> void:
 	var a: Battle.Fighter = game.commanders[0]
@@ -165,6 +190,7 @@ func smoke() -> void:
 	expect(game.fighters.filter(func(u): return u.intent.has("smoke_target")).size() == 1, "Smoke is staggered across the squad")
 	place(a, -5)
 	place(b, 5)
+	a.avatar.rotation.y = -PI / 2
 	await frames(2)
 	expect(game._sees(a, b) and game._sees(b, a), "Open lane before smoke")
 	game._throw(a, Vector3(13.1, 0, 0), true)

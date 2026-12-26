@@ -134,9 +134,60 @@ func _initialize() -> void:
 	expect(a[41].move_target == team[1].position and a[42].move_target == team[2].position, "Two soldiers hold the point while reserves guard the approach")
 	check_arsenal(before.duplicate(true))
 	check_lmg(before.duplicate(true))
+	for agent in [preload("res://ai/brain_astra.gd").new(), preload("res://ai/brain_neon.gd").new()]:
+		check_awareness(agent, before.duplicate(true))
 	check_roles(before)
 	print("BRAIN CHECK  ", count - failures, "/", count, "  failures=", failures)
 	quit(1 if failures else 0)
+
+func check_awareness(b, s: Dictionary) -> void:
+	s.attacking = false
+	s.alarm = true
+	s.alarm_pos = Vector3(-3, 0, 2)
+	s.alarm_age = 1.8
+	s.attack_axis = Vector3.LEFT
+	s.lookout_pos = Vector3(0, 3.8, -10)
+	s.ruin_pos = Vector3(9, 1.6, -1)
+	var noise := Vector3(-30, 1, -1)
+	s.last_seen = {9: Vector3(-30, 0, -1)}
+	s.last_seen_age = {9: 0.2}
+	for u in s.squad:
+		u.contacts = []
+		u.facing = Vector3.RIGHT
+		u.heard_age = 0.0
+		u.heard_from = noise
+		u.is_lookout = u.id == 4
+	var orders: Dictionary = b.decide(s)
+	expect(s.squad.all(func(u):
+		var intent: Dictionary = orders[u.id]
+		return intent.move_target == u.position and intent.stance == "crouch" and intent.get("watch_target") == noise and intent.throw_target == null
+	), "Even after alarm, listen without throwing at a report")
+	s.remaining -= 1.2
+	orders = b.decide(s)
+	expect(orders[1].move_target.x < -20 and orders[1].move_target.y == 0 and s.squad.filter(
+		func(u): return orders[u.id].move_target != u.position).size() == 1, "One nearby scout investigates despite repeated shots")
+	s.remaining -= 1.2
+	orders = b.decide(s)
+	expect(orders[1].move_target.x > -20, "Sustained noise cannot freeze an advance")
+	expect(orders.values().all(func(intent): return intent.throw_target == null), "No grenades from a squad report alone")
+	var rifle: Dictionary = s.squad[0]
+	s.squad = [rifle]
+	rifle.contacts = [{"position": rifle.position + Vector3.LEFT * 3, "id": 9, "condition": "ready", "in_cover": false}]
+	rifle.visible = [9]
+	var reaction: Dictionary = b.decide(s)[0]
+	expect(reaction.fire_target == -1 and reaction.delay >= 0.45 and reaction.delay <= 0.80, "Startled by a rear contact")
+	s.remaining -= 0.8
+	rifle.facing = Vector3.LEFT
+	expect(b.decide(s)[0].fire_target == 9 and s.enemies.is_empty(), "Can return fire before relay")
+	rifle.contacts[0].id = 10
+	rifle.contacts[0].position = rifle.position + Vector3.LEFT.rotated(Vector3.UP, deg_to_rad(59)) * 3
+	rifle.visible = [10]
+	expect(b.decide(s)[0].fire_target == 10, "An alerted soldier can switch directly at 59 degrees")
+	rifle.visible = []
+	b.decide(s)
+	rifle.contacts[0].position = rifle.position + Vector3.LEFT.rotated(Vector3.UP, deg_to_rad(61)) * 3
+	rifle.visible = [10]
+	expect(b.decide(s)[0].fire_target == -1, "Reacquiring a flanker at 61 degrees still takes time")
 
 func check_arsenal(s: Dictionary) -> void:
 	s.enemies = [{"id": 7, "position": Vector3(2, 0, 0), "in_cover": false, "condition": "ready"}]

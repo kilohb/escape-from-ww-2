@@ -66,7 +66,7 @@ func advance(body: CharacterBody3D, avatar, dt: float, held: bool, ready: bool) 
 	phase = move_toward(phase, _end, dt / (0.68 if _released else seconds))
 	body.velocity = Vector3.ZERO
 	if not ready or phase == _end:
-		body.position = high if phase >= 0.5 else low
+		body.position = high if ready and phase >= 0.5 else low
 		avatar.climbing = false
 		avatar.vault_phase = 0
 		return true
