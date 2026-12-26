@@ -6,7 +6,7 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 02G.6"
+const VERSION := "ALPHA 0.2"
 const Battle := preload("res://ai/battle.gd")
 const PRESETS := [5, 6, 8, 10]
 const Props := preload("res://range_props.gd")
@@ -19,6 +19,9 @@ var player := CharacterBody3D.new()
 var marker := Node3D.new()
 var avatar := preload("res://art_motion.gd").new()
 @export var village := false
+var demo_mode := OS.has_feature("release_demo") or "--demo" in OS.get_cmdline_user_args() or "--demo" in OS.get_cmdline_args()
+var guide := false
+static var selected_gun := 0
 static var mirrored := false
 static var player_side := 0
 static var formation := {}
@@ -86,9 +89,11 @@ func _ready() -> void:
 	player.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	DisplayServer.window_set_title("ESCAPE FROM WW2   /   " + VERSION)
 	_lighting()
+	village = village or demo_mode
 	spectating = village
 	if village:
 		if formation.is_empty():
+			guide = demo_mode
 			formation = Battle.formation_options(OS.get_cmdline_user_args())
 			if formation.is_empty():
 				formation = Battle.FORMATION.duplicate()
@@ -162,8 +167,10 @@ func _ready() -> void:
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_update_cursor()
 	rng.randomize()
-	if start_in_field:
+	if village or start_in_field:
 		switch_mode(true)
+		if guide:
+			_pause(true)
 	else:
 		restart(false)
 
@@ -294,6 +301,10 @@ func _battle_action(key: int) -> bool:
 		pass
 	elif not spectating:
 		return false
+	elif key >= hud.GUN and key < hud.GUN + WeaponData.GUNS.size():
+		selected_gun = key - hud.GUN
+		hud.queue_redraw()
+		return true
 	elif key == hud.ROUTE:
 		var next := (Battle.APPROACHES.find(formation.approach) + 1) % Battle.APPROACHES.size()
 		formation.approach = Battle.APPROACHES[next]
@@ -306,13 +317,39 @@ func _battle_action(key: int) -> bool:
 	switch_mode(true)
 	return true
 
+func _button_pressed(key: int) -> void:
+	if key == hud.HELP:
+		guide = true
+		_pause(true)
+	elif key == hud.RESUME:
+		_pause(false)
+	elif key == KEY_M:
+		sounds.toggle_music()
+		hud.queue_redraw()
+	elif key == KEY_Q:
+		get_tree().quit()
+	else:
+		if paused:
+			_pause(false)
+		if key == hud.SETUP:
+			spectating = true
+			key = KEY_T
+		_battle_action(key)
+	sounds.click.play()
+
 func _input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
 		mouse = e.position
 		pointer_seen = true
-		if village and field.winner >= 0:
+		if village and (paused or field.winner >= 0):
 			hud.queue_redraw()
 	if e is InputEventKey and e.pressed and not e.echo:
+		if demo_mode:
+			if e.keycode == KEY_F1 or (guide and e.keycode in [KEY_SPACE, KEY_ESCAPE]):
+				_button_pressed(hud.RESUME if guide else hud.HELP)
+				return
+			if (KEY_F2 <= e.keycode and e.keycode <= KEY_F10) or (KEY_1 <= e.keycode and e.keycode <= KEY_7):
+				return
 		if e.keycode == KEY_M:
 			sounds.toggle_music()
 			hud.queue_redraw()
@@ -325,7 +362,7 @@ func _input(e: InputEvent) -> void:
 			window.mode = Window.MODE_WINDOWED if window.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 			return
 		if paused:
-			if e.keycode == KEY_C:
+			if not demo_mode and e.keycode == KEY_C:
 				hud.credits = not hud.credits
 				hud.queue_redraw()
 			return
@@ -393,14 +430,13 @@ func _input(e: InputEvent) -> void:
 			_:
 				if field:
 					field.key_pressed(e.keycode)
-	if e is InputEventMouseButton and not paused and e.button_index == MOUSE_BUTTON_LEFT:
-		if village and e.pressed:
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if village and e.pressed and (demo_mode or not paused):
 			for button in hud.battle_buttons():
 				if button[1].has_point(e.position):
-					_battle_action(button[0])
-					sounds.click.play()
+					_button_pressed(button[0])
 					return
-		if spectating or (village and field.winner >= 0):
+		if paused or spectating or (village and field.winner >= 0):
 			return
 		pointer_seen = true
 		mouse = e.position
@@ -426,6 +462,8 @@ func _update_cursor() -> void:
 
 func _pause(value: bool) -> void:
 	paused = value
+	if not paused:
+		guide = false
 	hud.credits = false
 	observing = false
 	if field:
@@ -495,13 +533,14 @@ func switch_mode(active: bool) -> void:
 		camera.size = VIEW_WIDTH
 		if spectating:
 			var screen := get_viewport().get_visible_rect().size
-			# Reserve space for the north approach below the spectator controls.
-			var height := screen.y if mirrored else screen.y - 144.0
+			# Keep both village approaches clear of the scoreboard and weapon bar.
+			var bottom := 128.0 if demo_mode else 48.0
+			var height := screen.y if mirrored else screen.y - 96.0 - bottom
 			camera.size = maxf(scenery.span.x + 2, (scenery.span.y + 2) * sin(deg_to_rad(PITCH)) * screen.x / height)
 			player.position = Vector3.ZERO
 			camera.position = scenery.midpoint + camera.basis.z * 48.0
 			if not mirrored:
-				camera.position += camera.basis.y * (24.0 * camera.size / screen.x)
+				camera.position += camera.basis.y * ((96.0 - bottom) * 0.5 * camera.size / screen.x)
 		else:
 			player.reset_physics_interpolation()
 			_move_camera(1.0)

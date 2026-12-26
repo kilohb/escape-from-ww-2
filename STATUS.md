@@ -1,6 +1,6 @@
 # Escape from WW2｜STATUS（Goal · Todo · Done）
 
-**2026-12-27 更新　·　ALPHA 02G.6 統一 AI、閃光彈同管弦配樂（基線 `1fc171f`，未提交）　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
+**2026-12-27 更新　·　ALPHA 0.2 村戰試玩版同雙平台匯出（基線 `7e53d8e`，未提交）　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
 
 [啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[操作與快速上手](README.md)　·　[長期玩法規則](design/Direction.md)　·　[武器研究與 TTFH](design/WeaponStudy.md)　·　[AI 研究](design/AiStudy.md)　·　[槍械對齊](design/WeaponAlignment.md)　·　[資源短名單](design/Assets.md)　·　[AI 接手規則](AGENTS.md)
 
@@ -10,15 +10,16 @@
 
 單機二戰斜俯視 3D 陸戰（Godot 4.7.2 / GDScript，參考版＋Tarkov＋Battlefield）：玩家由無甲新兵打起，歷經 1–3 小時村莊爭奪、搜刮撤離、買裝升級到指揮小隊與坦克。
 
-- **目前階段**　`F9` 觀戰，左上揀地圖、人數同進攻路線，中間睇比分，右上揀攻方或守方落場、重開或返回。兩張圖都接手該隊指揮官，友軍綠、敵軍橙紅。Tab 預設攻方，再落場沿用上次選擇。雙方共用同一套 AI，預設 5v5，每隊支援 1–12 人。
+- **試玩版**　兩個匯出包帶 `release_demo`，本機用 `-- --demo`。直接進入波蘭大村觀戰。每次啟動先顯示指南，撳「進入戰場設定」、Space 或 Esc 關閉。左上揀地圖、人數同路線，底部揀主槍，右上揀攻方或守方。落場鎖定一把槍，返回觀戰可再揀，重開同換圖保留選擇。`?`／F1 重開指南，Esc 暫停、重開、返回設定、開關音樂或離開。
+- **開發版**　正常啟動實戰訓練，F2 靶場，F9 村戰，F10 換圖，1–7 換槍。兩版都可用 Tab 接手指揮官，預設攻方，再落場沿用上次選擇。兩隊共用同一套 AI，預設 5v5，每隊支援 1–12 人。
 - **三大陣營**：Axis / Allies / Comintern（基礎槍陣營專屬，稀有槍靠 Loot Box 抽中解鎖，簡化 5 種通用彈藥）。
 
 ---
 
 ## TODO（優先順序）
 
-### Next（Alpha 02G.6）
-- [ ] **Neon 最後審計**　覆核統一 AI、攻防勝率、避彈同配樂音量。畫面見 `.godot/village-watch-1366.png`、`.godot/village-play-1366.png`。審計通過後先提交、推送、打 `v0.2-alpha` tag，再做 Win64 同 macOS Release。
+### Next（Alpha 0.2）
+- [ ] **Neon 最後審計**　檢查 `.godot/demo-help-1366.png`、`demo-setup-1366.png` 同 `demo-pause-1366.png`，喺 Mac 實機試開。通過後由 Neon 提交、推送、打 `v0.2-alpha` tag 同發佈兩包。
 - [ ] **人手試玩 15 分鐘**　攻守各落場，試 40–55 米反向微調同鎖鏡、沙包前投彈、閃光禁投、M 靜音同配樂音量。
 
 ### Later（Alpha 03+）
@@ -31,8 +32,12 @@
 
 | 版本 / Commit | 已交付 | 驗證結果與已知限制 |
 | --- | --- | --- |
-| **Alpha 02G.6**（未提交） | 合併兩套 AI，移除選腦選單。玩家補閃光彈，修正爆心遮擋，AI 各自察覺投擲物。換兩首原創管弦配樂。 | 無畫面 21 組 **3273/3273**、4 組 probe 各 1,000 次零失敗，另驗夾擊 **138/138**。D3D12 1366×768 同 21 組 **3292/3292**，訓練同村戰各啟動 100 幀。合併重複測項後重新統計。未人手試玩。 |
-| **Alpha 02G.5**（未提交） | 狙擊外圈漸進移鏡、中央停鏡、反向微調，屋頂保留日光，11 個原創音效同 2 首循環配樂。 | 音量同鏡頭修訂後，無畫面 21 組 **3442/3442**、4 組 probe 零失敗。D3D12 1366×768 重驗鏡頭、觀察、光影、音效同村戰 **524/524**。修訂前 D3D12 十四組 1865/1865、夾擊 149/149。未人手試玩。 |
+| **Alpha 0.2**（未提交） | 試玩指南、七槍選擇、鎖槍、暫停選單、Win64 同 macOS Universal 匯出。 | 無畫面 22 組 **3354/3354**，4 組 probe 各 1,000 次零失敗，另驗夾擊 **138/138**。D3D12 1366×768 重測後 **3376/3376**，訓練、村戰、試玩各啟動 100 幀。 |
+| **Alpha 02G.6**（`7e53d8e`） | 合併兩套 AI，移除選腦選單。玩家補閃光彈，修正爆心遮擋，AI 各自察覺投擲物。換兩首原創管弦配樂。 | 無畫面 21 組 **3273/3273**、4 組 probe 各 1,000 次零失敗，另驗夾擊 **138/138**。D3D12 1366×768 同 21 組 **3292/3292**，訓練同村戰各啟動 100 幀。合併重複測項後重新統計。未人手試玩。 |
+
+**試玩驗證**　`demo_check.gd` 無畫面 81/81，D3D12 84/84。另驗 10v5 南路 1280×720 同北路 1536×864，出生位無遮擋。開發版 D3D12 `weapon_check` 首輪由狙擊換彈起多項失敗（66/108），原碼連跑三次均 114/114，原因未重現。
+
+**匯出驗證**　`.godot/release/` 內 Win64 39.27 MiB、macOS 60.94 MiB。兩包各 95 項資源，有 `release_demo`，CRC 通過，無測試或文件。Windows 單檔 EXE 解壓後用 D3D12 啟動 180 幀退出 0，另截開場畫面確認直接進入指南。macOS `EscapeFromWW2.app`（`com.kilohb.escapefromww2`）已驗 arm64、x86_64、執行權限同 ad-hoc 簽署段，未經 Apple 公證或實機驗證。
 
 **[武器](weapon_data.gd)**　`1–7` 揀 Kar 98k、G43、MP 40、M1897、Kar 狙擊版、MG 34、P08。Kar 無甲身體即死，G43 連點會積熱。M1897 裝 7 發，每發 7 粒，0.16 弧度全錐角，射程 16 米。準星同 [TTFH](tests/ttfh_check.gd) 按整發至少命中一次估算，未扣散佈。實測瞄準軀幹每組 512 槍，一槍即死率（無甲／一級甲）5 米 100%／98.6%，10 米 74.6%／66.0%，12 米 63.5%／37.9%，16 米 26.6%／10.7%，20 米兩者 0%。同發可補殺，保留射前已有嘅倒地保護。
 
@@ -74,14 +79,14 @@
 
 **投擲**　閃光由落點上方 0.55 米、破片由爆心向頭同身檢查，任何一條射線暢通就會生效。實牆完全遮擋就安全。攻方頭三位 AI 各一粒閃光彈，最遠 13.5 米，落地 0.5 秒後爆，4.1 米內 AI 暈 2.5 秒，玩家暈 1.5 秒。玩家喺 2.5–4.1 米趴低或飛撲只暈 0.75 秒。破片彈 1.2 秒引爆，距離 1.8–3.5 米趴低或飛撲改為暈 0.8 秒兼滿壓制。兩種彈落地都有微閃同金屬聲，禁投時預覽線轉紅。AI 閃光彈同破片彈各自冷卻 6 秒，近戰優先閃光，亦可投向不足 2.5 秒嘅目擊位置。友軍 4.1 米內禁投閃光彈，倒地友軍按 2.5 米計。同隊破片彈投擲指令相隔至少 2.2 秒，禁投距離 4 米，垂直相隔超過 3.5 米除外。
 
-**村戰自戰（02G.6）**　同一套 AI，兩隊各有獨立記憶。每組 6 場，種子 1939–1944，西、北、南、夾擊、西、西。CSV 見 `.godot/02g6-village-6v5.csv` 同 `.godot/02g6-village-8v5.csv`，欄名尾碼 a 為攻方、b 為守方。
+**村戰自戰（Alpha 0.2）**　同一套 AI，兩隊各有獨立記憶。每組 6 場，種子 1939–1944，西、北、南、夾擊、西、西。CSV 見 `.godot/step2-village-6v5.csv` 同 `.godot/step2-village-8v5.csv`，欄名尾碼 a 為攻方、b 為守方。
 
 | 攻守 | 中位時長 | 平均首槍 | 突破 | 警報 | 飛撲 | 卡路 | 破片 | 閃光 | 救援 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 6v5 | 38.42 秒 | 4.52 秒 | 1/6 | 6/6 | 9 | 0 | 11 | 5 | 7 |
-| 8v5 | 51.96 秒 | 4.40 秒 | 5/6 | 6/6 | 14 | 3 | 16 | 12 | 9 |
+| 6v5 | 30.86 秒 | 4.49 秒 | 2/6 | 6/6 | 14 | 1 | 15 | 5 | 6 |
+| 8v5 | 51.58 秒 | 4.33 秒 | 4/6 | 6/6 | 21 | 4 | 28 | 11 | 12 |
 
-12 場雙方都有開火，冇超時。6v5 低過 45–75 秒目標，8v5 達標。8v5 兩次攻方、一次守方卡路（收到移動指令後 2 秒未行出 0.35 米）。每組得 6 場，西路佔一半，未足以判斷整體勝率。
+12 場雙方都有開火，冇超時。6v5 低過 45–75 秒目標，8v5 達標。5 次卡路全屬攻方（收到移動指令後 2 秒未行出 0.35 米）。每組得 6 場，西路佔一半，未足以判斷整體勝率。
 
 ---
 
@@ -89,7 +94,7 @@
 
 - 急救包一包同時救起範圍內所有無牆阻隔傷兵（包括敵軍，救敵軍會反擊且無獎）。
 - 擊殺 EXP 只喺玩家造成死亡時派一次；重傷零分，失救可結算，獲救清除歸屬。
-- 空匣按 R 手動換彈，唔自動換彈；`1–7` 係槍、`E` 收放副手、`V` 近戰唔佔格、背後無聲擊殺。
+- 空匣按 R 手動換彈，唔自動換彈；開發版 `1–7` 係槍，試玩版落場鎖槍。`E` 收放副手、`V` 近戰唔佔格、背後無聲擊殺。
 - HUD 精簡、唔顯示未接通嘅假數據；瞄準線低透明度深灰、開火收起、唔用顏色預告爆頭。
 
 ## 重跑全部檢查（PowerShell，於 `project.godot` 目錄）
@@ -107,13 +112,18 @@ if ($LASTEXITCODE -ne 0) { throw "feedback_check failed" }
 & $godot --headless --path . --fixed-fps 60 --script res://tests/village_check.gd --quit-after 6000 '--' --attack=6 --defend=5 --approach=split --attack_commander=6 --defend_commander=4
 if ($LASTEXITCODE -ne 0) { throw "split formation failed" }
 foreach ($attack in 6,8) {
-    & $godot --headless --path . --fixed-fps 60 --script res://tests/ai_arena.gd '--' --map=village --approach=random "--attack=$attack" --defend=5 --matches=6 --seed=1939 "--csv=res://.godot/02g6-village-${attack}v5.csv"
+    & $godot --headless --path . --fixed-fps 60 --script res://tests/ai_arena.gd '--' --map=village --approach=random "--attack=$attack" --defend=5 --matches=6 --seed=1939 "--csv=res://.godot/step2-village-${attack}v5.csv"
     if ($LASTEXITCODE -ne 0) { throw "arena failed" }
 }
 $gpu = '--path','.','--windowed','--resolution','1366x768','--position','10000,10000','--rendering-driver','d3d12','--audio-driver','Dummy','--fixed-fps','60'
 foreach ($t in 'verticality_check','village_check','weapon_check','garrison_check','pose_check','battle_check','movement_check','throw_check','cone_check','view_check','observation_check','vault_check','tactics_check','field_check','brain_check','range_check','no_hp_check','trial_check','ttfh_check','navigation_check') {
     & $godot @gpu --script "res://tests/$t.gd" --quit-after 6000
     if ($LASTEXITCODE -ne 0) { throw "$t failed" }
+}
+foreach ($mode in 'headless','gpu') {
+    $options = if ($mode -eq 'gpu') { $gpu } else { '--headless','--path','.','--fixed-fps','60' }
+    & $godot @options --script res://tests/demo_check.gd --quit-after 6000 '--' --demo
+    if ($LASTEXITCODE -ne 0) { throw "$mode demo failed" }
 }
 $audio = $gpu[0..10] # Real-time mixer without --fixed-fps
 & $godot @audio --max-fps 120 --script res://tests/feedback_check.gd --quit-after 3000
@@ -122,4 +132,11 @@ if ($LASTEXITCODE -ne 0) { throw "D3D12 feedback_check failed" }
 if ($LASTEXITCODE -ne 0) { throw "training startup failed" }
 & $godot @gpu res://village.tscn --quit-after 100
 if ($LASTEXITCODE -ne 0) { throw "village startup failed" }
+& $godot @gpu --quit-after 100 '--' --demo
+if ($LASTEXITCODE -ne 0) { throw "demo startup failed" }
+New-Item -ItemType Directory -Force .godot/release | Out-Null
+foreach ($platform in 'Windows Desktop','macOS') {
+    & $godot --headless --path . --export-release $platform
+    if ($LASTEXITCODE -ne 0) { throw "$platform export failed" }
+}
 ```

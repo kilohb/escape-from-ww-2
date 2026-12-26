@@ -11,6 +11,10 @@ const ITEMS := {"medkit": "急救包", "grenade": "手榴彈", "flash": "閃光�
 const ROUTE := -1
 const JOIN_ATTACK := -2
 const JOIN_DEFEND := -3
+const HELP := -4
+const RESUME := -5
+const SETUP := -6
+const GUN := -16 # GUN + slot
 const ROUTES := {"random": "隨機", "west": "西路", "north": "北路", "south": "南路", "split": "雙路夾擊"}
 const LEVELS := ["簡單", "普通", "困難"]
 const RIFLE := [
@@ -46,12 +50,11 @@ var button_frame := StyleBoxFlat.new()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	face.font_names = PackedStringArray(["Microsoft JhengHei", "Segoe UI Symbol", "Noto Sans TC", "Noto Sans CJK TC"])
+	face.font_names = PackedStringArray(["Microsoft JhengHei", "PingFang TC", "Segoe UI Symbol", "Noto Sans TC", "Noto Sans CJK TC"])
 	heavy.font_names = face.font_names
 	heavy.font_weight = 700
 	narrow.font_names = PackedStringArray(["Bahnschrift", "Arial"])
 	narrow.font_weight = 700
-	button_frame.set_corner_radius_all(4)
 	button_frame.set_border_width_all(1)
 
 func _label(x: float, y: float, title: String, pixels: int, color := LIGHT, font: Font = null, w := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
@@ -110,33 +113,70 @@ func _draw() -> void:
 
 # Key, hit rectangle, label and accent. Drawing and input share the same layout.
 func battle_buttons() -> Array:
+	if game.demo_mode and game.paused:
+		var centre := size / 2
+		if game.guide:
+			var resume := "進入戰場設定" if game.spectating else "繼續戰鬥"
+			return [[RESUME, Rect2(centre + Vector2(-122, 122), Vector2(244, 48)), resume, MINT]]
+		var x := centre.x - 130
+		var y := centre.y - 96
+		return [
+			[RESUME, Rect2(x, y, 260, 44), "繼續", MINT],
+			[KEY_T, Rect2(x, y+52, 260, 44), "重開", GOLD],
+			[SETUP, Rect2(x, y+104, 260, 44), "返回觀戰設定", LIGHT],
+			[KEY_M, Rect2(x, y+156, 260, 44), "M   開啟配樂" if game.sounds.music_muted else "M   關閉配樂", LIGHT],
+			[KEY_Q, Rect2(x, y+208, 260, 44), "離開遊戲", DANGER]]
 	var right := size.x - 26
 	var buttons := []
+	if game.demo_mode:
+		buttons.append([HELP, Rect2(right-46, 20, 46, 46), "?", GOLD])
+		right -= 54
 	if game.spectating:
-		buttons = [
+		buttons.append_array([
 			[KEY_F10, Rect2(26, 20, 149, 46), ("對稱擂台" if game.mirrored else "波蘭大村") + "   ▾", GOLD],
-			[KEY_EQUAL, Rect2(183, 20, 101, 46), "%dv%d  ▾" % [game.formation.attack, game.formation.defend], LIGHT],
-			[JOIN_ATTACK, Rect2(right-448, 20, 112, 46), "▶ 攻方落場", MINT],
-			[JOIN_DEFEND, Rect2(right-328, 20, 112, 46), "▶ 守方落場", DANGER],
-			[KEY_T, Rect2(right-208, 20, 100, 46), "↻  重開", GOLD],
-			[KEY_F9, Rect2(right-100, 20, 100, 46), "←  返回", LIGHT]]
+			[KEY_EQUAL, Rect2(183, 20, 101, 46), "%dv%d  ▾" % [game.formation.attack, game.formation.defend], LIGHT]])
+		if game.demo_mode:
+			var bar := _gun_bar()
+			for i in game.WeaponData.GUNS.size():
+				var gun: Dictionary = game.WeaponData.GUNS[i]
+				var title := "狙擊" if gun.role == "sniper" else str(gun.name)
+				var rect := Rect2(bar.position.x+8+i*96, bar.position.y+7, 92, 40)
+				buttons.append([GUN+i, rect, title, GOLD if game.selected_gun == i else LIGHT])
+		else:
+			buttons.append([KEY_F9, Rect2(right-100, 20, 100, 46), "←  返回", LIGHT])
+			right -= 108
+		buttons.append_array([
+			[JOIN_ATTACK, Rect2(right-340, 20, 112, 46), "▶ 攻方落場", MINT],
+			[JOIN_DEFEND, Rect2(right-220, 20, 112, 46), "▶ 守方落場", DANGER],
+			[KEY_T, Rect2(right-100, 20, 100, 46), "↻  重開", GOLD]])
 		if not game.mirrored:
 			var route: String = ROUTES[game.formation.approach]
 			buttons.append([ROUTE, Rect2(292, 20, 182, 46), "進攻: %s   ▾" % route, LIGHT])
 	else:
-		buttons.append([KEY_TAB, Rect2(right-88, 20, 88, 38), "觀戰", MINT])
+		buttons.append([KEY_TAB, Rect2(right-88, 20, 88, 46 if game.demo_mode else 38), "觀戰", MINT])
 	if game.field.winner >= 0:
 		buttons.append([KEY_T, Rect2(size.x/2-94, size.y-68, 188, 46), "↻  再戰一場", GOLD])
 	return buttons
 
+func _gun_bar() -> Rect2:
+	var width: float = game.WeaponData.GUNS.size() * 96 + 12
+	return Rect2((size.x-width)/2, size.y - (178 if game.field.winner >= 0 else 122), width, 54)
+
+func _buttons() -> void:
+	for button in battle_buttons():
+		_button(button[0], button[1], button[2], button[3])
+
 func _button(key: int, rect: Rect2, title: String, accent: Color) -> void:
 	var hover := rect.has_point(game.mouse)
-	var primary := key == JOIN_ATTACK or key == JOIN_DEFEND
+	var gun := key >= GUN and key < SETUP
+	var primary: bool = key in [JOIN_ATTACK, JOIN_DEFEND, RESUME] or (gun and key == GUN + game.selected_gun)
 	var bg := accent if primary else PANEL.lerp(accent, 0.08)
+	button_frame.set_corner_radius_all(20 if gun else 4)
 	button_frame.bg_color = bg.lightened(0.21) if hover else bg
 	button_frame.border_color = accent if hover else Color(accent, 0.48)
 	draw_style_box(button_frame, rect)
-	draw_line(rect.position + Vector2(4,2), Vector2(rect.end.x - 4, rect.position.y + 2), Color(LIGHT, 0.2))
+	if not gun:
+		draw_line(rect.position + Vector2(4,2), Vector2(rect.end.x - 4, rect.position.y + 2), Color(LIGHT, 0.2))
 	var pixels := 18 if rect.size.y > 40 else 16
 	var pos := Vector2(rect.position.x, rect.get_center().y + pixels * 0.36)
 	if primary:
@@ -157,12 +197,16 @@ func _battle(f) -> void:
 		_label(x-50,53,"%02d" % ceili(f.remaining),31,LIGHT,narrow,100,HORIZONTAL_ALIGNMENT_CENTER)
 		_label(x+84,50,"%d    %s" % [f.strength[1], "你守" if defending else "防守"],22,MINT if defending else DANGER,heavy,110,HORIZONTAL_ALIGNMENT_RIGHT)
 		draw_rect(Rect2(x-215,62,430 * minf(1,f.held / f.HOLD),4),GOLD)
-	for button in battle_buttons():
-		_button(button[0], button[1], button[2], button[3])
+	if game.demo_mode and game.spectating:
+		button_frame.set_corner_radius_all(27)
+		button_frame.bg_color = Color(PANEL, 0.87)
+		button_frame.border_color = Color(GOLD, 0.4)
+		draw_style_box(button_frame, _gun_bar())
+	_buttons()
 	if f.winner >= 0:
 		_label(0,size.y-83,"攻方突破" if f.winner == 0 else "守方守住據點",24,LIGHT,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
 	elif game.spectating:
-		_label(0,size.y-32,"攻方喺據點圈內連續佔優 %d 秒即突破" % f.HOLD,22,LIGHT,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
+		_label(0,size.y-32,"攻方喺據點圈內人數連續佔優 %d 秒即突破" % f.HOLD,22,LIGHT,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _training(f) -> void:
 	var title: String = "實戰訓練    ·    "+LEVELS[f.difficulty] if f else ("移動靶" if game.moving_targets else "固定靶")
@@ -498,6 +542,9 @@ func _player_arrow(near: Vector2) -> void:
 
 func _overlay() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color(0.025,0.06,0.055,0.48))
+	if game.demo_mode:
+		_demo_overlay()
+		return
 	var height := 572 if game.paused else 272
 	var x := size.x/2-322
 	var y := (size.y-height)/2
@@ -542,6 +589,30 @@ func _overlay() -> void:
 		_label(x+32,y+138,"用時 %.2f 秒    ·    %d 發    ·    命中率 %d%%" % [game.elapsed,game.shots,roundi(500.0/game.shots)],21,MINT,heavy)
 		_label(x+32,y+177,"今次最佳時間   %.2f 秒" % game.best[game.score_index()],18,MUTED)
 		_label(x+32,y+239,"T  再試一次          空白鍵  "+("轉固定靶" if game.moving_targets else "挑戰移動靶"),20,GOLD,heavy)
+
+func _demo_overlay() -> void:
+	var width := 752 if game.guide else 320
+	var x := (size.x-width)/2
+	var y := size.y/2-195
+	_card(x,y,width,390)
+	draw_rect(Rect2(x,y,width,4),GOLD)
+	if game.guide:
+		_label(x+28,y+48,"Escape from WW2 · Alpha 0.2 試玩指南",26,LIGHT,heavy)
+		var rows := [
+			["開局","揀地圖、人數（建議 6v5／8v5）同路線。下方揀槍，再揀攻／守落場，主槍鎖定。"],
+			["移動","WASD 走位 · Shift 靜步 · Ctrl 蹲 · X 趴低，跑緊撳 X 飛撲 · Space 翻欄／爬梯"],
+			["戰鬥","左鍵開火 · R 換彈 · V 近戰 · E 副手 · Q 切換急救／破片／閃光／煙霧"],
+			["視野與音效","滑鼠前瞻。狙擊企定後推向畫面邊緣望遠 80 米，移動即回正。M 開關配樂"],
+			["勝負","%d 秒內攻方連續佔優 %d 秒奪點。守方撐住或全殲。重傷 WASD 爬入掩體待救" % [game.field.LIMIT, game.field.HOLD]]]
+		for i in rows.size():
+			var top := y+68+i*46
+			draw_rect(Rect2(x+28,top,width-56,1),Color(MUTED,0.16))
+			_label(x+28,top+30,rows[i][0],17,GOLD,heavy)
+			var pixels := 16 if face.get_string_size(rows[i][1], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x <= width-152 else 15
+			_label(x+124,top+30,rows[i][1],pixels,LIGHT)
+	else:
+		_label(x,y+61,"遊戲暫停",26,LIGHT,heavy,width,HORIZONTAL_ALIGNMENT_CENTER)
+	_buttons()
 
 func _credits(x: float, y: float) -> void:
 	_label(x+31,y+92,"鳴謝",35,LIGHT,heavy)

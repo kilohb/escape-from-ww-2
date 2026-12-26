@@ -41,6 +41,7 @@ func _ready() -> void:
 	# The pause screen can still preview and mute music. Weapon sounds stay paused.
 	menu.process_mode = Node.PROCESS_MODE_ALWAYS
 	combat.process_mode = Node.PROCESS_MODE_ALWAYS
+	click.process_mode = Node.PROCESS_MODE_ALWAYS
 
 # The two loops and button clicks survive F9/F10 scene changes.
 func music(in_battle: bool) -> void:

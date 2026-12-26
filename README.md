@@ -1,14 +1,23 @@
 # Escape from WW2
 
-**可玩版本 Alpha 02G.6　·　進度與待辦請睇 [STATUS.md](STATUS.md)**
+**可玩版本 Alpha 0.2　·　進度與待辦請睇 [STATUS.md](STATUS.md)**
 
 [啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[Goal / Todo / Done](STATUS.md)　·　[AI 接手規則](AGENTS.md)　·　[玩法規則](design/Direction.md)　·　[武器研究](design/WeaponStudy.md)　·　[歷史存檔](archive/DONE_HISTORY.md)
 
-單機二戰斜俯視 3D 陸戰（Godot 4.7.2 / GDScript）。開場係實戰訓練，另有鋼靶場同波蘭大村攻防。
+單機二戰斜俯視 3D 陸戰（Godot 4.7.2 / GDScript）。試玩版直接開波蘭大村，開發版另有實戰訓練同鋼靶場。
 
-## 快速啟動
+## 試玩版
+
+1. 解壓後開 Windows 嘅 `.exe` 或 macOS 嘅 `EscapeFromWW2.app`。撳「進入戰場設定」、`Space` 或 `Esc` 關閉指南。
+2. 左上揀地圖、人數同路線。可以留低觀戰，或者喺下方七把槍揀一把，再撳「攻方落場」或「守方落場」。
+3. 主槍預設 Kar 98k，落場後鎖定。想換槍撳「觀戰」再揀。`E` 收放副手，`Q` 輪換急救包、破片、閃光、煙霧。
+4. `?` 或 `F1` 睇指南，`Esc` 暫停、重開、返回觀戰設定或離開，`M` 開關配樂。試玩版停用 `1–7`、`F2–F10` 同開發工具。
+
+## 本機開發版
 
 雙擊 [Play Escape from WW2.cmd](Play%20Escape%20from%20WW2.cmd)（預設用 D 槽 Godot 4.7.2；搬機時用 Godot 4.7 匯入 `project.godot` 按 F5）。
+
+本機試玩模式用 `& '.\Play Escape from WW2.cmd' -- --demo`。以下操作表包括開發版專用快捷鍵。
 
 ### 波蘭大村（預設 5v5）
 
@@ -80,6 +89,6 @@ CSV 欄名 `_a` 代表攻方、`_b` 代表守方，`winner` 記低 `attack` 或 
 | 武器數值與射擊 | [weapon_data.gd](weapon_data.gd)、[range.gd](range.gd) | `weapon_check.gd`、`ttfh_check.gd`、`aim_probe.gd` |
 | 實戰、視野、護甲與救援 | [field.gd](field.gd)、[field_unit.gd](field_unit.gd)、[sight.gdshader](sight.gdshader) | `field_check.gd`、`view_check.gd`、`cone_check.gd`、`no_hp_check.gd` |
 | 動作、翻欄、裝備與音效 | [art_motion.gd](art_motion.gd)、[field_climb.gd](field_climb.gd)、[field_gear.gd](field_gear.gd)、[field_throw.gd](field_throw.gd)、[weapon_audio.gd](weapon_audio.gd) | `pose_check.gd`、`movement_check.gd`、`vault_check.gd`、`feedback_check.gd` |
-| 地形、靶場與 HUD | [scenery.gd](scenery.gd)、[range_props.gd](range_props.gd)、[hud.gd](hud.gd) | `range_check.gd`、`observation_check.gd` |
+| 地形、靶場與 HUD | [scenery.gd](scenery.gd)、[range_props.gd](range_props.gd)、[hud.gd](hud.gd) | `range_check.gd`、`observation_check.gd`、`demo_check.gd` |
 | 村戰同導航 | [village.tscn](village.tscn)、[village_map.gd](ai/village_map.gd)、[mirror_map.gd](ai/mirror_map.gd)、[navigation.gd](ai/navigation.gd) | `navigation_check.gd`、`village_check.gd`、`verticality_check.gd` |
 | 小隊決策同交火 | [brain.gd](ai/brain.gd)、[brain_base.gd](ai/brain_base.gd)、[battle.gd](ai/battle.gd)、[fighter.gd](ai/fighter.gd) | `brain_check.gd`、`battle_check.gd`、`tactics_check.gd`、`garrison_check.gd`、`throw_check.gd`、[ai_arena.gd](tests/ai_arena.gd) |

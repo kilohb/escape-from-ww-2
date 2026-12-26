@@ -78,6 +78,9 @@ func start(terrain: Village, match_seed: int, controller = null, options := FORM
 	for side in 2:
 		var size: int = options.attack if side == 0 else options.defend
 		var command_gun: int = options.attack_commander if side == 0 else options.defend_commander
+		var playing: bool = game and not game.spectating and side == friendly_side
+		if playing and game.demo_mode:
+			command_gun = game.selected_gun
 		var lookout := Fighter.lookout_slot(command_gun, size) if side == 1 and map.lookout_pos != Vector3.ZERO else -1
 		var balcony := map.ruin_pos if side == 1 else Vector3.ZERO
 		for slot in size:
@@ -96,7 +99,7 @@ func start(terrain: Village, match_seed: int, controller = null, options := FORM
 			if lookout > 0 and slot in [0, lookout]:
 				post = lookout if slot == 0 else 0
 			u.position = map.spawn(side, post, size)
-			if game and not game.spectating and side == friendly_side and slot == 0:
+			if playing and slot == 0:
 				me = u
 				game.select_weapon(command_gun)
 				u.deploy(command_gun, random, game.avatar)
