@@ -26,9 +26,12 @@ var rescues := 0
 var throws := 0
 var smoke_throws := 0
 var flash_throws := 0
+var dives := 0
+var _pending_dives: Dictionary[Vector3, float] = {}
 var alarm := false
 var alarm_pos := Vector3.ZERO
 var alarm_age := INF
+var aid_sheltered := false
 var _reports := {} # (spotter ID, target ID) -> seconds left, zero while shared
 var peek_rounds := 0
 var strength := [0, 0]
@@ -69,9 +72,9 @@ func start(terrain: Village, teams: Array, match_seed: int, controller = null, o
 	game = controller
 	started = true
 	_first = match_seed & 1
-	process_mode = Node.PROCESS_MODE_PAUSABLE
-	add_child(thrower)
-	thrower.burst.connect(_burst)
+	_start_thrower()
+	thrower.landed.connect(func(point: Vector3): _pending_dives[point] = 0.25)
+	var friendly_side: int = game.player_side if game and not game.spectating else 0
 	for side in 2:
 		var size: int = options.attack if side == 0 else options.defend
 		var command_gun: int = options.attack_commander if side == 0 else options.defend_commander
@@ -81,6 +84,8 @@ func start(terrain: Village, teams: Array, match_seed: int, controller = null, o
 			var u := Fighter.new()
 			u.slot = slot
 			u.side = side
+			if side == 1 and map.lookout_pos != Vector3.ZERO:
+				u.threatened.connect(_raise_alarm)
 			u.id = fighters.size()
 			fighters.append(u)
 			if slot == 0:
@@ -91,16 +96,15 @@ func start(terrain: Village, teams: Array, match_seed: int, controller = null, o
 			if lookout > 0 and slot in [0, lookout]:
 				post = lookout if slot == 0 else 0
 			u.position = map.spawn(side, post, size)
-			if game and not game.spectating and side == 0 and slot == 0:
+			if game and not game.spectating and side == friendly_side and slot == 0:
 				me = u
-				game.player.position = u.position
 				game.select_weapon(command_gun)
 				u.deploy(command_gun, random, game.avatar)
 				stock.grenade = u.grenades
 				stock.smoke = u.smokes
 			else:
 				units.append(u)
-				u.deploy(command_gun, random)
+				u.deploy(command_gun, random, null, friendly_side)
 				if game:
 					u.died.connect(_on_death.bind(u))
 			u.nav.terrain = map
@@ -110,12 +114,15 @@ func start(terrain: Village, teams: Array, match_seed: int, controller = null, o
 				u.crouched = true
 				u.exposure = 0
 				u._pose(0.2)
-			elif balcony != Vector3.ZERO and not u.is_lookout and Guns.GUNS[u.weapon].role == "lmg":
+			elif u != me and balcony != Vector3.ZERO and not u.is_lookout and Guns.GUNS[u.weapon].role == "lmg":
 				u.position = balcony
 				balcony = Vector3.ZERO
 				u.braced = Guns.braced(u)
 			elif side == 0 and map.attack_axis(slot) != Vector3.LEFT:
 				u.avatar.rotation.y = atan2(u.position.x, u.position.z)
+				u.sync_pose()
+			if u == me:
+				game.player.position = u.position
 				u.sync_pose()
 		strength[side] = size
 
@@ -126,11 +133,17 @@ func _physics_process(dt: float) -> void:
 		act(dt)
 
 func advance(dt: float, moving: bool) -> void:
+	# One reaction per landing, independent of the 0.2 s squad decision clock.
+	for point in _pending_dives.keys():
+		_pending_dives[point] -= dt
+		if _pending_dives[point] <= 0.00001:
+			_pending_dives.erase(point)
+			if point in thrower.live_grenades:
+				_dodge_blast(point)
 	for ages in last_seen_age:
 		for id in ages:
 			ages[id] += dt
 	for u in fighters:
-		u.suppressed_age += dt
 		u.heard_age += dt
 		u.casualty_age += dt
 	alarm_age += dt
@@ -150,14 +163,29 @@ func advance(dt: float, moving: bool) -> void:
 		for u in fighters:
 			u.tick(dt)
 
+func _dodge_blast(point: Vector3) -> void:
+	for u in fighters:
+		if u == me or u.nav.climb or u.position.distance_to(point) > 4.5 or not u.avatar.can_dive(u):
+			continue
+		if random.randf() < 0.65:
+			u.avatar.dive(u.position - point)
+			u.avatar.treating = false
+			u.treatment = 0
+			dives += 1
+
 func _share(u: Fighter, target: Fighter) -> void:
 	_reports[Vector2i(u.id, target.id)] = 0.0
 	last_seen[u.side][target.id] = target.position
 	last_seen_age[u.side][target.id] = 0.0
-	if u.side == 1 and not alarm and map.lookout_pos != Vector3.ZERO:
-		alarm = true
-		alarm_pos = target.position
-		alarm_age = 0
+	if u.side == 1:
+		_raise_alarm(target.position)
+
+func _raise_alarm(origin: Vector3) -> void:
+	if alarm or map.lookout_pos == Vector3.ZERO:
+		return
+	alarm = true
+	alarm_pos = origin
+	alarm_age = 0
 
 func _sees(u: Fighter, target: Fighter) -> bool:
 	if u.condition != "ready" or target.condition == "dead" or u.side == target.side:
@@ -215,8 +243,16 @@ func snapshot(side: int) -> Dictionary:
 					u.aid_pos = _aid_post(u)
 				aid = u.aid_pos
 			# Do not send a medic into the firing lane, or chase a crawling player.
-			if (u == me and not u.velocity.is_zero_approx()) or (u.suppressed_age <= THREAT_WINDOW and _sight_clear(u.suppressed_from, aid + Vector3.UP * 0.9)):
+			# The HUD tracks that same line until rescue.
+			var recent := u.suppressed_age <= THREAT_WINDOW
+			var known := recent or (u == me and u.suppressed_age <= u.casualty_age + THREAT_WINDOW)
+			var sheltered := known and not _sight_clear(u.suppressed_from, aid + Vector3.UP * 0.9)
+			if u == me:
+				aid_sheltered = sheltered if known else u.braced
+			if (recent and not sheltered) or (u == me and not u.velocity.is_zero_approx()):
 				aid = null
+		elif u == me:
+			aid_sheltered = false
 		squad.append({"id": u.id, "slot": u.slot, "position": u.position, "condition": u.condition,
 			"aid_pos": aid,
 			"facing": -u.avatar.basis.z,
@@ -251,7 +287,7 @@ func snapshot(side: int) -> Dictionary:
 		"attack_axis": axis, "lookout_pos": map.lookout_pos, "ruin_pos": map.ruin_pos, "patrol_points": map.patrol_points.duplicate(),
 		"alarm": broadcast, "alarm_pos": alarm_pos if broadcast else Vector3.ZERO,
 		"alarm_age": alarm_age if broadcast else INF, "smokes": thrower.smokes.duplicate(true),
-		"live_grenades": thrower.live_grenades.duplicate()}
+		"live_grenades": thrower.live_grenades.filter(func(p): return p not in _pending_dives)}
 	_freeze(state)
 	return state
 
@@ -300,7 +336,7 @@ func _decide(side: int) -> void:
 	for u in fighters:
 		if u.side != side or u == me:
 			continue
-		if u.is_lookout and remaining > LIMIT - 1.5 and u.position == map.lookout_pos:
+		if not alarm and u.is_lookout and remaining > LIMIT - 1.5 and u.position == map.lookout_pos:
 			u.intent = {"stance": "crouch", "watch_target": u.position + Vector3.RIGHT}
 			continue
 		var order = orders.get(u.id)
@@ -329,7 +365,7 @@ func _decide(side: int) -> void:
 					u.intent.toss = key
 
 func _throw(u: Fighter, point: Vector3, kind := "grenade") -> void:
-	if u.condition != "ready" or u.nav.climb or u.avatar.treating or u.toss_left > 0 or u.reload_left > 0:
+	if u.condition != "ready" or u.nav.climb or u.avatar.dive_left > 0 or u.avatar.treating or u.toss_left > 0 or u.reload_left > 0:
 		return
 	if u.position.distance_to(point) > Throw.REACH[kind]:
 		return
@@ -372,6 +408,9 @@ func act(dt: float) -> void:
 	for i in fighters.size():
 		var u := fighters[(i + commanders[_first].id) % fighters.size()]
 		if u == me:
+			continue
+		if u.avatar.dive_left > 0:
+			u.follow(dt, u.position, false)
 			continue
 		var target: Fighter = u.intent.get("fire_target")
 		if target and not _sees(u, target):
@@ -473,7 +512,7 @@ func _shoot(u: Fighter, target: Fighter) -> void:
 		if victim and victim.position.distance_to(u.position) <= gun.max_range:
 			if struck != null:
 				victim.pellet_contact(struck)
-			victim.hit(hit.shape == 0, false, false, gun.armor_power, gun.get("heavy", false), true)
+			victim.hit(hit.shape == 0, false, false, gun.armor_power, gun.get("heavy", false), true, start)
 		elif game and hit and not victim:
 			game._sparks(end, false)
 	if ends.is_empty():
@@ -502,7 +541,7 @@ func gunshot(actual: Dictionary) -> void:
 		var target := game.shot_trace(0, 0, true).collider as Fighter
 		if target and _sees(me, target):
 			_share(me, target)
-	_suppress(0, game.origin, actual.position, game.weapon)
+	_suppress(me.side, game.origin, actual.position, game.weapon)
 	super.gunshot(actual)
 
 func _suppress(side: int, start: Vector3, end: Vector3, weapon := 0) -> void:
@@ -522,9 +561,7 @@ func _suppress(side: int, start: Vector3, end: Vector3, weapon := 0) -> void:
 		var body: Vector3 = u.avatar.body_center()
 		var near := Geometry3D.get_closest_point_to_segment(body, start, end)
 		if near.distance_squared_to(body) <= 4.0 and _clear(near, body):
-			u.suppressed_from = start
-			u.suppressed_age = 0.0
-			u.suppression = minf(1.0, u.suppression + amount)
+			u.suppress(start, amount)
 
 func _score(dt: float) -> void:
 	var inside := [0, 0]

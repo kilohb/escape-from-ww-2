@@ -72,7 +72,6 @@ func run() -> void:
 	expect(game.veil.visible and game.marker.visible and game.player.visible, "Player sight and marker")
 	var start: Vector3 = game.player.position
 	await frames(90)
-	await picture("play")
 	await check_autonomy(starts)
 	expect(game.player.position == start and game.field.me.position == start, "Idle player holds spawn")
 	tap(KEY_E)
@@ -91,10 +90,11 @@ func run() -> void:
 	key(KEY_D, true)
 	await frames(6)
 	expect(game.field.snapshot(0).squad[0].aid_pos == null and game.player.position.x > start.x, "Crawling player keeps control until stopped")
+	expect(game.hud._wound_note(game.field).contains("爬去掩體"), "Crawling player sees cover instructions")
 	key(KEY_D, false)
 	await frames(45)
 	expect(game.field.me.condition == "down" and game.field.remaining < Battle.LIMIT - 0.5, "Injury does not stop the clock")
-	expect(game.field.medic_time > 0, "The player sees the medic's treatment progress")
+	expect(game.field.medic_time > 0 and game.hud._wound_note(game.field).contains("保持原位"), "The player sees the medic's treatment progress")
 	await picture("aid")
 	await frames(105)
 	expect(game.field.rescues > 0 and game.field.me.condition == "ready", "Autonomous ally revives player")
@@ -109,6 +109,7 @@ func run() -> void:
 	expect(is_equal_approx(game.field._profile(game.field.me, false), 0.72), "A running player is a harder AI target")
 	await frames(60)
 	var guard: Battle.Fighter = game.field.commanders[1]
+	await track(game.player.position + Vector3(5, 1, -4))
 	guard.position = game.player.position + Vector3(5, 0, -4)
 	guard.sync_pose()
 	point(guard.avatar.body_center())
@@ -134,9 +135,11 @@ func run() -> void:
 	game.player.position = game.scenery.TOWER * Vector3(1, 0, 1)
 	await frames(2)
 	expect(game.player.position.y == 0 and game.marker.position == game.player.position, "Walking beneath the stilts never lifts the player")
+	await check_cover_feedback()
 	tap(KEY_TAB)
 	await frames(3)
 	expect(game.spectating and game.field.remaining > Battle.LIMIT - 1, "Tab restarts in spectator mode")
+	await check_defender()
 	await switch_scene(KEY_F10)
 	expect(game.mirrored and game.scenery.span == Vector2(64, 34) and game.scenery.covers.size() == 48, "F10 restores the original arena")
 	expect(game.field.fighters.size() == total and game.scenery.spawn(1, 0).x == 28, "Original teams and eastern spawn")
@@ -144,6 +147,10 @@ func run() -> void:
 	await frames(130)
 	expect(game.field.first_fire < 0, "Mirror still allows both sides to deploy")
 	await picture("mirror")
+	tap(KEY_TAB)
+	await frames(3)
+	expect(game.field.me == game.field.commanders[1] and game.player.position.x == 28, "Tab remembers defence on the mirror map")
+	tap(KEY_TAB)
 	await switch_scene(KEY_F10, true)
 	expect(not game.mirrored and game.formation.approach == "west" and game.scenery.span == Vector2(96, 94) and game.scenery.covers.size() > 14, "Map button restores village and approach")
 	expect(game.field.fighters.any(func(u): return u.side == 1 and u.position.length() < game.scenery.RADIUS), "Garrison already holds the well")
@@ -225,8 +232,8 @@ func check_selector() -> void:
 		check_match(next[2], next[1], sizes)
 		tap(toggle)
 		check_match(next[2], next[1], sizes)
-	click_button(KEY_TAB)
-	expect(not game.spectating and game.hud.battle_buttons().size() == 1 and not game.tapped, "Join hides setup without firing")
+	click_button(game.hud.JOIN_ATTACK)
+	expect(game.field.me == game.field.commanders[0] and game.hud.battle_buttons().size() == 1 and not game.tapped, "Switch back to attack without firing")
 	click_button(KEY_TAB)
 	expect(game.spectating, "Observe button restores spectator controls")
 	game.field.remaining = 0.01
@@ -238,14 +245,78 @@ func check_selector() -> void:
 	await switch_scene(KEY_F10)
 	check_match(next[2], next[1], sizes)
 
+func check_defender() -> void:
+	click_button(game.hud.JOIN_DEFEND)
+	var f: Battle = game.field
+	await frames(3)
+	expect(f.me == f.commanders[1] and f.me.team == "player" and not game.shots, "Join as defending commander without firing")
+	expect(f.snapshot(1).squad[0].manual and not f.snapshot(0).squad[0].manual, "Only the defender hands off AI control")
+	expect(f.units.all(func(u): return u.team == ("ally" if u.side == 1 else "enemy")), "Defenders are friendly in player view")
+	expect(f.stock.grenade == 1 and f.stock.smoke == 0 and game.weapon == formation.defend_commander, "Defender equipment")
+	expect(game.player.position == f.me.position and (game.weapon != 4 or f.me.position == f.map.lookout_pos), "Commander body matches the actual post")
+	aim_screen(root.get_visible_rect().size * Vector2(0.21, 0.41))
+	await frames(50)
+	await picture("defend")
+	tap(KEY_T)
+	f = game.field
+	expect(f.me == f.commanders[1] and game.shots == 0, "Restart keeps the chosen side")
+	# Isolate a clear lane to verify visibility, friendly safety, damage and XP.
+	var enemy: Battle.Fighter = f.commanders[0]
+	var ally: Battle.Fighter = f.fighters[formation.attack + 1]
+	game.player.position = Vector3(0, 0, 30)
+	enemy.position = Vector3(-7, 0, 30)
+	ally.position = Vector3(2, 0, 30)
+	aim_screen(root.get_visible_rect().size * Vector2(0.18, 0.5))
+	await frames(1)
+	expect(enemy.visible and ally.visible and not f.safe_throw(ally.position, f.me) and f.safe_throw(enemy.position, f.me), "Defender spots attackers and protects allies")
+	enemy.vest = 0
+	tap(KEY_1)
+	f.gunshot({"collider": enemy, "shape": 1, "position": enemy.avatar.body_center()})
+	expect(enemy.condition == "dead" and enemy.suppression > 0 and ally.suppression == 0 and f.exp == 100, "Defensive fire suppresses attackers and scores correctly")
+	f.me.down(false)
+	await frames(145)
+	expect(f.me.condition == "ready" and f.rescues > 0, "Defender can be rescued by the garrison")
+	click_button(KEY_TAB)
+	expect(game.spectating and game.field.commanders[0].team == "ally", "Spectator colours return to attack and defence")
+
+func check_cover_feedback() -> void:
+	aim_screen(root.get_visible_rect().size * Vector2(0.83, 0.44))
+	tap(KEY_T)
+	var f: Battle = game.field
+	game.player.position = Vector3(-6.9, 0, 2.5)
+	await frames(4)
+	expect(game.pan.x > 6 and game.pan.length() <= 11, "Commander looks ahead across the square")
+	expect(f.me.braced and is_equal_approx(f._profile(f.me, false), 0.45), "Cover badge matches the protected player profile")
+	await picture("play")
+	f.me.down(false)
+	f.me.suppress(Vector3(-8.5, 1.35, 2.5), 0.5)
+	expect(game.hud._wound_note(f).contains("火線暴露"), "No false shelter between a hit and the next squad decision")
+	f._decide(0)
+	expect(game.hud._wound_note(f).contains("火線暴露"), "Fire from the open flank overrides nearby cover")
+	f.fighters[1].position = Vector3(-8, 0, 5)
+	f.me.suppress(Vector3(0, 1.35, 2.5), 0.5)
+	f._decide(0)
+	expect(game.hud._wound_note(f).contains("等待救援"), "No false promise while a nearby ally is pinned")
+	f.me.casualty_age = 3.1
+	f._decide(0)
+	expect(game.hud._wound_note(f).contains("已入掩體，隊友過緊嚟"), "Covered patient sees a dispatched medic")
+	f.me.position = Vector3(-17, 0, 0)
+	f.me.suppress(Vector3(-7, 1.35, 0), 0.5)
+	f.me.suppressed_age = 3.1
+	f._decide(0)
+	expect(not f.me.braced and game.hud._wound_note(f).contains("已入掩體"), "A farmhouse stays solid after the three-second threat window")
+	f.me.position = Vector3(-8, 0, 0)
+	f._decide(0)
+	expect(not game.hud._wound_note(f).contains("已入掩體"), "Crawling back into the open clears the shelter message")
+
 func spawn_positions() -> Array:
 	return game.field.fighters.map(func(u): return u.position)
 
 func check_autonomy(starts: Array) -> void:
-	# Smoke can delay one side's reply by eleven seconds.
+	# Two staggered smoke screens can delay a reply until 27 s.
 	var fired := [false, false]
 	var advanced := [false, false]
-	for second in 25:
+	for second in 30:
 		await frames(60)
 		for u in game.field.fighters:
 			if u == game.field.me:

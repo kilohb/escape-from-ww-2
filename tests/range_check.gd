@@ -49,18 +49,17 @@ func aim_screen(pos: Vector2) -> void:
 func point(p: Vector3) -> void:
 	aim_screen(game.camera.unproject_position(p))
 
-# A settled sniper follows the pointer near the edge of the screen. Track a
-# stationary world target with small corrections, keeping the pointer on screen.
+# Keep the pointer on a world target while the camera glides underneath it.
 func track(pos: Vector3) -> void:
 	var bounds := root.get_visible_rect()
 	var stable := 0
-	for step in (390 if game.scoped else 70):
+	for step in (390 if game.scoped else 90):
 		var target: Vector2 = game.camera.unproject_position(pos)
 		var delta: Vector2 = target - game.reticle()
 		stable = stable + 1 if delta.length() < 0.4 else 0
-		if game.scoped and stable >= 5:
+		if stable >= 5:
 			break
-		var cursor: Vector2 = game.mouse + delta * (0.06 if game.scoped else 0.12)
+		var cursor: Vector2 = game.mouse + delta * 0.06 if game.scoped else target
 		aim_screen(cursor.clamp(Vector2.ONE, bounds.size - Vector2.ONE))
 		await physics_frame
 	expect(game.reticle().distance_to(game.camera.unproject_position(pos)) < 2.0, "Can settle reticle on %s" % pos)

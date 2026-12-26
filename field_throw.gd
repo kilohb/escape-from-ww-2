@@ -1,11 +1,13 @@
 extends Node3D
 
+signal landed(point: Vector3)
 signal burst(point: Vector3, kind: String, credit: bool)
 
 const STEPS := 20
 const FRAG_RANGE := 16.0
 const FRAG_RADIUS := 3.5
 const FLASH_RADIUS := 4.1
+const FLASH_FUSE := 0.5
 const FUSE := 1.2
 const SMOKE_RANGE := 18.0
 const SMOKE_RADIUS := 4.5
@@ -15,11 +17,16 @@ const REACH := {"grenade": FRAG_RANGE, "smoke": SMOKE_RANGE, "flash": 13.5}
 var live_grenades: Array[Vector3] = []
 var smokes: Array[Dictionary] = []
 
+static func blast_distance(offset: Vector3) -> float:
+	# Trim float32 position noise so a throw exactly on a radius stays inside.
+	return roundf(offset.length() * 10000) / 10000
+
 static func blast_safe(offset: Vector3, flash := false, down := false) -> bool:
+	var distance := blast_distance(offset)
 	if flash:
-		return offset.length() > (2.5 if down else FLASH_RADIUS)
+		return distance > (2.5 if down else FLASH_RADIUS)
 	# Leave half a metre of running room on the same level, not between floors.
-	return absf(offset.y) > FRAG_RADIUS or offset.length() > 4.0
+	return absf(offset.y) > FRAG_RADIUS or distance > 4.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -58,16 +65,15 @@ func _path(origin: Vector3, desired: Vector3, kind: String) -> PackedVector3Arra
 		var hit := space.intersect_ray(query)
 		if not hit.is_empty():
 			points.append(hit.position + hit.normal * (0.11 if frag else 0.06))
-			if kind != "flash":
-				# Drop along the near face instead of hanging in mid-air after a wall hit.
-				query.from = points[-1]
-				query.to = Vector3(query.from.x, 0.11, query.from.z)
-				var floor_hit := space.intersect_ray(query)
-				end = floor_hit.position + Vector3.UP * 0.11 if floor_hit else query.to
-				if points[-1].y > end.y + 0.01:
-					points.append(end)
-				else:
-					end = points[-1]
+			# Drop along the near face instead of hanging in mid-air after a wall hit.
+			query.from = points[-1]
+			query.to = Vector3(query.from.x, 0.11, query.from.z)
+			var floor_hit := space.intersect_ray(query)
+			end = floor_hit.position + Vector3.UP * 0.11 if floor_hit else query.to
+			if points[-1].y > end.y + 0.01:
+				points.append(end)
+			else:
+				end = points[-1]
 			break
 		points.append(query.to)
 	if frag:
@@ -104,13 +110,14 @@ func launch(origin: Vector3, desired: Vector3, kind: String, credit := true) -> 
 	var touch := path.size() - (2 if frag else 1)
 	for i in range(1, touch + 1):
 		var duration := dt
-		if kind != "flash" and i == touch and path[i-1].y - path[i].y > 0.6:
+		if i == touch and path[i-1].y - path[i].y > 0.6:
 			duration = sqrt(2.0 * (path[i-1].y - path[i].y) / 9.81)
 		flight.tween_property(shell, "position", path[i], duration)
 		flight.parallel().tween_property(shell, "rotation:x", i * 0.54, duration)
+	var rest := path[-1]
+	if kind != "smoke":
+		flight.tween_callback(_land.bind(shell, band, rest))
 	if frag:
-		var rest := path[-1]
-		flight.tween_callback(func(): live_grenades.append(rest))
 		var delay := FUSE
 		var start := path[touch]
 		for half_time: float in [0.21, 0.12]:
@@ -121,12 +128,24 @@ func launch(origin: Vector3, desired: Vector3, kind: String, credit := true) -> 
 			start = stop
 			delay -= 2.0 * half_time
 		flight.tween_interval(delay)
-		flight.tween_callback(func(): live_grenades.erase(rest))
+	elif kind == "flash":
+		flight.tween_interval(FLASH_FUSE)
 	flight.tween_callback(shell.queue_free)
 	if kind == "smoke":
-		flight.tween_callback(_smoke.bind(path[-1]))
+		flight.tween_callback(_smoke.bind(rest))
 	else:
-		flight.tween_callback(_impact.bind(path[-1], kind, credit))
+		flight.tween_callback(_impact.bind(rest, kind, credit))
+
+func _land(shell: MeshInstance3D, band: MeshInstance3D, rest: Vector3) -> void:
+	live_grenades.append(rest)
+	landed.emit(rest)
+	# Pulse the existing metal cap above the shell until detonation.
+	shell.rotation.x = 0
+	band.mesh.material.albedo_color = Color(2.5, 2.2, 1.5)
+	band.scale = Vector3.ONE * 1.5
+	var blink := band.create_tween().set_loops()
+	blink.tween_property(band, "scale", Vector3.ONE * 0.25, 0.12)
+	blink.tween_property(band, "scale", Vector3.ONE * 1.5, 0.10)
 
 func _smoke(point: Vector3) -> void:
 	var area := {"position": point, "radius": SMOKE_RADIUS, "remaining": SMOKE_DURATION}
@@ -166,6 +185,7 @@ func _paint(tint: Color) -> StandardMaterial3D:
 	return mat
 
 func _impact(point: Vector3, kind: String, credit: bool) -> void:
+	live_grenades.erase(point)
 	var flash := kind == "flash"
 	var tone := Color("c3efff") if flash else Color("ffbb52")
 	var light := OmniLight3D.new()

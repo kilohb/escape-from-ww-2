@@ -52,6 +52,7 @@ func run() -> void:
 	await frames(4)
 	expect(scout.visible, "Rounding a corner restores nearby sight")
 	await check_shadow(scout)
+	await check_smoke(scout)
 	if DisplayServer.get_name() != "headless":
 		await check_range_fade()
 	print("CONE CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
@@ -75,7 +76,36 @@ func check_shadow(scout) -> void:
 	if DisplayServer.get_name() != "headless":
 		var lit := brightness(sample)
 		print("House ground shaded / clear: ", shaded, " / ", lit)
-		expect(shaded < lit * 0.75 and shaded > lit * 0.15, "Blind ground dimmed without a blackout")
+		expect(shaded < lit * 0.96 and shaded > lit * 0.70, "House shadow stays distinct in daylight")
+
+func check_smoke(scout) -> void:
+	var start := Vector3(-15, 0, -19)
+	game.player.position = start
+	scout.position = start + Vector3.RIGHT * 24
+	aim_screen(root.get_visible_rect().size * Vector2(0.95, 0.5))
+	await frames(75)
+	await picture("smoke_clear")
+	var behind := start + Vector3(21, 0, -2)
+	var beside := start + Vector3(16, 0, 10)
+	var clear := brightness(behind)
+	var flank := brightness(beside)
+	expect(scout.visible, "Open lane before smoke")
+	game.field.thrower._smoke(start + Vector3(12, 0.11, 0))
+	await frames(55)
+	expect(scout.visible, "Bloom has no early shadow")
+	await frames(12)
+	var mask: PackedVector4Array = game.shade.get_shader_parameter("smokes")
+	expect(not scout.visible and mask.size() == 8 and mask[0] == Vector4(-3, -19, 4.5, 1) and mask[1] == Vector4.ZERO,
+		"One live cloud masks the same sector as player sight")
+	await picture("smoke_sight")
+	if DisplayServer.get_name() != "headless":
+		var shaded := brightness(behind)
+		print("Smoke ground shaded / clear: ", shaded, " / ", clear)
+		expect(shaded < clear * 0.95 and shaded > clear * 0.5, "Smoke dims the ground behind it in daylight")
+		expect(absf(brightness(beside) - flank) < 0.025, "Outside the smoke fan, daylight stays unchanged")
+	await frames(660)
+	mask = game.shade.get_shader_parameter("smokes")
+	expect(scout.visible and mask[0] == Vector4.ZERO, "Expired cloud clears the mask and restores sight")
 
 func check_range_fade() -> void:
 	# At fixed width only the sniper can show the far edge of the sight mask.
@@ -83,13 +113,14 @@ func check_range_fade() -> void:
 	aim_screen(root.get_visible_rect().size * Vector2(0.01,0.5))
 	await frames(325)
 	var levels: Array[float] = []
-	for x in [27.6, 29.1, 29.7]:
-		game.player.position = Vector3(x,0,-19)
+	for x in [31.6, 33.1, 33.7]:
+		# Sample sunlit road, not the dark conifer that the grey mask lightens.
+		game.player.position = Vector3(x,0,-21.65)
 		await frames(3)
 		await picture("range_fade_%.1f" % x)
-		levels.append(brightness(Vector3(-52,0,-19)))
+		levels.append(brightness(Vector3(-48,0,-21.65)))
 	print("Ground at 79.6 / 81.1 / 81.7 m: ", levels)
-	expect(levels[0] > levels[1] and levels[1] > levels[2] and levels[2] < levels[0] * 0.75, "Gradual dimming beyond the spotting boundary")
+	expect(levels[0] > levels[1] and levels[1] > levels[2] and levels[2] < levels[0] * 0.95, "Gradual dimming beyond the spotting boundary")
 
 func brightness(at: Vector3) -> float:
 	if DisplayServer.get_name() == "headless":

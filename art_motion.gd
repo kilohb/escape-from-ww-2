@@ -8,11 +8,16 @@ const RISE := (1.0 - HEAD_SCALE) * 0.615
 const STANDING_BORE := 1.32 + RISE
 const PRONE_BORE := 0.41
 const LEG_LENGTH := 0.708 + RISE
+const DIVE_TIME := 0.35
+const RECOVERY := 0.25
 
 var condition := "ready"
 var item := ""
 var treating := false
 var crawling := false
+var dive_left := 0.0
+var dive_cd := 0.0
+var _dive_dir := Vector3.ZERO
 var swing := 0.0
 var toss := 0.0
 var vault_phase := 0.0
@@ -136,7 +141,41 @@ func is_crouched() -> bool:
 	return _stance >= 0.99
 
 func low_profile() -> bool:
-	return crawling and condition == "ready" and _fallen >= 0.95
+	return crawling and condition == "ready" and (_fallen >= 0.95 or dive_left > 0)
+
+func can_dive(body: CharacterBody3D) -> bool:
+	return condition == "ready" and not crawling and not climbing and vault_phase <= 0 and body.position.y <= 0.25 and dive_cd <= 0.00001
+
+func dive(direction: Vector3) -> void:
+	direction.y = 0
+	_dive_dir = direction.normalized() if not direction.is_zero_approx() else -basis.z
+	rotation.y = atan2(-_dive_dir.x, -_dive_dir.z)
+	crawling = true
+	dive_left = DIVE_TIME + RECOVERY
+	dive_cd = 1.8
+
+func move_dive(body: CharacterBody3D, dt: float) -> bool:
+	dive_cd = maxf(0, dive_cd - dt)
+	if dive_left <= 0:
+		return false
+	var step := clampf(dive_left - RECOVERY, 0, dt)
+	dive_left = maxf(0, dive_left - dt)
+	if dive_left < 0.00001:
+		dive_left = 0
+	# Only the model arcs. Keep the sliding body on the ground against low walls.
+	body.velocity = _dive_dir * (2.2 / DIVE_TIME * step / dt)
+	var floor_y := body.position.y
+	body.move_and_slide()
+	body.position.y = floor_y
+	var arc := sin(PI * maxf(0, dive_left - RECOVERY) / DIVE_TIME)
+	position.y = 0.22 * arc
+	rotation.x = -0.18 * arc
+	return true
+
+func stop_dive() -> void:
+	dive_left = 0
+	position.y = 0
+	rotation.x = 0
 
 
 func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
@@ -156,11 +195,11 @@ func update_pose(delta: float, local_velocity: Vector3, crouched: bool,
 		_held.visible = not prone and not vaulting and toss <= 0.0
 	_gun.visible = not prone and not vaulting and held_item.is_empty()
 	_time += delta
-	_fallen = move_toward(_fallen, float(prone or crawling), delta * (6.5 if prone or vaulting else 4.0))
+	_fallen = move_toward(_fallen, float(prone or crawling), delta * (6.5 if prone or vaulting or dive_left > 0 else 4.0))
 	_aid = move_toward(_aid, float(treating), delta * 6.0)
 	_stance = crouch_amount if crouch_amount >= 0.0 else move_toward(_stance, float(crouched or treating), delta * 9.0)
 	_lower = move_toward(_lower, float(reloading), delta * 6.0)
-	var speed := 0.0 if vaulting else Vector2(local_velocity.x, local_velocity.z).length()
+	var speed := 0.0 if vaulting or dive_left > 0 else Vector2(local_velocity.x, local_velocity.z).length()
 	var run := smoothstep(3.0, 4.5, speed)
 	var stride := minf(speed / 3.6, 1.0)
 	var backwards := local_velocity.z > 0.0

@@ -20,8 +20,7 @@ func aim_along_lane(unit) -> void:
 	var start: Vector3 = game.player.position + Vector3.UP * game.avatar.STANDING_BORE
 	var end: Vector3 = unit.position + Vector3.UP * game.avatar.STANDING_BORE
 	start += start.direction_to(end).cross(Vector3.UP) * 0.13
-	point(start.move_toward(end, 11.0))
-	await frames(4)
+	await track(start.move_toward(end, 11.0))
 	expect(root.get_visible_rect().has_point(game.mouse), "Aim down lane inside viewport")
 
 func picture(file: String) -> void:
@@ -46,7 +45,7 @@ func run() -> void:
 	var distant = game.field.units[8]
 	aim_screen(screen * Vector2(0.55,0.35))
 	await frames(12)
-	expect(not game.observing and home.distance_to(game.camera.position) < 0.01, "Central dead zone keeps camera still")
+	expect(not game.observing and game.pan.x > 0 and game.pan.z < 0 and game.pan.length() < 3.31, "Gentle lead inside the ordinary field of view")
 	expect(middle.visible and not distant.visible, "Open ground visible, grass conceals")
 	tap(KEY_F6)
 	await frames(2)
@@ -55,11 +54,11 @@ func run() -> void:
 	tap(KEY_F6)
 	aim_screen(screen * Vector2(0.5,0.02))
 	await frames(2)
-	expect(home == game.camera.position, "Rifle stays still at screen edge")
-	await frames(45)
+	expect(home.z > game.camera.position.z and game.pan.length() < 4, "Rifle eases toward the screen edge")
+	await frames(60)
 	expect(game.observing and middle.visible and not distant.visible, "Rifle aim reveals no hidden subjects")
 	expect(game.camera.size == width, "Rifle preserves scale")
-	expect(home == game.camera.position and not game.extended, "Held rifle aim never pans")
+	expect(absf(game.pan.length() - 10.56) < 0.02 and not game.extended, "Rifle lead matches cursor distance without optics")
 	var focus: Vector3 = game.camera.position
 	await frames(30)
 	expect(focus.distance_to(game.camera.position) < 0.003, "Fixed mouse has no camera drift")
@@ -85,7 +84,7 @@ func run() -> void:
 	await frames(2)
 	expect(game.weapon == 4 and game.scoped and not game.extended, "Independent sniper needs time to settle")
 	await frames(36)
-	expect(game.camera.size == width and game.camera.position.distance_to(focus) < 0.02 and not distant.visible, "No extra reach at tick 38")
+	expect(game.camera.size == width and game.camera.position.distance_to(home) < 0.02 and not distant.visible, "No extra reach at tick 38")
 	await frames(1)
 	expect(game.extended and game.camera.size == width and game.camera.position.z < home.z, "Scope starts panning at fixed width on tick 39")
 	await frames(4)

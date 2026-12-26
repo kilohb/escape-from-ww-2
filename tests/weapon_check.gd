@@ -187,8 +187,7 @@ func check_new_guns() -> void:
 	enemy.position = game.player.position + Vector3.FORWARD * 4
 	enemy.grace = 5
 	await frames(16)
-	point(enemy.avatar.body_center())
-	await frames(3)
+	await track(enemy.avatar.body_center())
 	expect(game.shot_trace(0).collider == enemy, "Shotgun test lane")
 	game.rng.seed = 1939
 	var before: int = game.shots
@@ -201,7 +200,7 @@ func check_new_guns() -> void:
 	var directions := []
 	for end: Vector3 in fx.ends:
 		var dir: Vector3 = game.origin.direction_to(end)
-		expect(dir not in directions and dir.angle_to(game.aim_dir) < 0.0376, "Distinct pellet inside cone")
+		expect(dir not in directions and dir.angle_to(game.aim_dir) < 0.0801, "Distinct pellet inside cone")
 		directions.append(dir)
 		hits += int(end.distance_to(enemy.position) < 2)
 	expect(hits > 0 and hits < 7, "One shell can score both contacts and misses")
@@ -215,13 +214,20 @@ func check_blast(enemy) -> void:
 	game.set_physics_process(false)
 	game.sounds.process_mode = Node.PROCESS_MODE_DISABLED
 	game.player.position = Vector3(100, 0, 0)
+	# Fix both bearings so cursor tracking in the previous drill cannot tilt the pellet cone.
+	game.avatar.rotation.y = 0
+	enemy.avatar.rotation.y = PI
+	enemy.helmet = 0
+	game.field._pose(enemy, 0.0)
 	game.origin = game.player.position + Vector3.UP * game.avatar.STANDING_BORE
 	game.rng.seed = 1939
-	for metres in [5, 10, 20]:
+	var previous := [N + 1, N + 1]
+	for metres in [5, 10, 12, 16, 20]:
 		enemy.position = game.player.position + Vector3.FORWARD * metres
 		await frames(2)
 		game.aim_dir = game.origin.direction_to(enemy.avatar.body_center())
 		for vest in [0, 1]:
+			var hits := 0
 			var kills := 0
 			var xp: int = game.field.exp
 			for trial in N:
@@ -232,30 +238,37 @@ func check_blast(enemy) -> void:
 				game.ammo[3] = 7
 				game.fire()
 				game.get_child(-1).free() # Discard the tracer between trials.
+				hits += int(enemy.condition != "ready")
 				kills += int(enemy.condition == "dead")
 			var rate := float(kills) / N
-			print("M1897 %dm vest%d %d/%d dead" % [metres, vest, kills, N])
+			print("M1897 %dm vest%d %d/%d hit, %d/%d dead" % [metres, vest, hits, N, kills, N])
 			expect(game.field.exp - xp == kills * 100, "One credit per kill")
-			if metres <= 10:
+			expect(kills < previous[vest], "Wider cone reduces lethality at %d m, vest %d" % [metres, vest])
+			previous[vest] = kills
+			if metres == 5:
 				expect(rate >= (0.75 if vest else 0.90), "Close quarters one-shot kill rate")
+			elif metres <= 12:
+				expect(hits >= N * 0.5, "A centred shot usually kills or downs within 12 m")
+			elif metres == 16:
+				expect(rate < (0.20 if vest else 0.35), "Shotgun fades at its range limit")
 			else:
-				expect(rate < (0.30 if vest else 0.50), "Shotgun loses lethality by 20 m")
+				expect(hits == 0, "No shotgun damage beyond 16 m")
 
 func check_range() -> void:
 	var f = game.field
 	var enemy = f.units[7]
 	var back = f.units[11]
 	game.player.position = Vector3(4.25, 0, 25)
-	enemy.position = game.player.position + Vector3.FORWARD * 45
+	enemy.position = game.player.position + Vector3.FORWARD * 38
 	back.position = enemy.position + Vector3.FORWARD * 3
 	var wall = game.props._body(game.player.position + Vector3.FORWARD * 51)
 	game.props._box_collision(wall, Vector3(8, 6, 0.25))
 	aim_screen(root.get_visible_rect().size * Vector2(0.5, 0.04))
 	await frames(45)
 	await aim_along_lane(enemy)
-	print("45 m cursor ", game.reticle(), " projected ", game.camera.unproject_position(enemy.avatar.head_center()))
+	print("38 m cursor ", game.reticle(), " projected ", game.camera.unproject_position(enemy.avatar.head_center()))
 	var first: Dictionary = game.shot_trace(0)
-	expect(enemy.visible and first.collider == enemy and game.on_target and game.aim_chance() == 0, "Detected 45 m contact, MP 40 has zero chance")
+	expect(enemy.visible and first.collider == enemy and game.on_target and game.aim_chance() == 0, "Detected 38 m contact, MP 40 has zero chance")
 	var before: int = game.rng.state
 	var result: Dictionary = f.trial_shot(first, game.origin, true)
 	expect(result.collider == wall and game.rng.state == before, "No out-of-range roll and the wall behind both targets still takes the shot")

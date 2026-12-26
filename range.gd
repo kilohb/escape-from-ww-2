@@ -6,12 +6,13 @@ const WeaponData := preload("res://weapon_data.gd")
 const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
-const VERSION := "ALPHA 02G"
+const VERSION := "ALPHA 02G.3"
 const Brain := preload("res://ai/brain_base.gd")
 const Battle := preload("res://ai/battle.gd")
 const PRESETS := [5, 6, 8, 10]
 const Props := preload("res://range_props.gd")
 const VIEW_WIDTH := 45.0
+const LOOK_AHEAD := 11.0
 const PAN_EDGE := 0.92
 const PAN_SPEED := 18.0
 
@@ -20,6 +21,7 @@ var marker := Node3D.new()
 var avatar := preload("res://art_motion.gd").new()
 @export var village := false
 static var mirrored := false
+static var player_side := 0
 static var lineup := ["astra", "astra"]
 static var formation := {}
 var brain_names: Array[String] = []
@@ -31,6 +33,7 @@ var sounds := preload("res://weapon_audio.gd").new()
 var listener := AudioListener3D.new()
 var veil := MeshInstance3D.new()
 var shade := ShaderMaterial.new()
+var _smoke_mask := PackedVector4Array()
 var extended := false
 var pan := Vector3.ZERO
 var pause_on_focus_loss := true
@@ -147,6 +150,7 @@ func _ready() -> void:
 	veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	veil.position.z = -1
 	shade.shader = preload("res://sight.gdshader")
+	_smoke_mask.resize(8)
 	shade.set_shader_parameter("houses", scenery.houses)
 	shade.set_shader_parameter("half_size", Vector2(scenery.BARN_SIZE.x, scenery.BARN_SIZE.z) * 0.5)
 	veil.material_override = shade
@@ -202,23 +206,32 @@ func _move_camera(dt: float) -> void:
 	var offset := mouse - size * 0.5
 	var edge := (offset * 2.0 / size).abs()
 	var extent := maxf(edge.x, edge.y)
-	var armed: bool = not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting)
-	var settled: bool = armed and stance_motion <= 0 and WeaponData.GUNS[weapon].sight_range > WeaponData.NORMAL_SIGHT
+	var armed: bool = avatar.dive_left <= 0 and (not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting))
+	var optics: bool = WeaponData.GUNS[weapon].sight_range > WeaponData.NORMAL_SIGHT
+	var settled: bool = armed and stance_motion <= 0 and optics
 	# Vector2 rounds the exact 0.92 boundary slightly upward.
 	var glide := settled and pointer_seen and extent > PAN_EDGE and not is_equal_approx(extent, PAN_EDGE)
 	# A step breaks the lock. Settling again mid-return must not park the camera.
 	extended = glide or (settled and extended and pan.length_squared() > 0.25)
-	# Preserve the range label and aimed spread without moving an ordinary gun's camera.
+	# Use raw mouse displacement, never reticle recoil or the moving player pixel.
 	observing = pointer_seen and armed and (extent > 0.50 or extended)
+	var ground := Vector3(offset.x, 0, offset.y / sin(deg_to_rad(PITCH))) * camera.size / size.x
 	if glide:
 		# Bring the farthest target inside the lock zone for fine aim.
-		offset *= PAN_EDGE / extent
-		var ground := Vector3(offset.x, 0, offset.y / sin(deg_to_rad(PITCH))) * camera.size / size.x
+		ground *= PAN_EDGE / extent
 		var direction := ground.normalized()
 		# Leave room for the head and reticle, plus the HUD when looking down.
 		var margin := 0.5 + maxf(0, direction.z) * 2.0
 		var target := direction * maxf(0, sight_range() + margin - ground.length())
 		pan = pan.move_toward(target, PAN_SPEED * dt)
+	elif not optics and armed and pointer_seen:
+		# Ease to a fixed offset. Keep the clicked ray still on the firing tick.
+		var lead := ground.normalized() * (LOOK_AHEAD * minf(extent, 1.0))
+		# Leave the boots above the HUD even on ultrawide displays.
+		var depth := (size.y * 0.5 - 120.0) * camera.size / size.x / sin(deg_to_rad(PITCH))
+		lead.z = clampf(lead.z, -depth, depth)
+		if not tapped:
+			pan = pan.move_toward(lead, clampf(pan.distance_to(lead) * 12.0, 0.1, PAN_SPEED) * dt)
 	elif not extended:
 		pan = pan.move_toward(Vector3.ZERO, PAN_SPEED * dt)
 	marker.position = player.position
@@ -248,6 +261,12 @@ func _shade_terrain() -> void:
 	shade.set_shader_parameter("sight_range", sight_range())
 	shade.set_shader_parameter("facing", Vector2(direction.x, direction.z))
 	shade.set_shader_parameter("edge", cos(deg_to_rad(sight_angle() * 0.5)))
+	var clouds: Array = field.thrower.smokes
+	_smoke_mask.fill(Vector4.ZERO)
+	for i in mini(clouds.size(), _smoke_mask.size()):
+		var p: Vector3 = clouds[i].position
+		_smoke_mask[i] = Vector4(p.x, p.z, clouds[i].radius, 1.0)
+	shade.set_shader_parameter("smokes", _smoke_mask)
 
 func _discover_brains() -> void:
 	var files := ResourceLoader.list_directory("res://ai")
@@ -279,7 +298,10 @@ func _battle_action(key: int) -> bool:
 		mirrored = not mirrored
 		get_tree().reload_current_scene()
 		return true
-	if key == KEY_TAB:
+	if key == hud.JOIN_ATTACK or key == hud.JOIN_DEFEND:
+		player_side = int(key == hud.JOIN_DEFEND)
+		spectating = false
+	elif key == KEY_TAB:
 		spectating = not spectating
 	elif key == KEY_T:
 		pass
@@ -351,15 +373,26 @@ func _input(e: InputEvent) -> void:
 					switch_mode(true)
 				return
 			KEY_SPACE:
+				if avatar.dive_left > 0:
+					return
 				if field:
 					field.key_pressed(KEY_SPACE)
 				else:
 					restart(not moving_targets)
 				return
-		if field and (field.me.condition != "ready" or field.vaulting):
+		if avatar.dive_left > 0 or (field and (field.me.condition != "ready" or field.vaulting)):
 			return
 		match e.keycode:
 			KEY_X:
+				if player.velocity.length() > 2.2 and avatar.can_dive(player):
+					avatar.dive(player.velocity)
+					tapped = false
+					trigger = false
+					if field:
+						field.cancel_treatment()
+						field.vault_pending = false
+						field.melee_pending = false
+					return
 				avatar.crawling = _auto_prone > 0 or not avatar.crawling
 				_auto_prone = 0
 			KEY_CTRL:
@@ -383,7 +416,7 @@ func _input(e: InputEvent) -> void:
 			return
 		pointer_seen = true
 		mouse = e.position
-		if field and field.vaulting:
+		if avatar.dive_left > 0 or (field and field.vaulting):
 			return
 		trigger = e.pressed
 		if trigger:
@@ -498,6 +531,8 @@ func switch_mode(active: bool) -> void:
 
 func restart(moving: bool) -> void:
 	sounds.reset()
+	avatar.stop_dive()
+	avatar.dive_cd = 0
 	moving_targets = moving
 	observing = false
 	pan = Vector3.ZERO
@@ -564,14 +599,15 @@ func _physics_process(dt: float) -> void:
 		speed *= 0.91 if gun.automatic else 0.64
 	if field and field.me.condition != "ready":
 		speed = Soldier.WOUNDED_SPEED if field.me.condition == "down" else 0.0
-	if not field or not field.move_vault(dt, direction):
+	var diving := avatar.move_dive(player, dt)
+	if not diving and (not field or not field.move_vault(dt, direction)):
 		player.velocity = direction * speed
 		if village:
 			field.Climb.walk(player)
 		else:
 			player.move_and_slide()
 			player.position.y = 0
-	var armed: bool = not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting)
+	var armed: bool = not diving and (not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting))
 	braced = armed and WeaponData.braced(player)
 	if not avatar.crawling or _auto_prone > 0:
 		if not armed or braced or direction != Vector3.ZERO or not gun.get("needs_support", false):
@@ -648,7 +684,7 @@ func _aim_at_cursor(dt: float) -> void:
 	# Match the centre of the bore despite the small shoulder offset.
 	var flat := aim - player.position
 	flat.y = 0
-	if field and (field.vaulting or field.me.condition != "ready"):
+	if avatar.dive_left > 0 or (field and (field.vaulting or field.me.condition != "ready")):
 		if player.velocity.length_squared() > 0.01:
 			avatar.rotation.y = atan2(-player.velocity.x, -player.velocity.z)
 	elif flat.length() > 0.2:
@@ -678,7 +714,7 @@ func _aim_at_cursor(dt: float) -> void:
 		spread *= 0.76
 
 func _supported() -> bool:
-	return (_auto_prone == 0 or stance_motion == 0) and WeaponData.can_fire(weapon, avatar.low_profile(), braced)
+	return avatar.dive_left <= 0 and (_auto_prone == 0 or stance_motion == 0) and WeaponData.can_fire(weapon, avatar.low_profile(), braced)
 
 func aim_chance() -> float:
 	if not _supported():

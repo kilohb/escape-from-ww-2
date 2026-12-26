@@ -45,7 +45,7 @@ func run() -> void:
 		return _fail("Cannot open CSV: " + options.csv)
 	file.store_csv_line(["match", "seed", "brain_a", "brain_b", "attacker", "winner", "breakthrough",
 		"seconds", "first_fire_s", "deaths_a", "deaths_b", "down_a", "down_b", "stalls_a", "stalls_b",
-		"shots_a", "shots_b", "rescues", "attack", "defend", "attack_commander", "defend_commander", "throws", "peek_shots", "map", "approach", "smokes", "alarm", "flashes"])
+		"shots_a", "shots_b", "rescues", "attack", "defend", "attack_commander", "defend_commander", "throws", "peek_shots", "map", "approach", "smokes", "alarm", "flashes", "dives"])
 	var map := preload("res://ai/mirror_map.gd").new() if options.map == "mirror" else Battle.Village.new()
 	root.add_child(map)
 	await physics_frame
@@ -96,7 +96,7 @@ func run() -> void:
 			"%.2f" % game.first_fire if game.first_fire >= 0 else ""]
 		row.append_array(dead + down + stuck + shots + [game.rescues, formation.attack, formation.defend,
 			formation.attack_commander, formation.defend_commander, game.throws, game.peek_rounds, options.map,
-			map.approach if options.map == "village" else "", game.smoke_throws, int(game.alarm), game.flash_throws])
+			map.approach if options.map == "village" else "", game.smoke_throws, int(game.alarm), game.flash_throws, game.dives])
 		file.store_csv_line(PackedStringArray(row))
 		print("MATCH ", row)
 		game.queue_free()

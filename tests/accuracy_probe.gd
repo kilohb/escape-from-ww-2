@@ -6,7 +6,8 @@ class Target extends "res://field_unit.gd":
 	var contacts := 0
 	var heads := 0
 
-	func hit(head: bool, _credit: bool, _silent_kill := false, _armor_power := 1.0, _heavy := false, _ai_shot := false) -> String:
+	func hit(head: bool, _credit: bool, _silent_kill := false, _armor_power := 1.0, _heavy := false,
+			_ai_shot := false, _origin: Vector3 = position) -> String:
 		contacts += 1
 		heads += int(head)
 		return ""
@@ -74,6 +75,10 @@ func run() -> void:
 			guard.position = Vector3(2.9, 0, -4.4)
 			guard.avatar.rotation.y = -PI / 2
 		player.position = game.player.position
+		# Measure the normal gun with the camera already looking down the lane.
+		game.pointer_seen = true
+		var lane := guard.position - player.position
+		game.mouse = root.get_visible_rect().size * (Vector2(0.5, 0.5) + Vector2(lane.x, lane.z).normalized() * 0.25)
 		game._move_camera(1.0)
 		field._pose(guard, 0.0)
 		await physics_frame

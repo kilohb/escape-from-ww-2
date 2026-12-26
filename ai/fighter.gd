@@ -16,8 +16,6 @@ var smokes := 0
 var smoke_cd := 0.0
 var toss_left := 0.0
 var braced := false
-var suppressed_from := Vector3.ZERO
-var suppressed_age := INF
 var heard_from := Vector3.ZERO
 var heard_age := INF
 var casualty_age := INF
@@ -42,12 +40,12 @@ var shots := 0
 static func lookout_slot(command_gun: int, size: int) -> int:
 	if Guns.GUNS[command_gun].role != "sniper":
 		for i in size - 1:
-			if Guns.GUNS[LOADOUT[i]].role == "sniper":
+			if Guns.GUNS[LOADOUT[i % LOADOUT.size()]].role == "sniper":
 				return i + 1
 	return 0
 
-func deploy(commander_gun: int, random: RandomNumberGenerator, model = null) -> void:
-	weapon = commander_gun if slot == 0 else LOADOUT[slot - 1]
+func deploy(commander_gun: int, random: RandomNumberGenerator, model = null, friendly_side := 0) -> void:
+	weapon = commander_gun if slot == 0 else LOADOUT[(slot - 1) % LOADOUT.size()]
 	grenades = 2 if side == 0 else 1
 	smokes = int(side == 0 and (slot < 3 or Guns.GUNS[weapon].role == "lmg"))
 	flashes = int(side == 0 and slot < 3 and not model)
@@ -55,7 +53,7 @@ func deploy(commander_gun: int, random: RandomNumberGenerator, model = null) -> 
 	peek_out = random.randf_range(0.20, 0.24)
 	ammo = Guns.GUNS[weapon].mag
 	reserve = Guns.GUNS[weapon].reserve
-	setup("player" if model else ("ally" if side == 0 else "enemy"), int(slot < 2), model, random)
+	setup("player" if model else ("ally" if side == friendly_side else "enemy"), int(slot < 2), model, random)
 	add_child(nav)
 	avatar.rotation.y = -PI / 2 if side == 0 else PI / 2
 	avatar.set_weapon(Guns.GUNS[weapon].role)
@@ -92,7 +90,7 @@ func _peek(dt: float, request: bool, hide: bool) -> void:
 		exposure = 1.0
 
 func can_shoot() -> bool:
-	if condition != "ready" or nav.climb or avatar.treating or toss_left > 0 or reload_left > 0 or ammo <= 0 or fire_delay > 0:
+	if condition != "ready" or nav.climb or avatar.dive_left > 0 or avatar.treating or toss_left > 0 or reload_left > 0 or ammo <= 0 or fire_delay > 0:
 		return false
 	if phase in [Peek.RISE, Peek.LOWER] or (braced and crouched):
 		return false
@@ -111,11 +109,29 @@ func follow(dt: float, target: Vector3, firing: bool) -> void:
 	smoke_cd = maxf(0, smoke_cd - dt)
 	toss_left = maxf(0, toss_left - dt)
 	avatar.toss = toss_left / 0.32
+	if avatar.dive_left > 0:
+		nav.steer(position, 0.0)
+	if avatar.move_dive(self, dt):
+		phase = Peek.COVER
+		crouched = false
+		motion = 1.0
+		_pose(dt)
+		return
 	var active: bool = condition == "ready" and not avatar.treating and toss_left <= 0
 	var stance: String = intent.get("stance", "stand") if active else "stand"
 	if avatar.treating:
 		stance = "crouch"
 	var request: bool = active and braced and intent.get("peek", false)
+	var goal: Vector3 = intent.get("move_target", position)
+	# Pack for 0.6 s, move low, then rise into the new firing position.
+	if active and gun.role == "lmg" and position.y > 0 and goal.y == position.y:
+		if braced and fire_delay <= peek_in and position.distance_to(goal) > nav.target_desired_distance:
+			fire_delay = 2.9
+		if fire_delay > 2.3:
+			goal = position
+		if fire_delay > peek_in:
+			request = false
+			stance = "crouch"
 	var forced := braced and (suppression >= 0.65 or reload_left > 0 or (ammo == 0 and reserve > 0))
 	_peek(dt, request, forced or (not request and stance == "crouch"))
 	crouched = phase != Peek.FIRE and (forced or stance == "crouch" or request or phase != Peek.COVER)
@@ -127,7 +143,7 @@ func follow(dt: float, target: Vector3, firing: bool) -> void:
 		if nav.stalls > stalls:
 			aid_pos = position
 	else:
-		nav.steer(intent.get("move_target", position), speed * gun.get("speed", 1.0) if active else 0.0)
+		nav.steer(goal, speed * gun.get("speed", 1.0) if active else 0.0)
 	if nav.climb:
 		crouched = false
 		motion = 1.0

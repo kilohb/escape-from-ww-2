@@ -5,14 +5,14 @@ extends SceneTree
 const WeaponData := preload("res://weapon_data.gd")
 const N := 10000
 const SEED := 1939
-const CSV := "res://.godot/ttfh-alpha-02d.csv"
+const CSV := "res://.godot/ttfh-alpha-02g3.csv"
 const DISTANCES := [5, 10, 15, 20, 30, 45, 60]
 # Firing interval, magazine, reload, settle, range, armour power, speed, heat and motion loss.
 const SPECS := [
 	[0.65, 5, 1.6, 0.40, 52.0, 1.0, 0.95, 0.29, 0.60],
 	[0.275, 10, 2.0, 0.30, 48.0, 1.0, 0.96, 0.36, 0.50],
 	[0.095, 32, 1.8, 0.15, 30.0, 1.0, 0.97, 0.16, 0.35],
-	[0.72, 7, 2.2, 0.18, 22.0, 1.0, 0.96, 0.35, 0.25],
+	[0.72, 7, 2.2, 0.18, 16.0, 1.0, 0.96, 0.35, 0.25],
 	[0.75, 5, 2.2, 0.65, 85.0, 2.0, 0.95, 0.29, 0.90],
 	[0.08, 50, 3.6, 0.75, 55.0, 1.0, 0.85, 0.09, 0.75],
 	[0.17, 8, 1.3, 0.10, 25.0, 1.0, 1.0, 0.24, 0.15],
@@ -21,7 +21,7 @@ const ANCHORS := [
 	{5: 88, 10: 84, 20: 68, 30: 50, 45: 26, 60: 0},
 	{5: 82, 10: 75, 20: 54, 30: 34, 45: 14, 60: 0},
 	{5: 68, 10: 46, 20: 18, 30: 5, 45: 0},
-	{5: 74, 10: 56, 20: 18, 30: 0},
+	{5: 74, 10: 52, 12: 42.8, 16: 24.4, 20: 0},
 	{5: 82, 10: 84, 20: 86, 30: 88, 45: 80, 60: 66, 80: 46},
 	{5: 48, 10: 44, 20: 32, 30: 22, 45: 12},
 	{5: 74, 10: 54, 20: 22, 30: 0},
@@ -85,8 +85,8 @@ func run() -> void:
 	expect(means[0].standing[30] < means[2].standing[30], "Kar 98k faster from stop at 30 m")
 	expect(is_inf(means[2].standing[45]), "MP 40 cannot hit at 45 m")
 	expect(WeaponData.GUNS[0].heavy, "Kar 98k is lethal on an unarmoured body hit")
-	expect(WeaponData.GUNS[3].pellets == 7 and WeaponData.GUNS[3].pellet_spread == 0.075, "Shotgun pattern")
-	expect(is_equal_approx(volley_chance(3, 10, false, 0, false, false), 1 - pow(0.44, 7)), "10 m reticle estimates a full shell")
+	expect(WeaponData.GUNS[3].pellets == 7 and WeaponData.GUNS[3].pellet_spread == 0.16, "Shotgun pattern")
+	expect(is_equal_approx(volley_chance(3, 10, false, 0, false, false), 1 - pow(0.48, 7)), "10 m reticle estimates a full shell")
 	expect(WeaponData.settle_time(5, true) == 0.50, "Prone LMG settles in 0.50 s")
 	expect(WeaponData.settle_time(5, false, true) == 0.50, "Braced LMG settles in 0.50 s")
 	expect(absf(means[5].prone[20] - 0.67) < 0.02, "Prone MG 34 20 m TTFH near 0.67 s")

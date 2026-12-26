@@ -44,10 +44,17 @@ func fired(role: String, hit_steel: bool) -> void:
 		ping.start()
 
 func enemy_fire(at: Vector3) -> void:
+	_spatial(at, ENEMY)
+
+func grenade_landed(at: Vector3) -> void:
+	_spatial(at, steel.stream, 1.6)
+
+func _spatial(at: Vector3, clip: AudioStream, pitch := 1.0) -> void:
 	if not can_process():
 		return
 	var shot := AudioStreamPlayer3D.new()
-	shot.stream = ENEMY
+	shot.stream = clip
+	shot.pitch_scale = pitch
 	shot.volume_db = -6.0
 	shot.unit_size = 5.0
 	shot.max_db = -6.0

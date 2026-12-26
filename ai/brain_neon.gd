@@ -64,15 +64,12 @@ func decide(state: Dictionary) -> Dictionary:
 		elif scans.has(u.id):
 			intents[u.id] = scans[u.id]
 			continue
-		elif u.get("is_lookout", false) and (not pinned or u.braced) and state.held == 0 and (role == "sniper" or (not state.alarm and not target)):
-			dest = state.lookout_pos
-			peek = u.braced
-			if not target:
-				watch = _scan(u, state.remaining)
-		elif role == "lmg" and balcony != Vector3.ZERO and not u.is_lookout:
-			dest = balcony
-			balcony = Vector3.ZERO
-			watch = target.position if target else obj
+		elif (role == "lmg" and balcony != Vector3.ZERO and not u.is_lookout) or _sentry(state, u, target, pinned):
+			var post_watch := _overwatch(state, u, target)
+			dest = post_watch[0]
+			watch = post_watch[1]
+			if not u.is_lookout:
+				balcony = Vector3.ZERO
 			peek = u.braced
 		elif post.is_finite() and not anchor and not pinned:
 			dest = post

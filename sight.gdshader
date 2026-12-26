@@ -8,6 +8,7 @@ uniform float edge;
 uniform float nearby;
 uniform float sight_range;
 uniform vec4 houses[8]; // Ground centre and local X direction of each training house.
+uniform vec4 smokes[8]; // Ground centre, active radius, enabled.
 uniform vec2 half_size;
 
 void vertex() {
@@ -44,6 +45,20 @@ void fragment() {
 	for (int i = 0; i < houses.length(); i++) {
 		light = min(light, 1.0 - house_shadow(point, direction, houses[i]));
 	}
-	ALBEDO = vec3(0.006, 0.024, 0.037);
-	ALPHA = (1.0 - light) * 0.79;
+	for (int i = 0; i < smokes.length(); i++) {
+		vec4 smoke = smokes[i];
+		if (smoke.w == 0.0) {
+			break;
+		}
+		// A ray leaving the cloud casts a shadow beyond its far rim.
+		vec2 center = smoke.xy - feet;
+		float along = max(0.0, dot(center, direction));
+		float gap = length(center - direction * along) - smoke.z;
+		float beyond = smoothstep(smoke.z, smoke.z + 0.5, distance(point, smoke.xy));
+		if (d > along) {
+			light *= 1.0 - beyond * (1.0 - smoothstep(-0.3, 0.3, gap));
+		}
+	}
+	ALBEDO = vec3(0.18, 0.21, 0.24);
+	ALPHA = (1.0 - light) * 0.46;
 }

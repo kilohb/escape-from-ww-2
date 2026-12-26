@@ -22,6 +22,8 @@ func run() -> void:
 	root.add_child(game)
 	var arm = game.thrower
 	game.add_child(arm)
+	var warnings := []
+	arm.landed.connect(func(p): warnings.append(p if p in arm.live_grenades else Vector3.INF))
 	arm.burst.connect(game._burst)
 	arm.burst.connect(func(p, kind, credit): events.append([p, kind, credit]))
 	var effects := []
@@ -51,6 +53,7 @@ func run() -> void:
 			landed = t
 			y = shell.position.y
 			expect(arm.live_grenades == [rest], "AI gets predicted blast point on contact")
+			expect(warnings == [rest] and shell.get_child(0).scale.x > 1, "Frag metal cap glints at touchdown")
 			paused = true
 			await frames(80)
 			expect(events.is_empty() and shell.position.y == y, "Paused fuse and bounce")
@@ -65,8 +68,16 @@ func run() -> void:
 	var flash: Vector3 = arm.landing(origin, far, "flash")
 	expect(is_equal_approx(flash.x - origin.x, 13.5), "Flash stops at 13.5 m")
 	arm.launch(origin, far, "flash")
-	await frames(63)
-	expect(events.size() == 2 and events[1] == [flash, "flash", true] and arm.live_grenades.is_empty(), "Flash bursts on contact without a fuse")
+	landed = -1
+	for t in 100:
+		await physics_frame
+		if events.size() > 1:
+			expect(landed > 0 and absi(t - landed - 30) <= 1, "Flash fuse lasts 0.5 s after contact")
+			break
+		if landed == -1 and flash in arm.live_grenades:
+			landed = t
+			expect(warnings == [rest, flash] and arm.get_child(-1).get_child(0).scale.x > 1, "Flash gives the same visible warning")
+	expect(events.size() == 2 and events[1] == [flash, "flash", true] and arm.live_grenades.is_empty(), "Flash detonates once and clears its warning")
 	var smoke: Vector3 = arm.landing(origin, far, "smoke")
 	expect(is_equal_approx(smoke.x, 10.0), "Smoke reaches 18 m")
 	arm.launch(origin, far, "smoke", false)
@@ -81,7 +92,7 @@ func run() -> void:
 			expect(touch > 0 and absi(t - touch - 60) <= 1, "Smoke activates one second after landing")
 			break
 	expect(cloud and cloud.get_child_count() == 6 and cloud.scale.x >= 0.99, "Six low-poly puffs expand on bloom")
-	expect(events.size() == 2 and arm.live_grenades.is_empty(), "Smoke never explodes or signals a frag")
+	expect(events.size() == 2 and warnings == [rest, flash] and arm.live_grenades.is_empty(), "One warning per grenade, none for smoke")
 	expect(arm.smokes.size() == 1 and arm.smokes[0].position == smoke and arm.smokes[0].radius == 4.5, "Active smoke matches preview")
 	expect(arm.obscured(origin, far) and arm.obscured(smoke, origin), "Crossing or starting inside smoke blocks sight")
 	expect(not arm.obscured(origin, Vector3.ZERO) and not arm.obscured(origin + Vector3.UP * 5, far + Vector3.UP * 5), "Smoke beyond a target or below a ray is clear")
@@ -106,6 +117,8 @@ func run() -> void:
 	expect(clipped.x < 2.4 and clipped.y < 0.2, "High wall forces grenade down on near side")
 	clipped = arm.landing(origin, far, "smoke")
 	expect(clipped.x < 2.4 and clipped.y < 0.2, "Smoke falls on near side of a wall")
+	clipped = arm.landing(origin, far, "flash")
+	expect(clipped.x < 2.4 and clipped.y < 0.2, "Flash falls to the foot of a wall before arming")
 
 	var bare := soldier(-1, 0)
 	var light := soldier(-2, 0, 1)
@@ -140,7 +153,20 @@ func run() -> void:
 	expect(not game.safe_throw(p + Vector3.UP * 3.8, player, true), "Tower flash still reaches ground")
 	ally.position.z = -5.0
 	expect(not game.safe_throw(p, bare), "Defenders check own teammates too")
+	var close := soldier(0, -1.79)
+	var prone := soldier(-1.8, 0)
+	var outer := soldier(0, -3.5)
+	var diver := soldier(-2.25, 0)
+	diver.avatar.dive(Vector3.LEFT)
+	for u in [close, prone, outer, player]:
+		u.position.y = p.y
+		u.avatar.crawling = true
+		u.avatar.update_pose(0.3, Vector3.ZERO, false, false, 0)
+		u.sync_pose()
 	game._burst(p, "grenade", false)
+	expect(close.condition == "dead", "Prone cannot save a soldier inside 1.8 m")
+	for u in [prone, outer, diver]:
+		expect(u.condition == "stun" and u.time_left == 0.8 and u.suppression == 1, "Prone at 1.8–3.5 m takes stun and full pressure")
 	expect(bare.condition == "dead" and light.condition == "dead", "Lethal inner 2 m penetrates light armour")
 	expect(heavy.condition == "ready" and heavy.vest_hits_left == 1, "Heavy armour expends two layers")
 	expect(edge.condition == "down" and edge.suppression == 1, "Outer limit downs and fully suppresses")
@@ -149,9 +175,27 @@ func run() -> void:
 	expect(hidden.condition == "ready" and hidden.suppression == 0, "Wall stops blast")
 	edge.tick(30.1)
 	expect(game.exp == 0 and edge.condition == "dead", "AI explosion grants no player EXP, including bleed-out")
-	ally.position = player.position + Vector3.LEFT
+	game._burst(p, "flash", false)
+	expect(hidden.condition == "ready", "Wall stops a flash within 4.1 m")
+	game._burst(player.position + Vector3.LEFT * 4.11, "flash", false)
+	expect(player.condition == "ready", "Escaping the flash radius prevents stun")
+	game._burst(player.position + Vector3.LEFT * 2.5, "flash", false)
+	expect(player.condition == "stun" and player.time_left == 0.75, "Outer flash halves prone player stun")
+	player.tick(0.75)
+	ally.position = player.position + Vector3.LEFT * 3
+	ally.avatar.crawling = true
+	ally.avatar.update_pose(0.3, Vector3.ZERO, false, false, 0)
 	game._burst(player.position, "flash", false)
-	expect(player.condition == "stun" and ally.condition == "stun", "Flash affects player and ally alike")
+	expect(player.time_left == 1.5 and ally.time_left == 2.5, "Close flash gives no prone relief, AI always takes 2.5 s")
+	player.tick(1.5)
+	player.avatar.crawling = false
+	game._burst(player.position + Vector3.LEFT * 4.1, "flash", false)
+	expect(player.time_left == 1.5, "Standing player takes full stun at 4.1 m")
+	player.tick(1.5)
+	player.avatar.update_pose(0.3, Vector3.ZERO, false, false, 0)
+	player.avatar.dive(Vector3.RIGHT)
+	game._burst(player.position + Vector3.LEFT * 3, "flash", false)
+	expect(player.time_left == 0.75, "Diving player resists the outer flash before settling prone")
 	game._burst(player.position + Vector3.UP * 0.11, "grenade", false)
 	expect(player.condition == "dead", "AI blast hits the player")
 	print("THROW CHECK  %d/%d" % [count - problems.size(), count])

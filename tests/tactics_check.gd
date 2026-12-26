@@ -220,13 +220,16 @@ func grenades(a: Battle.Fighter, target: Battle.Fighter) -> void:
 	game._throw(a, target.position)
 	expect(a.grenades == 1 and a.grenade_cd == 6 and game.throws == 1, "Astra throws once and observes cooldown")
 	await frames(57)
+	expect(game.thrower.live_grenades.size() == 1, "Grenade lands before soldiers react")
+	game.advance(0.25, false)
 	expect(game.snapshot(1).live_grenades.size() == 1, "A landed grenade appears in both snapshots")
 	game._decide(1)
 	expect(not target.intent.has("fire_target") and target.intent.move_target.distance_to(target.position) > 4.0, "Astra breaks contact to dodge")
 	for i in 70:
 		target.follow(STEP, target.position, false)
 		await physics_frame
-	expect(game.thrower.live_grenades.is_empty() and target.condition == "ready", "A real dodge escapes the explosion")
+	expect(game.thrower.live_grenades.is_empty() and target.condition in ["ready", "stun"]
+		and target.position.distance_to(Vector3(5, 0, 0)) > 1.8, "Dive or sidestep clears the lethal core")
 	for i in 360:
 		a.follow(STEP, a.position, false)
 	game._throw(a, Vector3(5, 0, 0))

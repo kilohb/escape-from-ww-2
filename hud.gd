@@ -9,6 +9,8 @@ const DANGER := Color("ff976d")
 const SHADOW := Color("101912d4")
 const ITEMS := {"medkit": "急救包", "grenade": "手榴彈", "smoke": "煙霧彈"}
 const ROUTE := -1
+const JOIN_ATTACK := -2
+const JOIN_DEFEND := -3
 const ROUTES := {"random": "隨機", "west": "西路", "north": "北路", "south": "南路", "split": "雙路夾擊"}
 const LEVELS := ["簡單", "普通", "困難"]
 const RIFLE := [
@@ -92,7 +94,7 @@ func _draw() -> void:
 		if game.long_range and not game.shots:
 			msg = "10 – 35 m    ·    按 5 停穩再貼邊"
 		_label(0, y-33, msg, 21, LIGHT, heavy, size.x, HORIZONTAL_ALIGNMENT_CENTER)
-	if f and (f.me.condition != "ready" or f.vaulting):
+	if game.avatar.dive_left > 0 or (f and (f.me.condition != "ready" or f.vaulting)):
 		return
 	if f and f.equipped:
 		_item_cursor(f)
@@ -117,7 +119,8 @@ func battle_buttons() -> Array:
 			[KEY_EQUAL, Rect2(x+153, 81, 76, 34), "%dv%d  ▾" % [game.formation.attack, game.formation.defend], LIGHT],
 			[KEY_BACKSLASH, Rect2(x+235, 81, 42, 34), "⇄", GOLD],
 			[KEY_BRACKETRIGHT, Rect2(x+283, 81, 139, 34), "守: %s  ▾" % game.lineup[1], DANGER],
-			[KEY_TAB, Rect2(right-328, 20, 112, 46), "▶  落場", MINT],
+			[JOIN_ATTACK, Rect2(right-448, 20, 112, 46), "▶ 攻方落場", MINT],
+			[JOIN_DEFEND, Rect2(right-328, 20, 112, 46), "▶ 守方落場", DANGER],
 			[KEY_T, Rect2(right-208, 20, 100, 46), "↻  重開", GOLD],
 			[KEY_F9, Rect2(right-100, 20, 100, 46), "←  返回", LIGHT]]
 		if not game.mirrored:
@@ -131,8 +134,8 @@ func battle_buttons() -> Array:
 
 func _button(key: int, rect: Rect2, title: String, accent: Color) -> void:
 	var hover := rect.has_point(game.mouse)
-	var primary: bool = key == KEY_TAB and game.spectating
-	var bg := MINT if primary else PANEL.lerp(accent, 0.08)
+	var primary := key == JOIN_ATTACK or key == JOIN_DEFEND
+	var bg := accent if primary else PANEL.lerp(accent, 0.08)
 	button_frame.bg_color = bg.lightened(0.21) if hover else bg
 	button_frame.border_color = accent if hover else Color(accent, 0.48)
 	draw_style_box(button_frame, rect)
@@ -146,15 +149,17 @@ func _button(key: int, rect: Rect2, title: String, accent: Color) -> void:
 
 func _battle(f) -> void:
 	var x := size.x / 2
+	var defending: bool = not game.spectating and game.player_side == 1
 	if game.spectating or f.winner >= 0 or not game.observing or game.mouse.y > 126 or absf(game.mouse.x - x) > 258:
 		_card(x-215, 20, 430, 102 if game.spectating else 84)
-		_label(x-194,55,"突破    %d" % f.strength[0],22,MINT,heavy)
+		_label(x-194,55,"突破    %d" % f.strength[0],22,DANGER if defending else MINT,heavy)
 		_label(x-50,56,"%02d" % ceili(f.remaining),31,LIGHT,narrow,100,HORIZONTAL_ALIGNMENT_CENTER)
-		_label(x+84,55,"%d    防守" % f.strength[1],22,DANGER,heavy,110,HORIZONTAL_ALIGNMENT_RIGHT)
+		_label(x+84,55,"%d    防守" % f.strength[1],22,MINT if defending else DANGER,heavy,110,HORIZONTAL_ALIGNMENT_RIGHT)
 		draw_rect(Rect2(x-215,70,430 * minf(1,f.held / f.HOLD),4),GOLD)
 		draw_rect(Rect2(x-215,74,430,1), Color(MUTED,0.3))
 		if not game.spectating:
-			_label(x-215,95,"攻: %s    vs    守: %s" % game.lineup,16,LIGHT,heavy,430,HORIZONTAL_ALIGNMENT_CENTER)
+			var matchup := "攻: %s    vs    守: %s" % game.lineup
+			_label(x-215,95,matchup + ("    ·    你守" if defending else "    ·    你攻"),16,LIGHT,heavy,430,HORIZONTAL_ALIGNMENT_CENTER)
 	for button in battle_buttons():
 		_button(button[0], button[1], button[2], button[3])
 	if f.winner >= 0:
@@ -263,18 +268,19 @@ func _field_status(f) -> void:
 	_label(x,y,"盔  %d     甲  %d" % [me.helmet,me.vest],21,LIGHT,heavy)
 	var status := "餘 %d 層" % (me.vest_hits_left + 1) if me.vest else "無甲"
 	_label(x+155,y,status,18,MINT if me.vest == 2 else GOLD,heavy)
+	if me.condition == "ready" and (me.braced if game.village else game.braced):
+		var p := Vector2(x + 230, y - 10)
+		draw_polyline(PackedVector2Array([p+Vector2(-7,-7),p+Vector2(7,-7),p+Vector2(7,3),
+			p+Vector2(0,9),p+Vector2(-7,3),p+Vector2(-7,-7)]),MINT,2,true)
+		_label(p.x+15,y,"掩體",18,MINT,heavy)
 	_label(size.x-349,y,"EXP  %d      RP  %d" % [f.exp,f.rp],25,GOLD,narrow,309,HORIZONTAL_ALIGNMENT_RIGHT)
 	match me.condition:
 		"dead":
 			_center_note("陣亡    ·    按 T 重試", DANGER)
 		"down":
+			_center_note(_wound_note(f), MINT if f.medic_time > 0 else DANGER)
 			if f.medic_time > 0:
-				_center_note("救護兵急救中    ·    保持原位", MINT)
 				draw_rect(Rect2(size.x/2-100,size.y-84,200*f.medic_time/(1.5 if game.village else 2.0),4),MINT)
-			elif game.village:
-				_center_note("重傷    %d s    ·    已呼救    ·    WASD 爬去掩體" % ceili(me.time_left), DANGER)
-			else:
-				_center_note("重傷    %d s    ·    WASD 爬向救護兵    ·    T 重試" % ceili(me.time_left), DANGER)
 		"stun":
 			_center_note("暈眩    %.1f s" % me.time_left, GOLD)
 		_:
@@ -291,6 +297,20 @@ func _field_status(f) -> void:
 				_center_note(f.notice, LIGHT)
 			elif not game.observing:
 				_nearby_hint(f)
+
+func _wound_note(f) -> String:
+	if f.medic_time > 0:
+		return "救護兵急救中    ·    保持原位"
+	var timer := "重傷    %d s    ·    " % ceili(f.me.time_left)
+	if not game.village:
+		return timer + "WASD 爬向救護兵    ·    T 重試"
+	var sheltered: bool = f.aid_sheltered
+	if not sheltered and f.me.suppressed_age <= f.THREAT_WINDOW:
+		return timer + "火線暴露，繼續爬入掩體"
+	if f.me.velocity.is_zero_approx() and f.units.any(func(u):
+			return u.team == "ally" and u.condition == "ready" and u.kits and u.intent.get("move_target") == f.me.position):
+		return timer + ("已入掩體，" if sheltered else "") + "隊友過緊嚟"
+	return timer + ("已入掩體，等待救援" if sheltered else "已呼救    ·    WASD 爬去掩體")
 
 func _nearby_hint(f) -> void:
 	for unit in f.units:
@@ -425,10 +445,14 @@ func _item_cursor(f) -> void:
 		_cross(pos, MINT, 8)
 	else:
 		var landing: Vector2 = game.camera.unproject_position(f.target_point)
+		var hand: Vector2 = game.camera.unproject_position(game.origin)
+		var blocked: bool = f.throw_blocked
+		var ink := Color("ff5148") if blocked else (LIGHT if f.kit == "smoke" else GOLD)
+		draw_line(hand.move_toward(landing, 20), landing, Color(ink, 0.88 if blocked else 0.5), 1.6, true)
 		draw_circle(landing,5,SHADOW)
-		draw_circle(landing,3,LIGHT if f.kit == "smoke" else GOLD)
+		draw_circle(landing,3,ink)
 		draw_circle(pos,4,SHADOW)
-		draw_circle(pos,2.5,LIGHT)
+		draw_circle(pos,2.5,ink if blocked else LIGHT)
 
 func _reticle() -> void:
 	var cam: Camera3D = game.camera
@@ -489,7 +513,7 @@ func _overlay() -> void:
 			return
 		_label(x+31,y+92,"村莊爭奪暫停" if game.village else "訓練暫停",35,LIGHT,heavy)
 		var lines := [
-			["WASD  Shift  Ctrl  X","跑步、按住慢行、按住蹲低、切換匍匐"],
+			["WASD  Shift  Ctrl  X","跑步、慢行、蹲低、切換趴姿／跑動飛撲"],
 			["1–7     F5 狙擊","Kar  G43  MP40  M1897  狙擊  MG34  P08"],
 			["左鍵    R","射擊、手動換彈。MG 34 按住自動趴射"],
 			["滑鼠貼邊","狙擊槍停穩 0.65 秒後滑鏡，離邊鎖定位置"],
@@ -508,7 +532,7 @@ func _overlay() -> void:
 			lines[5] = ["V    Space","近戰、翻欄或爬上廢墟，按住爬梯"]
 			lines[8] = ["進攻","據點圈內連續 %d 秒有更多可戰鬥士兵" % game.field.HOLD]
 			lines[9] = ["防守","阻止攻方突破 %d 秒，或令攻方失去戰力" % game.field.LIMIT]
-			lines.insert(5, ["觀戰頂部按鈕", "切換大腦、人數、進攻路線同地圖"])
+			lines.insert(5, ["觀戰頂部按鈕", "揀攻方或守方落場，切換大腦、人數、路線同地圖"])
 		for i in lines.size():
 			_label(x+33,y+130+i*32,lines[i][0],19,GOLD,heavy)
 			_label(x+226,y+130+i*32,lines[i][1],19,LIGHT,face)

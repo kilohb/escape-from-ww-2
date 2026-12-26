@@ -10,6 +10,7 @@ const HEAD_RADIUS := 0.3036
 const PRONE_HEAD_RADIUS := 0.22
 const BODY_RADIUS := 0.3162
 signal died
+signal threatened(origin: Vector3)
 var avatar
 var team: String
 var condition := "ready"
@@ -23,6 +24,8 @@ var alert := false
 var fire_delay := 0.0
 var muzzle_kick := 0.0
 var suppression := 0.0
+var suppressed_from := Vector3.ZERO
+var suppressed_age := INF
 var player_credit := false
 var _head := CollisionShape3D.new()
 var _body := CollisionShape3D.new()
@@ -84,7 +87,14 @@ func aim_depth(contact: Dictionary, ray: Vector3) -> Vector3:
 	var radius: float = _head.shape.radius if contact.shape == 0 else _body.shape.radius
 	return contact.position - ray * contact.normal.dot(ray) * radius
 
+func suppress(origin: Vector3, amount: float) -> void:
+	suppressed_from = origin
+	suppressed_age = 0.0
+	suppression = minf(1.0, suppression + amount)
+	threatened.emit(origin)
+
 func tick(dt: float) -> void:
+	suppressed_age += dt
 	suppression = maxf(0, suppression - dt * 0.24)
 	grace = maxf(0, grace - dt)
 	fire_delay = preload("res://weapon_data.gd").cooldown_step(fire_delay, dt)
@@ -106,6 +116,7 @@ func _state(next: String, duration := 0.0) -> void:
 	elif team != "player":
 		collision_layer = NPC if next == "ready" else PRONE
 	if next != "ready":
+		avatar.stop_dive()
 		avatar.treating = false
 		velocity = Vector3.ZERO
 
@@ -117,11 +128,14 @@ func down(credit: bool) -> void:
 	player_credit = credit
 	grace = 0.50
 	_state("down", 30.0)
+	threatened.emit(position)
 
-func _die() -> void:
+func _die(silent := false) -> void:
 	if condition == "dead":
 		return
 	_state("dead")
+	if not silent:
+		threatened.emit(position)
 	died.emit()
 
 func revive() -> bool:
@@ -142,12 +156,15 @@ func pellet_contact(struck: Array) -> void:
 		struck.append(self)
 
 # Damage belongs to a hit, kill credit belongs to the single transition to dead.
-func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, heavy := false, ai_shot := false) -> String:
+func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, heavy := false,
+		ai_shot := false, origin: Vector3 = position) -> String:
 	if condition == "dead" or grace > 0:
 		return ""
+	if not silent_kill:
+		threatened.emit(origin)
 	player_credit = credit
 	if condition == "down" or silent_kill:
-		_die()
+		_die(silent_kill)
 		return "擊殺"
 	if head and helmet > 0:
 		helmet -= 1
@@ -158,7 +175,7 @@ func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, hea
 		down(credit)
 		return "爆頭　重傷"
 	if head or vest == 0:
-		var wound_chance := 0.55 if ai_shot and team != "player" else 0.30
+		var wound_chance := 0.50 if team == "player" else (0.55 if ai_shot else 0.30)
 		if not head and not heavy and rng.randf() < wound_chance:
 			down(credit)
 			return "重傷"

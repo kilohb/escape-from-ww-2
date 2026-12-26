@@ -28,6 +28,9 @@ var patients: Array[Soldier] = []
 var aid_held := false
 var medic_time := 0.0
 var target_point := Vector3.ZERO
+var throw_blocked: bool:
+	get:
+		return stock[kit] == 0 or game.cooldown > 0 or (kit == "grenade" and not safe_throw(target_point, me))
 var thrower := Throw.new()
 var melee_pending := false
 var started := false
@@ -47,13 +50,18 @@ var _grip := Vector3.ZERO
 var _passage := PhysicsShapeQueryParameters3D.new()
 var _clearance := BoxShape3D.new()
 
+func _start_thrower() -> void:
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(thrower)
+	thrower.burst.connect(_burst)
+	if game:
+		thrower.landed.connect(game.sounds.grenade_landed)
+
 func setup(controller, armor: int, mode: int) -> void:
 	game = controller
 	level = armor
 	difficulty = mode
-	process_mode = Node.PROCESS_MODE_PAUSABLE
-	add_child(thrower)
-	thrower.burst.connect(_burst)
+	_start_thrower()
 	me = Soldier.new()
 	add_child(me)
 	me.position = game.player.position
@@ -263,7 +271,7 @@ func interact(dt: float) -> void:
 	me.velocity = game.player.velocity
 	me.sync_pose()
 	patients.clear()
-	if me.condition != "ready" or vaulting:
+	if me.condition != "ready" or vaulting or game.avatar.dive_left > 0:
 		return
 	for unit in units:
 		if unit.condition == "down" and _reachable(unit, AID_RADIUS):
@@ -290,7 +298,7 @@ func interact(dt: float) -> void:
 	if kit == "medkit":
 		_treat(dt)
 	elif game.tapped:
-		if kit == "grenade" and not safe_throw(target_point, me):
+		if throw_blocked:
 			say("落點 4 米內有友軍", 0.9)
 			return
 		thrower.launch(game.origin, desired, kit)
@@ -408,7 +416,7 @@ func _melee() -> void:
 func _strike(unit: Soldier, head: bool, silent := false, armor_power := 1.0, heavy := false) -> void:
 	if unit.team != "enemy":
 		return
-	var result := unit.hit(head, true, silent, armor_power, heavy)
+	var result := unit.hit(head, true, silent, armor_power, heavy, false, game.origin)
 	if result == "":
 		return
 	game.hit_time = 0.18
@@ -513,17 +521,22 @@ func _burst(point: Vector3, kind: String, credit := true) -> void:
 	for unit in units + [me]:
 		if not unit or unit.condition == "dead":
 			continue
-		var distance := point.distance_to(unit.position)
+		var distance := Throw.blast_distance(point - unit.position)
 		if distance > (Throw.FLASH_RADIUS if flash else Throw.FRAG_RADIUS):
 			continue
 		if not _clear(point, unit.avatar.body_center()):
 			continue
 		if flash:
-			unit.stun(2.5)
+			var duration := 2.5
+			if unit == me:
+				duration = 0.75 if distance >= 2.5 and unit.avatar.low_profile() else 1.5
+			unit.stun(duration)
 		else:
-			unit.suppression = 1.0
+			unit.suppress(point, 1.0)
 			var credited: bool = credit and unit.team == "enemy"
-			if distance <= 2.0:
+			if distance >= 1.8 and unit.avatar.low_profile():
+				unit.stun(0.8)
+			elif distance <= 2.0:
 				unit.hit(false, credited, false, 2.0, true)
 			elif unit.condition != "down":
 				unit.down(credited)

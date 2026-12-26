@@ -142,7 +142,7 @@ func run() -> void:
 			target.grace = 0
 			target.hit(false, false, false, 1.0, false, true)
 			downs += int(target.condition == "down")
-		var expected := 300 if target == f.me else 550
+		var expected := 500 if target == f.me else 550
 		expect(absi(downs - expected) <= 45, "AI torso shots on bare %s down %d/1000" % [target.team, downs])
 	print("NO HP CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()

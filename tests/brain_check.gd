@@ -355,6 +355,8 @@ func check_awareness(b, s: Dictionary) -> void:
 		u.is_lookout = u.id == 4
 	var orders: Dictionary = b.decide(s)
 	expect(orders[4].move_target == s.lookout_pos and orders[3].move_target == s.ruin_pos, "A sound cannot stop soldiers heading for their posts")
+	expect(orders[4].watch_target == s.alarm_pos and orders[3].watch_target == s.alarm_pos,
+		"Both high posts face the report without leaving the western wall")
 	expect(s.squad.slice(0, 3).all(func(u):
 		var intent: Dictionary = orders[u.id]
 		return intent.move_target == u.position and intent.stance == "crouch" and intent.get("watch_target") == noise and intent.throw_target == null
@@ -369,9 +371,23 @@ func check_awareness(b, s: Dictionary) -> void:
 	expect(orders.values().all(func(intent): return intent.throw_target == null), "No grenades from a squad report alone")
 	s.alarm_age = 8.1
 	s.squad[4].position = s.lookout_pos
-	var watch: Vector3 = b.decide(s)[4].watch_target
-	s.remaining -= 0.6
-	expect(watch != s.lookout_pos and b.decide(s)[4].watch_target != watch, "Lookout keeps scanning after the alarm")
+	var west: Dictionary = b.decide(s)[4]
+	s.remaining -= 3.4
+	expect(west.move_target == s.lookout_pos and b.decide(s)[4].watch_target == west.watch_target,
+		"Lookout stops to observe after a stale alarm")
+	s.remaining -= 1.0
+	var north: Dictionary = b.decide(s)[4]
+	s.remaining -= 4.2
+	var south: Dictionary = b.decide(s)[4]
+	expect(north.move_target.z < west.move_target.z and north.watch_target.z < west.watch_target.z
+		and south.move_target.z > west.move_target.z and south.watch_target.z > west.watch_target.z, "Lookout walks and changes sector")
+	var enemy := {"id": 9, "position": Vector3(7, 0, -14), "condition": "ready", "in_cover": false}
+	for soldier in s.squad.slice(3):
+		soldier.contacts = [enemy]
+		soldier.visible = [9]
+	orders = b.decide(s)
+	expect(orders[3].watch_target == enemy.position and orders[4].watch_target == enemy.position
+		and orders[4].move_target == s.squad[4].position, "Personal contact interrupts patrol and overrides the report")
 	var rifle: Dictionary = s.squad[0]
 	s.squad = [rifle]
 	rifle.contacts = [{"position": rifle.position + Vector3.LEFT * 3, "id": 9, "condition": "ready", "in_cover": false}]

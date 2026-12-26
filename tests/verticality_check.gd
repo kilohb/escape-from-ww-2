@@ -41,6 +41,8 @@ func run() -> void:
 	key(KEY_SPACE, true)
 	await frames(43)
 	expect(battle.vaulting and game.avatar.climbing and not game.avatar._gun.visible, "Climbing stows the weapon")
+	tap(KEY_X)
+	expect(game.avatar.dive_left == 0 and not game.avatar.crawling, "Cannot dive during a climb")
 	expect(game.player.position.y > 0.7 and game.player.position.y < 1.2, "Rung speed near 1.8 m/s")
 	expect(battle.me._head.global_position.y > 2.0 and battle.me.collision_layer == battle.me.PLAYER, "Hit volume follows the climber")
 	shoot(true)
@@ -61,6 +63,7 @@ func run() -> void:
 	await frames(172)
 	key(KEY_SPACE, false)
 	expect(game.player.position.y >= 3.4 and game.player.position == game.marker.position and not battle.vaulting, "Step onto tower")
+	expect(not game.avatar.can_dive(game.player), "Tower does not permit a dive")
 	expect(battle.vault_hint == "按住 Space 爬落", "Descend prompt")
 	var top: Vector3 = game.player.position
 	key(KEY_S, true)
@@ -111,10 +114,9 @@ func crossfire(post: Vector3, enemy: Battle.Fighter) -> void:
 		await frames(3)
 		if upstairs:
 			var lead := road + Vector3.BACK * 1.2
-			point(lead)
-			await frames(2)
+			await track(lead)
 			expect(game.aim.distance_to(lead) < 0.05 and game.endpoint.distance_to(lead) < 0.05, "Off-target shot reaches the road from %s" % post)
-		point(enemy.avatar.body_center() if upstairs else enemy.avatar.head_center())
+		await track(enemy.avatar.body_center() if upstairs else enemy.avatar.head_center())
 		await frames(55)
 		expect(enemy.visible and battle._sees(enemy, battle.me), "Two-way visibility at %s" % post)
 		expect(game.braced if upstairs else Battle.Guns.braced(enemy), "Upper rail supports the gun")
@@ -132,14 +134,15 @@ func crossfire(post: Vector3, enemy: Battle.Fighter) -> void:
 		expect(enemy.condition != "ready", "Live fire reaches %s" % enemy.position)
 	await frames(40)
 	tap(KEY_Q if battle.kit == "medkit" else KEY_E)
-	point(post)
-	await frames(2)
+	await track(post)
 	var preview := battle.target_point
 	expect(preview.distance_to(post + Vector3.UP * 0.11) < 0.05, "Deck throw at %s previewed at %s" % [post, preview])
 	shoot(true)
 	shoot(false)
 	await frames(90)
-	expect(battle.thrower.live_grenades.has(preview), "Actual throw lands at the elevated preview")
+	var landed := battle.thrower.live_grenades
+	expect(landed.size() == 1 and landed[0].distance_to(preview) < 0.001,
+		"Elevated throw matches preview %s within a millimetre, landed %s" % [preview, landed])
 
 func panorama() -> void:
 	if DisplayServer.get_name() == "headless":

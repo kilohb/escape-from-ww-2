@@ -45,8 +45,7 @@ func run() -> void:
 	expect(game.listener.is_current(), "Listener is attached to soldier")
 	for voice in [s.rifle, s.smg, s.bolt, s.dry, s.rifle_reload, s.mag_reload, s.steel]:
 		expect(voice.stream.get_length() > 0.1 and not voice.playing, "Loaded and quiet on spawn")
-	point(game.props.plates[2].global_position)
-	await frames(2)
+	await track(game.props.plates[2].global_position)
 	shoot(true)
 	shoot(false)
 	await frames(3)
@@ -115,6 +114,13 @@ func run() -> void:
 	expect(far.y > 0.005 and far.y < right.y * 0.8, "Distant enemy is quieter")
 	await frames(87)
 	expect(s.find_children("*", "AudioStreamPlayer3D", false, false).is_empty(), "Enemy voices cleaned up")
+	await isolate()
+	game.switch_mode(true)
+	game.field.thrower.launch(pos, game.player.position + Vector3.RIGHT * 3, "flash")
+	await game.field.thrower.landed
+	await frames(12)
+	var ping := peaks()
+	expect(ping.y > 0.01 and ping.y > ping.x, "Landing ping audible to the right before the flash")
 	expect(loudest < 1.0, "No clipped samples in this run")
 	var previous := rounds
 	game._tracer(pos + Vector3.RIGHT * 12.0, PackedVector3Array([pos]), false, false)

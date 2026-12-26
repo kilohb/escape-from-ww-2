@@ -82,18 +82,39 @@ func run() -> void:
 		if game._sees(watch, a):
 			far = true
 			break
-	expect(far and not game._sees(a, watch), "Exposed lookout alone sees beyond 45 metres")
+	expect(far and not game._sees(a, watch), "Exposed lookout outranges ordinary soldiers")
 	watch.crouched = true
 	watch._pose(0.4)
 	expect(not game._sees(watch, a), "Hiding removes lookout range")
 	game.free()
 	deploy(map, "west")
+	game._decide(0)
+	for slot in [3, 4]:
+		var post: Vector3 = game.fighters[slot].intent.move_target
+		var path := NavigationServer3D.map_get_path(map.region.get_navigation_map(), game.fighters[slot].position, post, true)
+		var road := Vector3(-6, 1.35, 4 if slot == 3 else 8.5)
+		expect(not path.is_empty() and path[-1].distance_to(post) < 0.3 and game._clear(post + Vector3.UP * 1.45, road),
+			"West support has navigable ground and a clear lane from %s" % post)
 	game.brains = [preload("res://ai/brain_base.gd").new(), preload("res://ai/brain_neon.gd").new()]
 	await check_posts(game.fighters[10], game.fighters[9])
 	game.free()
-	deploy(map, "west")
-	await relay()
+	# Pre-stationed agents have never been given a ground navigation target.
+	deploy(map, "north")
+	game.brains[0] = preload("res://ai/brain_base.gd").new()
+	watch = game.fighters[10]
+	gunner = game.fighters[9]
+	game.set_physics_process(true)
+	await frames(330)
+	expect(watch.position.z < map.lookout_pos.z - 0.45 and watch.nav.stalls == 0, "Tower patrol starts without a ground path")
+	gunner.suppress(Vector3(7, 1, -24), 0.1)
+	await frames(108)
+	expect(gunner.position.distance_to(Vector3(9.63, 1.6, -2.45)) < 0.43 and gunner.nav.stalls == 0,
+		"Pre-stationed gunner switches walls before a jam replan")
 	game.free()
+	for injured in [false, true]:
+		deploy(map, "west")
+		await relay(injured)
+		game.free()
 	deploy(map, "south")
 	await smoke()
 	game.free()
@@ -110,6 +131,8 @@ func run() -> void:
 	var mirror := preload("res://ai/mirror_map.gd").new()
 	root.add_child(mirror)
 	deploy(mirror, "north")
+	game.commanders[1].suppress(Vector3.LEFT, 0.5)
+	expect(not game.alarm, "No village alarm on the mirror map")
 	state = game.snapshot(1)
 	expect(game.snapshot(0).attack_axis == Vector3.LEFT and state.lookout_pos == Vector3.ZERO and state.patrol_points.is_empty()
 		and not state.squad.any(func(u): return u.is_lookout),
@@ -119,6 +142,9 @@ func run() -> void:
 
 func check_posts(watch: Battle.Fighter, gunner: Battle.Fighter) -> void:
 	# Re-enter from the ground while a nearby shot competes for attention.
+	for u in game.fighters:
+		if u.side == 0:
+			place(u, 44, 34 + u.slot * 1.5)
 	place(watch, game.map.ladder.x, game.map.ladder.z + 1)
 	place(gunner, game.map.ledge.x, game.map.ledge.z + 1)
 	for u in [watch, gunner]:
@@ -150,15 +176,43 @@ func check_posts(watch: Battle.Fighter, gunner: Battle.Fighter) -> void:
 	expect(watch.intent.move_target == game.map.lookout_pos, "Duck behind the rail instead of descending toward a grenade below")
 	game.thrower.live_grenades.clear()
 	watch.suppression = 0.0
+	game.set_physics_process(true)
+	for direction in [-1, 1]:
+		await frames(270)
+		var offset: Vector3 = watch.position - game.map.TOWER
+		expect(offset.z * direction > 0.45 and offset.x < 0 and (direction < 0 or offset.x < -0.7)
+			and watch.position.distance_to(game.map.lookout_pos) < 2.1 and watch.braced and watch.nav.stalls == 0,
+			"Lookout steps along the rail clear of the ladder, offset %s" % offset)
+	game.alarm = true
+	for sector in [Vector3(5, 0, 8), Vector3(7, 0, -10), Vector3(-20, 0, 0)]:
+		game.alarm_pos = sector
+		game.alarm_age = 0
+		game._decide(1)
+		var old: Vector3 = gunner.position
+		await frames(24)
+		expect(gunner.position == old and gunner.crouched and not gunner.can_shoot(), "Pack MG under cover before moving")
+		await frames(144)
+		expect(not gunner.can_shoot(), "No MG fire after 2.8 s of changing walls")
+		await frames(12)
+		expect(gunner.can_shoot(), "MG redeployed by 3 s")
+		var goal: Vector3 = game.map.ruin_pos
+		if sector.z != 0:
+			goal = Vector3(9.53, 1.6, 0.9) if sector.z > 0 else Vector3(9.63, 1.6, -2.45)
+		expect(gunner.position.distance_to(goal) < 0.43 and gunner.braced and gunner.nav.stalls == 0
+			and gunner.facing(sector) and watch.facing(sector), "Both posts turn to %s, gunner at %s" % [sector, gunner.position])
+		if sector.z != 0:
+			var bore: Vector3 = gunner.position + Vector3.UP * gunner.avatar.bore_height(gunner.crouched)
+			expect(game._clear(bore, sector + Vector3.UP * 1.2), "Gunner has a clear shot from %s to %s" % [bore, sector])
+	game.set_physics_process(false)
 
-func relay() -> void:
+func relay(injured: bool) -> void:
 	var a: Battle.Fighter = game.commanders[0]
 	var b: Battle.Fighter = game.commanders[1]
 	var c: Battle.Fighter = game.fighters[7]
 	var flank: Battle.Fighter = game.fighters[1]
 	for u in game.fighters:
 		if u not in [a, b, c, flank]:
-			u._die()
+			place(u, 40 if u.side else -40, 12 + u.slot * 2)
 	place(flank, -46)
 	place(a, -5, -1)
 	place(b, 5)
@@ -168,20 +222,25 @@ func relay() -> void:
 	expect(state.squad[0].contacts[0].id == a.id and state.squad[1].contacts.is_empty()
 		and state.enemies.is_empty() and state.last_seen.is_empty(), "One witness, no shared target")
 	game.advance(0.9, false)
-	b.down(false)
-	game.advance(0.2, false)
-	expect(not game.alarm and game.snapshot(1).last_seen.is_empty(), "Downed spotter cannot finish a relay")
-	b.revive()
-	game.snapshot(1)
-	game.advance(0.3, false)
-	place(c, 3)
-	game.snapshot(1)
-	b._die()
-	game.advance(0.99, false)
-	expect(not game.alarm and game.snapshot(1).last_seen.is_empty(), "Dead witness cannot finish a second observer's relay")
+	if injured:
+		b.down(false)
+		expect(game.alarm and game.alarm_age == 0, "A downed defender raises the alarm immediately")
+		game.advance(0.2, false)
+		expect(game.snapshot(1).last_seen.is_empty(), "Downed spotter cannot finish a relay")
+		b.revive()
+		game.snapshot(1)
+		game.advance(0.3, false)
+		place(c, 3)
+		game.snapshot(1)
+		b._die()
+		game.advance(0.99, false)
+		expect(game.snapshot(1).last_seen.is_empty(), "Dead witness cannot finish a second observer's relay")
+		return
 	place(a, -17)
-	game.advance(0.01, false)
+	game.advance(0.2, false)
 	expect(not game.alarm and game.snapshot(1).safe_covers.is_empty(), "Losing sight between decisions interrupts a relay")
+	place(b, 17)
+	place(c, 3)
 	place(a, -5, -1)
 	game.snapshot(1)
 	game.advance(0.99, false)

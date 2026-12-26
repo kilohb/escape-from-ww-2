@@ -48,13 +48,14 @@ func steer(target: Vector3, speed: float) -> void:
 	# In a queue, avoid immediate collisions instead of anticipating the
 	# whole group around the corner. Keep the same physical separation.
 	time_horizon_agents = 0.18 if tasked and _idle >= 0.5 else 0.65
+	# A guard spawned upstairs also needs a target for avoidance to return motion.
+	if tasked and _goal.distance_to(target) > 0.15:
+		_goal = target
+		target_position = target
 	if tasked and p.y > 0:
 		_moving = true
 		velocity = p.direction_to(target) * speed
 	elif tasked:
-		if _goal.distance_to(target) > 0.15:
-			_goal = target
-			target_position = target
 		var step := get_next_path_position() - p
 		step.y = 0
 		if not is_navigation_finished():

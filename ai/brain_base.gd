@@ -49,6 +49,7 @@ var _focus := {}
 var _listening := {}
 var _next_smoke := INF
 var _next_frag := INF
+var _watch_start := INF
 
 func _can_aim(u: Dictionary, distance: float, hold: Dictionary, min_scope: float) -> bool:
 	var role: String = Guns.GUNS[u.weapon].role
@@ -156,7 +157,10 @@ func _approach(state: Dictionary, u: Dictionary, role: String, ready: int, rush:
 			if ready < 4 or not u.ammo or (u.visible.is_empty() and state.squad.any(func(a):
 					return a.condition == "ready" and a.position.distance_to(obj) < 13)):
 				return obj + axis * 11 + flank * wing * (8 if reserve else 5)
-			var post := obj + axis * 18.5 + flank * (1 if reserve else -1) * (3 if role == "lmg" else 6)
+			var lane := 3.0 if role == "lmg" else 6.0
+			if axis == Vector3.LEFT and not reserve:
+				lane = 2.5 if role == "lmg" else 7.5 # Straddle the western copse.
+			var post := obj + axis * 18.5 + flank * (1 if reserve else -1) * lane
 			for cover: Vector3 in state.covers:
 				if cover.distance_to(post) <= 1.4:
 					return cover
@@ -222,8 +226,32 @@ func _prepare(state: Dictionary, u: Dictionary, target: Dictionary, elapsed: flo
 				_next_smoke = state.remaining - 6.0
 	return volley
 
-func _scan(u: Dictionary, time: float) -> Vector3:
-	return u.position + Vector3.LEFT.rotated(Vector3.UP, sin(time * 0.8 + u.slot) * 1.35)
+# Offsets from the west post. Keep the southern step clear of the ladder opening.
+const TOWER_STEPS := [Vector3.ZERO, Vector3(0.4, 0, -1), Vector3(-0.08, 0, 1)]
+
+func _sentry(state: Dictionary, u: Dictionary, target: Dictionary, pinned: bool) -> bool:
+	return u.get("is_lookout", false) and state.held == 0 and (not pinned or u.braced) and \
+		(Guns.GUNS[u.weapon].role == "sniper" or (not state.alarm and not target))
+
+func _overwatch(state: Dictionary, u: Dictionary, target: Dictionary) -> Array[Vector3]:
+	var watch: Vector3 = target.position if target else (state.alarm_pos if state.alarm else state.objective)
+	if not u.is_lookout:
+		var wall: Vector3 = state.ruin_pos
+		var axis: Vector3 = state.attack_axis
+		if state.alarm and absf(axis.z) > absf(axis.x):
+			wall += Vector3(0.55, 0, -1.65) if axis.z < 0 else Vector3(0.45, 0, 1.7)
+		return [wall, watch]
+	var west: Vector3 = state.lookout_pos
+	if u.position.y != west.y:
+		_watch_start = INF
+		return [west, watch]
+	if target or (state.alarm and state.alarm_age < 8):
+		_watch_start = INF
+		return [u.position if u.position.x < west.x + 0.5 else west, watch]
+	if _watch_start == INF:
+		_watch_start = state.remaining
+	var step: Vector3 = TOWER_STEPS[floori((_watch_start - state.remaining) / 4.2) % TOWER_STEPS.size()]
+	return [west + step, west + Vector3(-6, 0, step.z * 18)]
 
 func _reaction(u: Dictionary, target: Dictionary, time: float, pace: float, normal: float, timeout: float) -> float:
 	if not target:

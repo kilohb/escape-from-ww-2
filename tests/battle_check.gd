@@ -43,6 +43,12 @@ func run() -> void:
 	var map := Battle.Village.new()
 	root.add_child(map)
 	await frames(3)
+	var reserve := Battle.Fighter.new()
+	root.add_child(reserve)
+	reserve.slot = 1 + Battle.Fighter.LOADOUT.size()
+	reserve.deploy(1, RandomNumberGenerator.new())
+	expect(reserve.weapon == Battle.Fighter.LOADOUT[0], "First extra soldier wraps the loadout")
+	reserve.free()
 	game = Battle.new()
 	root.add_child(game)
 	var guess := Guess.new()
@@ -89,21 +95,23 @@ func run() -> void:
 	game.advance(3, false)
 	state = game.snapshot(0)
 	expect(state.safe_covers.is_empty() and state.last_seen[1] == Vector3(5, 0, 0), "Stale contact retains position but stops guiding cover")
-	place(a, -22.6, 30.0)
-	place(b, 22.6, 30.0)
-	expect(game.snapshot(0).squad[0].contacts.is_empty(), "No contact past 45 m")
-	place(a, -22.4, 30.0)
-	place(b, 22.4, 30.0)
+	place(a, -19.01, 30.0)
+	place(b, 19.01, 30.0)
+	expect(game.snapshot(0).squad[0].contacts.is_empty(), "No contact past 38 m")
+	place(a, -19, 30.0)
+	place(b, 19, 30.0)
 	game.snapshot(0)
 	game.advance(1, false)
 	state = game.snapshot(0)
-	expect(state.enemies.size() == 1 and state.last_seen_age[1] == 0, "Contact inside 45 m resets sighting age")
+	expect(state.enemies.size() == 1 and state.last_seen_age[1] == 0, "Contact at 38 m resets sighting age")
 	place(a, -4)
 	place(b, 0, 2.4)
 	var start := Vector3(-4, 1.1, 0)
 	var end := Vector3(4, 1.1, 0)
+	game.alarm = false
 	game._suppress(0, start, end)
-	expect(b.suppression == 0, "Distant shot does not suppress")
+	expect(b.suppression == 0 and not game.alarm, "Distant shot does not suppress or raise the alarm")
+	place(a, -17) # Keep the house between them while the hearing timer expires.
 	var listener: Dictionary = game.snapshot(1).squad[0]
 	expect(listener.suppressed_from == Vector3.ZERO and listener.suppressed_age == INF, "No source before first near pass")
 	game.advance(3.5, false)
@@ -111,7 +119,7 @@ func run() -> void:
 	for i in 5:
 		game._suppress(0, start, end)
 	expect(b.suppression == 1 and a.suppression == 0, "Near passes cap at one")
-	place(a, -17)
+	expect(game.alarm and game.alarm_pos == start and game.alarm_age == 0, "Suppression immediately reports the muzzle")
 	state = game.snapshot(1)
 	expect(state.squad[0].suppressed_from == start and state.squad[0].suppressed_age == 0, "Near pass records muzzle position and time")
 	expect(state.enemies.is_empty() and shelter in state.safe_covers, "Near pass alone gives a direction for shelter")
@@ -119,6 +127,7 @@ func run() -> void:
 	expect(game.snapshot(1).squad[0].suppressed_age == 0.5 and state.squad[0].suppressed_age == 0, "Age advances without mutating earlier snapshots")
 	expect(b.suppression > 0 and b.suppression < 1, "Suppression decays")
 	game._suppress(0, end, start)
+	expect(game.alarm_pos == start and game.alarm_age == 0.5, "Later fire cannot reset the first alarm")
 	listener = game.snapshot(1).squad[0]
 	expect(listener.suppressed_from == end and listener.suppressed_age == 0, "Latest near pass replaces source and resets age")
 	game.advance(6.0, false)
@@ -142,11 +151,17 @@ func run() -> void:
 	expect(armed.flashes == 0 and game.flash_throws == 1 and armed.flash_cd == 6 and armed.grenade_cd < 4 and armed.grenades == 2,
 		"AI flash works during frag cooldown and starts its own timer")
 	await frames(60)
-	expect(b.condition == "stun" and not b.can_shoot() and b.time_left == 2.5, "Contact flash stuns an enemy without a fuse")
+	expect(b.condition == "ready" and game.thrower.live_grenades.size() == 1, "Landed flash gives time to react")
+	await frames(30)
+	expect(b.condition == "stun" and not b.can_shoot() and b.time_left == 2.5, "Fused flash stuns AI for 2.5 s")
 	state = game.snapshot(1)
 	expect(state.squad[0].casualty_age == INF, "A flash is not a casualty")
 	game.advance(2.5, false)
 	expect(b.condition == "ready", "Flash wears off")
+	game.alarm = false
+	b.vest_hits_left = 3
+	b.hit(false, false, false, 1.0, false, true, start)
+	expect(b.condition == "ready" and game.alarm and game.alarm_pos == start, "Even without suppression, an armour hit reports the muzzle")
 	b.down(false)
 	game.advance(1.0, false)
 	expect(game.snapshot(1).squad[0].casualty_age == 1.0, "Squad sees elapsed time since a buddy fell")
@@ -269,5 +284,55 @@ func run() -> void:
 	expect(game.winner == -1, "Full two minutes to attack")
 	game._score(0.1)
 	expect(game.winner == 1, "Defence wins at 120 seconds even without contact")
+	b = game.commanders[1]
+	b.hit(false, true, true)
+	expect(b.condition == "dead" and b.player_credit and not game.alarm, "Silent takedown keeps kill credit without alerting the garrison")
+	game.fighters[6]._die()
+	expect(game.alarm, "Ordinary casualty still alerts the garrison")
+	await check_dive(map)
 	print("BATTLE CHECK  %d/%d" % [count - problems.size(), count])
 	quit(int(not problems.is_empty()))
+
+func check_dive(map: Battle.Village) -> void:
+	game.free()
+	game = Battle.new()
+	root.add_child(game)
+	game.start(map, [Guess.new(), Guess.new()], 1939, null, Battle.formation_options(["--attack=1", "--defend=1"]))
+	game.set_physics_process(false)
+	var u: Battle.Fighter = game.commanders[0]
+	place(u, 1, 30)
+	var bomb := Vector3(0, 0.08, 30)
+	game.thrower.live_grenades.append(bomb)
+	game.thrower.landed.emit(bomb)
+	game.advance(0.24, false)
+	expect(game.dives == 0 and game.snapshot(0).live_grenades.is_empty(), "No dive or early brain dodge before 0.25 s")
+	var roll := RandomNumberGenerator.new()
+	roll.seed = 1939
+	while roll.randf() >= 0.65:
+		roll.seed += 1
+	game.random.seed = roll.seed
+	game.advance(0.01, false)
+	expect(game.dives == 1 and u.avatar.low_profile() and not u.can_shoot(), "Dive starts on the first eligible tick")
+	for i in 21:
+		await physics_frame
+		u.follow(1.0 / 60, u.position, false)
+	expect(u.position.distance_to(Vector3(3.2, 0, 30)) < 0.01 and u.avatar.crawling, "AI dives 2.2 m away in 0.35 s")
+	game._dodge_blast(bomb)
+	expect(game.dives == 1, "No second dive during recovery")
+	u.avatar.stop_dive()
+	u.avatar.crawling = false
+	u.avatar.dive_cd = 0
+	u.position.y = 1.6
+	expect(not u.avatar.can_dive(u), "Never dive off a parapet")
+	place(u, 4.51, 30)
+	for i in 20:
+		game._dodge_blast(bomb)
+	expect(game.dives == 1, "Ignore bombs beyond 4.5 m")
+	place(u, 2, 30)
+	game.random.seed = 1940
+	for i in 1000:
+		game._dodge_blast(bomb)
+		u.avatar.stop_dive()
+		u.avatar.crawling = false
+		u.avatar.dive_cd = 0
+	expect(absi(game.dives - 651) < 45, "65 percent dive chance per eligible landing")

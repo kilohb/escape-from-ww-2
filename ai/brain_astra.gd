@@ -68,19 +68,16 @@ func decide(state: Dictionary) -> Dictionary:
 		elif scans.has(u.id):
 			intents[u.id] = scans[u.id]
 			continue
-		elif u.id == balcony and not u.is_lookout:
-			dest = state.ruin_pos
-			watch = target.position if target else state.objective
+		elif (u.id == balcony and not u.is_lookout) or _sentry(state, u, target, pinned):
+			var post_watch := _overwatch(state, u, target)
+			dest = post_watch[0]
+			watch = post_watch[1]
 			peek = u.braced
 		elif quiet and not target and not pinned:
 			var patrol := _watch(state, u)
 			dest = patrol[0]
 			watch = patrol[1]
 			peek = u.braced and pos.distance_to(dest) < 0.8
-		elif village_guard and u.is_lookout and role == "sniper" and (not pinned or u.braced) and state.held == 0:
-			dest = state.lookout_pos
-			watch = target.position if target else _scan(u, state.remaining)
-			peek = u.braced
 		elif post.is_finite() and not pinned:
 			dest = pos if garrison else post
 			watch = target.position if target else state.objective
@@ -120,8 +117,6 @@ func decide(state: Dictionary) -> Dictionary:
 
 func _watch(state: Dictionary, u: Dictionary) -> Array[Vector3]:
 	var pos: Vector3 = u.position
-	if u.is_lookout:
-		return [state.lookout_pos, _scan(u, state.remaining)]
 	if u.slot == 1 or (u.slot == 5 and state.squad.size() >= 6):
 		var route: Array = state.patrol_points
 		var patrol: Dictionary = _patrol.get_or_add(u.id, {"index": 0 if u.slot == 1 else 3, "until": INF})
@@ -130,7 +125,7 @@ func _watch(state: Dictionary, u: Dictionary) -> Array[Vector3]:
 			if patrol.until == INF:
 				patrol.until = state.remaining - 1.6
 			if state.remaining > patrol.until:
-				return [pos, _scan(u, state.remaining)]
+				return [pos, pos + Vector3.LEFT.rotated(Vector3.UP, sin(state.remaining * 0.8 + u.slot) * 1.35)]
 			patrol.index = (patrol.index + 1) % route.size()
 			patrol.until = INF
 		return [route[patrol.index], pos]

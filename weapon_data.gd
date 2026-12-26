@@ -3,7 +3,7 @@ extends RefCounted
 # Slot order matches the training inventory. Percentages are for a clear,
 # stationary first shot. The range cutoff also applies to difficulty bonuses.
 const COOLING := 0.84
-const NORMAL_SIGHT := 45.0
+const NORMAL_SIGHT := 38.0
 const METRES := [5, 10, 20, 30, 45, 60, 80]
 # Stance multipliers in order: standing, crouched, prone, braced.
 const GUNS := [
@@ -35,9 +35,9 @@ const GUNS := [
 	{
 		"name": "M1897", "role": "shotgun", "rate": 0.72, "mag": 7, "reserve": 25, "reload": 2.2,
 		"speed": 0.96, "stance": [1.0, 1.04, 1.04, 1.06], "sight_range": NORMAL_SIGHT,
-		"settle": 0.18, "max_range": 22.0, "armor_power": 1.0, "automatic": false,
-		"pellets": 7, "pellet_spread": 0.075,
-		"heat": 0.35, "motion_loss": 0.25, "accuracy": [74, 56, 18, 3, 0],
+		"settle": 0.18, "max_range": 16.0, "armor_power": 1.0, "automatic": false,
+		"pellets": 7, "pellet_spread": 0.16,
+		"heat": 0.35, "motion_loss": 0.25, "accuracy": [74, 52, 6, 0, 0],
 		"rise": 20.0, "spread": 0.024, "aimed": 0.016, "moving": 0.045, "hot": 0.05,
 	},
 	{

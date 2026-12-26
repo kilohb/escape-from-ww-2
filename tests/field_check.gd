@@ -49,8 +49,7 @@ func run() -> void:
 	await fresh()
 	f = game.field
 	enemy = f.units[3]
-	point(enemy.avatar.head_center())
-	await frames(4)
+	await track(enemy.avatar.head_center())
 	var result: Dictionary = game.shot_trace(0)
 	expect(result.collider == enemy and result.get("shape") == 0, "Actual cursor ray intersects head")
 	shoot(true)
@@ -133,9 +132,9 @@ func run() -> void:
 	await fresh()
 	f = game.field
 	tap(KEY_Q)
-	point(f.units[2].position)
-	await frames(3)
+	await track(f.units[2].position)
 	expect(f.kit == "grenade" and f.target_point.distance_to(f.units[2].position) < 0.2, "Grenade preview")
+	expect(f.throw_blocked, "Throw preview flags a medic inside the safety radius")
 	shoot(true)
 	shoot(false)
 	await frames(3)
@@ -143,6 +142,7 @@ func run() -> void:
 	f.units[2].position = Vector3(-1.2,0,-5.1)
 	point(f.units[2].position)
 	await frames(3)
+	expect(not f.throw_blocked, "Moving the preview away from the medic clears the warning")
 	shoot(true)
 	await frames(8)
 	tap(KEY_ESCAPE)
@@ -164,6 +164,7 @@ func run() -> void:
 	shoot(false)
 	await frames(120)
 	expect(f.stock.smoke == 0 and f.thrower.smokes.size() == 1 and enemy.condition == "ready", "Smoke consumes one canister without injury")
+	expect(f.throw_blocked, "Empty throw slot marks the preview unavailable")
 	point(enemy.avatar.head_center())
 	await frames(3)
 	expect(not enemy.visible and enemy.get_rid() in f.unseen and not game.on_target, "Concealed enemy does not leak aiming feedback")

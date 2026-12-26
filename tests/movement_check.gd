@@ -10,6 +10,10 @@ func run() -> void:
 	var actor = game.avatar
 	var f = game.field
 	var weight: float = game.WeaponData.GUNS[game.weapon].speed
+	await dive()
+	tap(KEY_T)
+	await frames(5)
+	f = game.field
 	# Keep gait timing independent of sentries (rendering a preview costs frames).
 	game.player.position = Vector3(-5,0,-38)
 	await frames(40)
@@ -108,3 +112,44 @@ func run() -> void:
 	tap(KEY_F1)
 	print("MOVEMENT CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()
+
+func dive() -> void:
+	var actor = game.avatar
+	game.player.position = Vector3(-5, 0, -38)
+	key(KEY_D, true)
+	await frames(5)
+	var start: Vector3 = game.player.position
+	tap(KEY_X)
+	key(KEY_D, false)
+	expect(actor.low_profile() and actor.dive_cd == 1.8, "Moving X protects from the start of a dive")
+	await frames(10)
+	expect(actor.position.y > 0.20 and actor.rotation.x < 0 and game.player.position.y == 0,
+		"Body leans into the jump while the collision base stays grounded")
+	await picture("dive")
+	await frames(11)
+	var end := start + Vector3.RIGHT * 2.2
+	expect(game.player.position.distance_to(end) < 0.01 and actor.crawling and actor.position.y < 0.001,
+		"Reach prone after 2.2 m in 0.35 s even after releasing movement")
+	tap(KEY_X)
+	tap(KEY_CTRL)
+	shoot(true)
+	shoot(false)
+	await frames(14)
+	expect(actor.crawling and actor.dive_left > 0 and game.shots == 0 and game.player.position.distance_to(end) < 0.01,
+		"Recovery blocks shooting and standing for 0.25 s")
+	await frames(2)
+	expect(actor.dive_left == 0 and actor.crawling and not actor.can_dive(game.player), "Stay prone on landing")
+	tap(KEY_X)
+	expect(not actor.crawling and not actor.can_dive(game.player), "Can stand but cannot chain a second dive")
+	await frames(72)
+	expect(actor.can_dive(game.player), "Cooldown expires after 1.8 seconds")
+	tap(KEY_T)
+	key(KEY_W, true)
+	await frames(4)
+	tap(KEY_X)
+	key(KEY_W, false)
+	await frames(25)
+	expect(actor.crawling and game.player.position.z > 1.9 and game.player.position.z < 2.4, "Dive stops at the low sandbag wall")
+	game.field.me.stun(1)
+	await frames(1)
+	expect(not actor.can_dive(game.player) and actor.dive_left == 0, "Stun interrupts recovery")
