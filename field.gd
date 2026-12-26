@@ -30,8 +30,7 @@ var medic_time := 0.0
 var target_point := Vector3.ZERO
 var throw_blocked: bool:
 	get:
-		return stock[kit] == 0 or game.cooldown > 0 or (
-			kit in ["grenade", "flash"] and not safe_throw(target_point, me, kit == "flash"))
+		return stock[kit] == 0 or game.cooldown > 0
 var thrower := Throw.new()
 var melee_pending := false
 var started := false
@@ -291,18 +290,13 @@ func interact(dt: float) -> void:
 	if not game.trigger and not game.tapped:
 		cancel_treatment()
 		return
-	if stock[kit] == 0:
-		if game.tapped:
+	if throw_blocked:
+		if game.tapped and stock[kit] == 0:
 			say("副手已用完　Q 切換")
-		return
-	if game.cooldown > 0:
 		return
 	if kit == "medkit":
 		_treat(dt)
 	elif game.tapped:
-		if throw_blocked:
-			say("落點太近友軍", 0.9)
-			return
 		thrower.launch(game.origin, desired, kit)
 		stock[kit] -= 1
 		toss_left = 0.32
@@ -606,7 +600,7 @@ func _rescue(dt: float) -> void:
 	medic.velocity = Vector3.ZERO
 	medic.avatar.treating = false
 	var distance := medic.position.distance_to(me.position)
-	if me.condition != "down" or distance > 6.0 or not _clear(
+	if medic.condition != "ready" or me.condition != "down" or distance > 6.0 or not _clear(
 			medic.position + Vector3.UP * 0.5, me.position + Vector3.UP * 0.5):
 		medic_time = 0
 		return

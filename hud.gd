@@ -344,6 +344,8 @@ func _wound_note(f) -> String:
 		return "救護兵急救中    ·    保持原位"
 	var timer := "重傷    %d s    ·    " % ceili(f.me.time_left)
 	if not game.village:
+		if f.medic.condition in ["down", "dead"]:
+			return timer + "救護兵無法施救    ·    T 重試"
 		return timer + "WASD 爬向救護兵    ·    T 重試"
 	var sheltered: bool = f.aid_sheltered
 	if not sheltered and f.me.suppressed_age <= f.THREAT_WINDOW:
@@ -566,7 +568,7 @@ func _overlay() -> void:
 			lines.append_array([
 				["V    Space","近戰、靠近低欄或沙包翻越"],
 				["E    Q","收放副手、切換急救包／破片／閃光／煙霧彈"],
-				["左鍵","按住救起圈內傷兵，或點一下投擲"],
+				["左鍵","按住急救，點一下投擲。可傷及自己同隊友"],
 				["B    F3","更換護甲、切換難度，兩者均會重開訓練"],
 				["F6","顯示命中範圍"]])
 		else:
