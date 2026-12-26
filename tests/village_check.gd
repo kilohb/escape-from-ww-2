@@ -26,6 +26,7 @@ func run() -> void:
 	var total: int = formation.attack + formation.defend
 	expect(game.village and game.spectating and game.field.units.size() == total, "F9 opens spectator match")
 	expect(game.field.strength == [formation.attack, formation.defend], "Configured attack and defence sizes")
+	check_match("astra", "astra", [formation.attack, formation.defend])
 	expect(not game.player.visible and not game.marker.visible and not game.veil.visible, "No phantom player in overview")
 	expect(game.camera.size >= 64 and game.scenery.houses.size() == 8, "Village framing and farmhouse shadows")
 	# F9 creates the first battle before the controller can be seeded.
@@ -92,6 +93,7 @@ func run() -> void:
 	await switch_scene(KEY_F10)
 	expect(not game.mirrored and game.scenery.span == Vector2(72, 40) and game.scenery.covers.size() == 14, "F10 returns to the open village")
 	expect(game.field.commanders[1].position.length() < game.scenery.RADIUS, "Garrison already holds the well")
+	await check_selector()
 	await switch_scene()
 	expect(not game.village and game.field.units.size() == 12, "F9 returns to training")
 	tap(KEY_F2)
@@ -99,6 +101,68 @@ func run() -> void:
 	expect(not game.field and game.props.plates.size() == 5, "Range still playable")
 	print("VILLAGE CHECK  %d/%d" % [count - problems.size(), count])
 	await finish_checks()
+
+func check_match(left: String, right: String, sizes: Array) -> void:
+	var scripts: Array = game.field.brains.map(func(b): return b.get_script().resource_path)
+	expect(scripts == ["res://ai/brain_%s.gd" % left, "res://ai/brain_%s.gd" % right]
+		and game.field.strength == sizes, "Active match %s vs %s %s" % [left, right, sizes])
+
+func click_selector(index: int) -> void:
+	aim_screen(game.hud.selector_rect(index).get_center())
+	shoot(true)
+	shoot(false)
+
+func check_selector() -> void:
+	var ids: Array = game.brain_names
+	expect(ids.front() == "astra" and "deepseek" in ids and "base" not in ids, "Astra first, discover inherited brains and exclude base")
+	if ids.size() < 2:
+		return
+	var next := [ids[1], ids[2 % ids.size()], ids[3 % ids.size()]]
+	var sizes := [formation.attack, formation.defend]
+	for step in range(1, ids.size() + 1):
+		tap(KEY_BRACKETRIGHT)
+		check_match("astra", ids[step % ids.size()], sizes)
+	var previous = game.field
+	tap(KEY_BRACKETLEFT)
+	expect(game.field != previous and game.field.remaining == Battle.LIMIT, "Selection restarts immediately")
+	check_match(next[0], "astra", sizes)
+	tap(KEY_BACKSLASH)
+	check_match("astra", next[0], sizes)
+	tap(KEY_BRACKETRIGHT)
+	check_match("astra", next[1], sizes)
+	var presets := [[5, 5], [6, 5], [8, 5], [10, 5]]
+	for i in presets.size():
+		tap(KEY_EQUAL)
+		sizes = presets[(presets.find(sizes) + 1) % presets.size()]
+		check_match("astra", next[1], sizes)
+	click_selector(0)
+	check_match(next[0], next[1], sizes)
+	click_selector(3)
+	check_match(next[1], next[0], sizes)
+	click_selector(2)
+	check_match(next[1], next[1], sizes)
+	click_selector(0)
+	check_match(next[2], next[1], sizes)
+	click_selector(1)
+	sizes = presets[(presets.find(sizes) + 1) % presets.size()]
+	check_match(next[2], next[1], sizes)
+	tap(KEY_T)
+	check_match(next[2], next[1], sizes)
+	if DisplayServer.get_name() != "headless":
+		expect(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Spectator cursor visible")
+	for toggle in [KEY_F1, KEY_TAB]:
+		tap(toggle)
+		if toggle == KEY_TAB and DisplayServer.get_name() != "headless":
+			expect(Input.mouse_mode == Input.MOUSE_MODE_HIDDEN, "Player cursor hidden")
+		previous = game.field
+		tap(KEY_BRACKETRIGHT)
+		click_selector(0)
+		expect(game.field == previous, "Selector disabled while paused or playing")
+		check_match(next[2], next[1], sizes)
+		tap(toggle)
+		check_match(next[2], next[1], sizes)
+	await switch_scene(KEY_F10)
+	check_match(next[2], next[1], sizes)
 
 func check_autonomy() -> void:
 	expect(game.field.fighters.all(func(u): return is_zero_approx(u.position.y)), "No one climbs onto a teammate")

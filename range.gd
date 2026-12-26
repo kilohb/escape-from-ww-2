@@ -7,7 +7,10 @@ const FLASH := Color("ffde82")
 const MAX_RANGE := 85.0
 const Soldier := preload("res://field_unit.gd")
 const VERSION := "ALPHA 02A.3"
-const Astra := preload("res://ai/brain_astra.gd")
+const Brain := preload("res://ai/brain_base.gd")
+const Battle := preload("res://ai/battle.gd")
+const PRESETS := [5, 6, 8, 10]
+const SELECT_KEYS := [KEY_BRACKETLEFT, KEY_EQUAL, KEY_BRACKETRIGHT, KEY_BACKSLASH]
 const Props := preload("res://range_props.gd")
 const VIEW_WIDTH := 45.0
 const PAN_EDGE := 0.90
@@ -18,6 +21,9 @@ var marker := Node3D.new()
 var avatar := preload("res://art_motion.gd").new()
 @export var village := false
 static var mirrored := false
+static var lineup := ["astra", "astra"]
+static var formation := {}
+var brain_names: Array[String] = []
 var spectating := false
 var scenery
 var props: Props
@@ -78,6 +84,11 @@ func _ready() -> void:
 	_lighting()
 	spectating = village
 	if village:
+		_discover_brains()
+		if formation.is_empty():
+			formation = Battle.formation_options(OS.get_cmdline_user_args())
+			if formation.is_empty():
+				formation = Battle.FORMATION.duplicate()
 		scenery = preload("res://ai/mirror_map.gd").new() if mirrored else preload("res://ai/village_map.gd").new()
 	else:
 		scenery = preload("res://scenery.gd").new()
@@ -144,7 +155,7 @@ func _ready() -> void:
 	hud.game = self
 	layer.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	_update_cursor()
 	rng.randomize()
 	if start_in_field:
 		switch_mode(true)
@@ -234,10 +245,43 @@ func _shade_terrain() -> void:
 	shade.set_shader_parameter("facing", Vector2(direction.x, direction.z))
 	shade.set_shader_parameter("edge", cos(deg_to_rad(sight_angle() * 0.5)))
 
+func _discover_brains() -> void:
+	var files := ResourceLoader.list_directory("res://ai")
+	files.sort()
+	for file in files:
+		if not file.match("brain_*.gd") or file == "brain_base.gd":
+			continue
+		var script := load("res://ai/" + file) as Script
+		if not script or not script.can_instantiate():
+			continue
+		var base := script.get_base_script()
+		while base and base != Brain:
+			base = base.get_base_script()
+		if base:
+			var id := file.get_basename().trim_prefix("brain_")
+			brain_names.insert(0 if id == "astra" else brain_names.size(), id)
+	for side in 2:
+		if lineup[side] not in brain_names:
+			lineup[side] = brain_names[0]
+
+func _select(key: Key) -> void:
+	if key == KEY_BACKSLASH:
+		lineup.reverse()
+	elif key == KEY_EQUAL:
+		var index := PRESETS.find(formation.attack) if formation.defend == 5 else -1
+		formation.attack = PRESETS[(index + 1) % PRESETS.size()]
+		formation.defend = 5
+	else:
+		var side := int(key == KEY_BRACKETRIGHT)
+		lineup[side] = brain_names[(brain_names.find(lineup[side]) + 1) % brain_names.size()]
+	switch_mode(true)
+
 func _input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
 		mouse = e.position
 		pointer_seen = true
+		if spectating and field.winner >= 0:
+			hud.queue_redraw()
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_ESCAPE or e.keycode == KEY_F1:
 			_pause(not paused)
@@ -262,7 +306,11 @@ func _input(e: InputEvent) -> void:
 				return
 			if e.keycode == KEY_TAB:
 				spectating = not spectating
+				_update_cursor()
 				switch_mode(true)
+				return
+			if spectating and e.keycode in SELECT_KEYS:
+				_select(e.keycode)
 				return
 			if e.keycode == KEY_T:
 				switch_mode(true)
@@ -316,7 +364,14 @@ func _input(e: InputEvent) -> void:
 			_:
 				if field:
 					field.key_pressed(e.keycode)
-	if e is InputEventMouseButton and not paused and not spectating and e.button_index == MOUSE_BUTTON_LEFT:
+	if e is InputEventMouseButton and not paused and e.button_index == MOUSE_BUTTON_LEFT:
+		if spectating:
+			if e.pressed:
+				for i in SELECT_KEYS.size():
+					if hud.selector_rect(i).has_point(e.position):
+						_select(SELECT_KEYS[i])
+						break
+			return
 		pointer_seen = true
 		mouse = e.position
 		if field and field.vaulting:
@@ -336,6 +391,9 @@ func _notification(what: int) -> void:
 		pointer_seen = false
 		observing = false
 
+func _update_cursor() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused or spectating else Input.MOUSE_MODE_HIDDEN
+
 func _pause(value: bool) -> void:
 	paused = value
 	hud.credits = false
@@ -346,7 +404,7 @@ func _pause(value: bool) -> void:
 		field.vault_pending = false
 	trigger = false
 	tapped = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_HIDDEN
+	_update_cursor()
 	get_tree().paused = paused
 	hud.queue_redraw()
 
@@ -400,10 +458,10 @@ func switch_mode(active: bool) -> void:
 		player.collision_mask = 0 if spectating else 1 | 4 | Soldier.NPC
 		marker.visible = not spectating
 		veil.visible = not spectating
-		field = preload("res://ai/battle.gd").new()
+		field = Battle.new()
 		add_child(field)
-		var options: Dictionary = field.formation_options(OS.get_cmdline_user_args())
-		field.start(scenery, [Astra.new(), Astra.new()], rng.randi(), self, field.FORMATION if options.is_empty() else options)
+		var teams := lineup.map(func(id): return load("res://ai/brain_%s.gd" % id).new())
+		field.start(scenery, teams, rng.randi(), self, formation)
 		camera.size = VIEW_WIDTH
 		if spectating:
 			var screen := get_viewport().get_visible_rect().size

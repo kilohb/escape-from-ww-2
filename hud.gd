@@ -29,6 +29,7 @@ var credits := false
 var face := SystemFont.new()
 var heavy := SystemFont.new()
 var narrow := SystemFont.new()
+var pill := StyleBoxFlat.new()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -37,6 +38,8 @@ func _ready() -> void:
 	heavy.font_weight = 700
 	narrow.font_names = PackedStringArray(["Bahnschrift", "Arial"])
 	narrow.font_weight = 700
+	pill.set_corner_radius_all(16)
+	pill.set_border_width_all(1)
 
 func _label(x: float, y: float, title: String, pixels: int, color := LIGHT, font: Font = null, w := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
 	var chosen := font if font else face
@@ -93,9 +96,30 @@ func _draw() -> void:
 	if (not f or not f.equipped) and game.ammo[game.weapon] == 0 and game.reload_time <= 0:
 		_key_hint(game.reticle(), "R" if game.reserve[game.weapon] else "無彈")
 
+func selector_rect(i: int) -> Rect2:
+	return Rect2(size.x / 2 - 215 + [0, 146, 220, 366][i], 81, [138, 66, 138, 64][i], 32)
+
+func _lineup() -> void:
+	var attack: String = "攻: " + game.lineup[0]
+	var defend: String = "守: " + game.lineup[1]
+	if not game.spectating:
+		_card(size.x / 2 - 155, 81, 310, 32)
+		_label(size.x / 2 - 155, 103, attack + "    vs    " + defend, 16, LIGHT, heavy, 310, HORIZONTAL_ALIGNMENT_CENTER)
+		return
+	var labels := [attack, "%dv%d" % [game.formation.attack, game.formation.defend], defend, "互換"]
+	for i in labels.size():
+		var rect := selector_rect(i)
+		var color: Color = [MINT, LIGHT, DANGER, GOLD][i]
+		var hover := rect.has_point(game.mouse)
+		pill.bg_color = PANEL.lightened(0.2) if hover else PANEL
+		pill.border_color = color if hover else Color(color, 0.55)
+		draw_style_box(pill, rect)
+		_label(rect.position.x, rect.position.y + 22, labels[i], 16, color, heavy, rect.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+
 func _battle(f) -> void:
 	var x := size.x / 2
-	if not game.observing or game.mouse.y > 95:
+	if not game.observing or game.mouse.y > 120:
+		_lineup()
 		_card(x - 215, 20, 430, 54)
 		_label(x-194,55,"突破    %d" % f.strength[0],22,MINT,heavy)
 		_label(x-50,56,"%02d" % ceili(f.remaining),31,LIGHT,narrow,100,HORIZONTAL_ALIGNMENT_CENTER)
@@ -402,6 +426,7 @@ func _overlay() -> void:
 			lines[4] = ["Tab   T   F10   F9","落場／觀戰（重開）、重試、換圖、返回訓練"]
 			lines[8] = ["進攻","據點圈內連續 15 秒有更多可戰鬥士兵"]
 			lines[9] = ["防守","阻止攻方突破 90 秒，或令攻方失去戰力"]
+			lines.insert(5, ["[    ]    =    \\", "觀戰換攻方、守方、人數、互換大腦（重開）"])
 		for i in lines.size():
 			_label(x+33,y+130+i*32,lines[i][0],19,GOLD,heavy)
 			_label(x+226,y+130+i*32,lines[i][1],19,LIGHT,face)
