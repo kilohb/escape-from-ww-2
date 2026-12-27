@@ -22,6 +22,9 @@ var _timer := ""
 var _player := Vector2.ZERO
 var _afloat := false
 var _sight := Vector2.ZERO
+var _arc := PackedVector2Array()
+var _pivot := Vector2.ZERO
+var _full_circle := false
 var _clear := true
 var _marks: Array[Vector2] = []
 var _next_ladder := Vector2.INF
@@ -145,6 +148,7 @@ func update_view(font: Font, data: Dictionary, camera: Camera3D, scout, world, f
 		_timer = "本役已結束    /    Tab 重開本役"
 	elif state.intel.status == "active":
 		_timer = "%s   %s    /    Tab 選擇行動" % [state.intel.quest.title,Chart.clock(state.intel.remaining)]
+	_arc.clear()
 	_marks.clear()
 	_next_ladder = Vector2.INF
 	if not walking:
@@ -227,7 +231,40 @@ func update_view(font: Font, data: Dictionary, camera: Camera3D, scout, world, f
 			if target_id:
 				access = "E   爆破　" + (access if access else "燃料油罐")
 			_command = access + ("　"+_command if target else "")
+		var gun: Dictionary = scout.mounted if scout.mounted else scout.nearby_mount(world)
+		if gun:
+			var label := "重機槍" if gun.kind == "mg_nest" else "迫擊炮"
+			_command = "E   操作" + label
+			if scout.mounted:
+				_command = "%s　射界 ±%d°　／　僅供試瞄" % [label,gun.arc_deg]
+				_marks.clear()
+				_project_arc(camera,gun)
 	queue_redraw()
+
+
+func _project_arc(camera: Camera3D, gun: Dictionary) -> void:
+	var span := deg_to_rad(gun.arc_deg)
+	_full_circle = gun.arc_deg >= 180
+	_pivot = camera.unproject_position(gun.pos)
+	_sight = camera.unproject_position(gun.pos + Terrain.world(gun.heading * 8.0))
+	for i in 65:
+		var dir: Vector2 = gun.facing.rotated(lerpf(-span,span,i/64.0))
+		_arc.append(camera.unproject_position(gun.pos + Terrain.world(dir * 8.0)))
+
+
+func _draw_arc() -> void:
+	draw_polyline(_arc,PANEL,4,true)
+	draw_polyline(_arc,BRASS,1.8,true)
+	if not _full_circle:
+		for end in [_arc[0],_arc[-1]]:
+			draw_dashed_line(_pivot.lerp(end,0.26),end,BRASS,1.6,6)
+	draw_line(_pivot.lerp(_sight,0.34),_sight,PANEL,4,true)
+	draw_line(_pivot.lerp(_sight,0.34),_sight,MINT,1.6,true)
+	draw_arc(_sight,8,0,TAU,24,PANEL,4,true)
+	draw_arc(_sight,8,0,TAU,24,MINT,2,true)
+	for dir in [Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT]:
+		draw_line(_sight+dir*5,_sight+dir*14,PANEL,4,true)
+		draw_line(_sight+dir*5,_sight+dir*14,MINT,2,true)
 
 
 func _text(p: Vector2, label: String, height: int, color: Color, width := -1.0) -> void:
@@ -258,6 +295,8 @@ func _draw() -> void:
 		draw_rect(Rect2(size.x-timer_w-20,69,timer_w,34),PANEL)
 		_text(Vector2(size.x-20-timer_w,93),_timer,17,BRASS,timer_w)
 	if _walking:
+		if not _arc.is_empty():
+			_draw_arc()
 		if _landing.is_finite():
 			draw_arc(_landing,9,0,TAU,20,PANEL,4,true)
 			draw_arc(_landing,9,0,TAU,20,BRASS,2,true)
@@ -305,7 +344,9 @@ func _draw() -> void:
 	draw_rect(Rect2(base-Vector2(0,74),Vector2(band,34)),Color(PANEL,0.76))
 	_text(base+Vector2(13,-51),legend,15,PARCHMENT)
 	var help := "WASD 移動　Ctrl 蹲低　右拖 轉視角　Space 翻越／攀爬" if _walking else "WASD　Shift 加速　右拖 轉視角　滾輪 縮放　Home 全圖"
-	if _walking and _afloat:
+	if not _arc.is_empty():
+		help = "滑鼠 轉向　右拖 轉視角　E 或移動 離座"
+	elif _walking and _afloat:
 		help = "放開方向鍵　浮水休息　　右拖　轉視角"
 	var w := _font.get_string_size(help,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+36
 	draw_rect(Rect2(size.x-w-20,size.y-54,w,36),PANEL)

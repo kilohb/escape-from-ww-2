@@ -1,5 +1,7 @@
 extends "res://range.gd"
 
+signal return_requested
+
 const Encounter := preload("res://campaign/quay/encounter.gd")
 const VISIT := -100
 const Sites := Encounter.Sites
@@ -10,7 +12,7 @@ const WALKS := [
 var touring := false
 var plan_visible := true
 
-# Standalone map. Keep the demo, training scene and village selector independent.
+# Direct scene launches in the demo must not create any developer map.
 func _ready() -> void:
 	if demo_mode:
 		process_mode = Node.PROCESS_MODE_DISABLED
@@ -157,7 +159,7 @@ func _frame_harbour() -> void:
 		camera.position = camera.basis.z * 86.0 + Vector3.FORWARD * 4.55
 
 func over_plan() -> bool:
-	return touring and plan_visible and Rect2(20,18,306,278).has_point(mouse)
+	return hud.hub_button().has_point(mouse) or (touring and plan_visible and Rect2(20,18,306,278).has_point(mouse))
 
 func _update_cursor() -> void:
 	if over_plan():
@@ -166,12 +168,23 @@ func _update_cursor() -> void:
 		super._update_cursor()
 
 func _input(event: InputEvent) -> void:
+	var back_key: bool = event is InputEventKey and event.keycode == KEY_F8 and event.pressed and not event.echo
+	var back_click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
+			and event.pressed and hud.hub_button().has_point(event.position)
+	if (back_key or back_click) and return_requested.has_connections():
+		get_viewport().set_input_as_handled()
+		_pause(false)
+		process_mode = Node.PROCESS_MODE_DISABLED
+		sounds.reset()
+		sounds.music(false)
+		return_requested.emit()
+		return
 	if event is InputEventKey and event.keycode == KEY_G:
 		hud.queue_redraw()
 	if event is InputEventKey and event.keycode == KEY_X and (player.position.y > 0 or field.vaulting):
 		return
 	super._input(event)
-	if touring and event is InputEventMouseMotion:
+	if event is InputEventMouseMotion and (touring or return_requested.has_connections()):
 		_update_cursor()
 		if over_plan():
 			pointer_seen = false

@@ -8,6 +8,7 @@ signal close_requested
 signal changed
 
 const DB = preload("res://campaign/map_db.gd")
+const QUAY_ID := "tidegate"
 const Chart = preload("res://campaign/map_chart.gd")
 const State = preload("res://campaign/facility_state.gd")
 const DESIGN := Vector2(1440, 810) # project.godot uses canvas_items + expand
@@ -77,6 +78,7 @@ func setup(map: Dictionary, simulation: State) -> void:
 			var entry := data if data.id == id else DB.load_map(id)
 			if entry:
 				_tabs[id] = "%s  %s    %d m" % [entry.date.left(4), entry.region_name, entry.size_m[0]]
+		_tabs[QUAY_ID] = "潮門海關    5v5 實戰"
 	briefing = true
 	selected = data.facilities[0].id
 	_pointed = {}
@@ -200,10 +202,11 @@ func _header() -> void:
 		draw_colored_polygon([c, c+v.orthogonal()*6, tip], GOLD)
 		draw_colored_polygon([c, c-v.orthogonal()*6, tip], Color("987d52"))
 	_text(86, 46, "戰役地圖桌", 26, PALE, true)
-	var x := 258
+	var x := 252
 	for id in _tabs:
-		var w := 240
-		_button(id, Rect2(x,14,w,45), _tabs[id], PALE if id == data.id else PANEL)
+		var w := 230 if id == "stalingrad_1942" else 184
+		var tint := Color("455143") if id == QUAY_ID else PANEL
+		_button(id, Rect2(x,14,w,45), _tabs[id], PALE if id == data.id else tint)
 		if id == data.id:
 			draw_rect(Rect2(x,56,w,4), GOLD)
 		x += w + 8

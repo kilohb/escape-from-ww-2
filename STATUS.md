@@ -1,6 +1,6 @@
 # Escape from WW2｜STATUS（Goal · Todo · Done）
 
-**2026-12-27 更新　·　[v0.2-alpha](https://github.com/kilohb/escape-from-ww-2/releases/tag/v0.2-alpha) 已發佈（`cc2acb1`）。`main` 已合併 Alpha 03A-R 三圖＋[潮門海關](campaign/Play%20Tidegate%205v5.cmd)＋Alpha 03B-1 裝備 UI　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
+**2026-12-28 更新　·　[v0.2-alpha](https://github.com/kilohb/escape-from-ww-2/releases/tag/v0.2-alpha) 已發佈（`cc2acb1`）。Alpha 03C 預備 Track B 待審計　·　[四圖地圖桌](campaign/Play%20Campaign%20Preview.cmd)　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
 
 [啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[操作與快速上手](README.md)　·　[長期玩法規則](design/Direction.md)　·　[裝備與搜刮](design/LoadoutAndLoot.md)　·　[AI 研究](design/AiStudy.md)　·　[槍械對齊](design/WeaponAlignment.md)　·　[資源短名單](design/Assets.md)　·　[AI 接手規則](AGENTS.md)
 
@@ -13,13 +13,14 @@
 
 ## TODO（優先順序）
 - [ ] **P0+P1 戰鬥與武器規則**：修外圈穿甲／霰彈單發結算、5 種通用彈藥、4 格重甲試用、新槍／火瓶／CS2 炸煙。
-- [ ] **大地圖 AI 班級＋可互動工事**：抽離 MG 巢／迫擊炮 `emplacements[]` 掛鉤與 AI 操控；波蘭兩據點 5 人班實戰。
+- [ ] **大地圖 AI 班級＋可互動工事**：Track A 合併後接上開火、90 分佔點規則同 AI 操控，先驗證波蘭兩據點 5 人班實戰。
 - [ ] **Alpha 03B 後續**：共用倉庫、商店、撤離結算、Loot Box 抽獎、Tactical/Recon/Mobility Augment 與載具。
 
-## DONE（只留最近 2 個版本）
+## DONE
+- **[03C 預備 Track B](design/CampaignMaps.md) §8**　四圖共用地圖桌，潮門 F8 返回。三圖 `emplacements` 共 134 座，66 重機槍＋22 迫擊炮可按 E 試瞄，40 碉堡槍口＋6 設施炮供串接。`zone_combat_data` 有 21 區、27 佔點、63 入口、30 條雙向陸路。改地形後用 `campaign_zone_check.gd -- --bake` 重建 `maps/routes/`。密封碉堡用後方操作位（`remote`），火箭炮共用 `howitzer` 類別，另標 `variant=rockets`。
 - **Alpha 03B-1＋Step A 裝備與 UI**（[規格](design/LoadoutAndLoot.md)）純 GDScript 背囊（7 模板＋獨立防彈衣／頭盔＋安全口袋＋執屍復原）、40 張原創圖示、精簡戰鬥 HUD、村戰佔點條、6px 拖放、`[只拾值錢貨]`。無畫面 189/189、D3D12 211/211、`--demo` 81/81。
-- **[潮門海關 5v5](campaign/Play%20Tidegate%205v5.cmd)**　獨立開發圖 88 × 60 m。[實機路線](.godot/quay/routes.png)　G 查路，Z 叫 A 軍港，C 叫 B 水閘，任一圈連續佔優 15 秒勝。P 探圖試雙梯台及單層切頂暗渠。攻方指揮官出生至 A 長／短 80.9／70.7 m，B 長／短 74.1／70.4 m。守方兩點各兩人，中路一人機動。無畫面 131/131，D3D12 1366×768 目檢。兩場指定主攻由攻方勝出，仍待真人平衡試玩。單機，AI 行地面。
-### [Alpha 03A-R 戰役預覽](campaign/Play%20Campaign%20Preview.cmd) · [規格 §6–7](design/CampaignMaps.md)
+- **潮門海關 5v5**　第四格開發圖 88 × 60 m。[實機路線](.godot/quay/routes.png)　G 查路，Z 叫 A 軍港，C 叫 B 水閘，任一圈連續佔優 15 秒勝。P 探圖試雙梯台及單層切頂暗渠。攻方指揮官出生至 A 長／短 80.9／70.7 m，B 長／短 74.1／70.4 m。守方兩點各兩人，中路一人機動。無畫面 131/131，D3D12 1366×768 目檢。兩場指定主攻由攻方勝出，仍待真人平衡試玩。單機，AI 行地面。
+### [戰役預覽](campaign/Play%20Campaign%20Preview.cmd) · [規格 §6–8](design/CampaignMaps.md)
 - Tab 開關地圖桌，點地名、路段、下水點或橋頭飛覽。F 切換實走，右拖轉視角，Home 重設，C 顯示或隱藏每 2 m 坡紋。游標讀高差或湖水深度，地圖桌按角色現時高度量度。Ctrl 蹲低，E 爆破，R 接管，T 賣情報或突襲。
 - [三區哨位實機片](.godot/lofts/walkthrough.mp4) · [23 組同位置前後對照及兩層實走](.godot/lofts/index.html) · [上輪圖輯](.godot/terraces/index.html)。地圖桌點棕色雙層樓形，鏡頭會對準兩梯，按 F 落地。23 座樓上層離地 6.12–7.46 m。46 把梯有 28 把移到東西側，16 座上下梯轉向。兩級主掩體各守不同方向，46 處由梯口行到掩體再折返。未試射或驗證實戰勝率。
 - **波蘭**　6 座，[穀斗農舍](.godot/lofts/po1.jpg)、[西站信號樓](.godot/lofts/po2-angle.jpg)、木場、觀測堡、宿舍及變電房。白樺塔同信號樓距離約 38 m，信號樓改守東、南。最高 34.3 m，最近淨距 62.13 m。車站至白樺前哨實走 80.91 m／14.98 秒。
@@ -27,15 +28,15 @@
 - **史太林格勒**　11 座，[斷磚窯](.godot/lofts/lookout.jpg)、電報站、[配電架](.godot/lofts/st10-angle.jpg)、吊貨倉等。南環糧站及百貨後巷堡將主要掩體轉離北側，降低同附近高樓一齊守住內街嘅優勢。[蘇軍旗幟](.godot/depots/flag-front.jpg)。最高 58.8 m，最近淨距 59.07 m。噴泉至防空台 66.51 m／12.32 秒。
 - 647 幢沿街建築及殘樓、73 組街廓、92 個凹入門廊、125 段戰壕、71 個彈坑、199 個首級平台另加 23 個上層平台。18 間單層室內只留正門，[主廳同側廳一齊切頂](.godot/lines/melt-2.jpg)。218 段主路中央 6.4 m 及轉角已驗淨空。深河海面禁行，艦艇靜態。未接實戰 AI、游泳 AI、駕駛、炸橋或存檔。
 - [上落車近鏡](.godot/campaign-tram.mp4)　電車頂高 3.2 m，貨卡頂高 3.4 m。Space 扣頂撐上，冇欄可直接行落車或按 Space 攀住邊沿落地。磚牆、管道同吊架遮住嘅天台邊要移開先可以跳。外梯按 Space 扶梯，W 上 S 落，放手停住。高台邊按 Space 跳落，先揀下層，有空位亦可落街，落差逾 2.5 m 最多倒地 3.5 秒。
-- 無畫面 **10271/10271**（地圖 261、設施 361、道路 2076、實走 6389、預覽 663、導航 521），`--demo` **2/2**、Alpha 02 原有 22 組 **3361/3361**。D3D12 預設輸入實走 23 座雙梯來回。早前挪威曾報 [0x887a0005](.godot/bends/device-loss.log)，今輪未重現。
+- Track B 四圖[入口](.godot/trackb-hub.png)／[潮門](.godot/trackb-quay.png)／[機槍](.godot/trackb-mg.png)／[迫擊炮](.godot/trackb-mortar.png) 1366×768。戰役無畫面 10 組 13451/13451，D3D12 8 組 6408/6408（實走及導航只跑無畫面），挪威 Home 已計入山高。試玩隔離連兩個場景直開，無畫面 85/85、D3D12 88/88。
 
-| 地圖 | JSON＋驗證 / 建圖 ms | 世界節點 / MultiMesh 實例 | Draw Calls 中位 高空 / 地面 | FPS 高空 / 地面 | 烘焙 ms 全圖 / 128 m |
+| 03A-R 舊版地圖 | JSON＋驗證 / 建圖 ms | 世界節點 / MultiMesh 實例 | Draw Calls 中位 高空 / 地面 | FPS 高空 / 地面 | 烘焙 ms 全圖 / 128 m |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 波蘭 650×500 | 1.82 / 1095.41 | 1,199 / 198,982 | 1102 / 231 | 154.40 / 348.48 | 838.31 / 79.28 |
 | 挪威 960×800 | 2.34 / 2239.45 | 1,878 / 214,314 | 1415 / 204 | 147.42 / 396.08 | 1450.32 / 55.05 |
 | 史太林格勒 1000×800 | 4.59 / 1802.40 | 2,242 / 218,099 | 1556 / 223 | 193.16 / 363.30 | 1291.31 / 54.10 |
 
-[三圖基準](.godot/campaign-perf-lofts.txt)　RTX 4080 Laptop、i9-13900HX，D3D12 1366×768 關垂直同步，預熱 1 秒再量 4 秒。測前未見其他 Godot 視窗。浮水 355.85、游水 349.75 FPS。[上輪游水](.godot/campaign-perf-terraces.txt) 337.45，短測有波動。[452 段導航](.godot/campaign-nav.txt) 通過，包括 23 個街面梯腳，查路最慢 16.29 ms。03B 建議預烘 0.4 m 全圖，128 m 局部用 0.25 m 異步更新。未驗低階機或實戰負載。
+[03A-R 舊版三圖基準](.godot/campaign-perf-lofts.txt)　RTX 4080 Laptop、i9-13900HX，D3D12 1366×768 關垂直同步，預熱 1 秒再量 4 秒。測前未見其他 Godot 視窗。浮水 355.85、游水 349.75 FPS。[上輪游水](.godot/campaign-perf-terraces.txt) 337.45，短測有波動。Track B [導航](.godot/campaign-nav.txt) 591 段通過，含工事座位或天台梯腳。並行驗證時全圖單次最慢 21.68 ms，跨區距離已預算，毋須逐幀全圖查路。未驗低階機或實戰負載。
 
 ### Alpha 02
 - **開發版自由投擲**（`4ce8594`）　玩家可近投，AI 照避友軍。修正訓練場救護兵重傷後仍可救人。22 組無畫面 **3361/3361**、D3D12 **3383/3383**，另驗預覽色 **10/10**、夾擊 **141/141**、4 組抽樣各 1,000 次零失敗，村戰 12 場完成。
@@ -117,7 +118,6 @@ foreach ($attack in 6,8) {
     if ($LASTEXITCODE -ne 0) { throw "arena failed" }
 }
 $gpu = '--path','.','--windowed','--resolution','1366x768','--position','10000,10000','--rendering-driver','d3d12','--audio-driver','Dummy','--fixed-fps','60'
-& $godot --headless --path . --fixed-fps 60 --script res://tests/campaign_quay_check.gd; if ($LASTEXITCODE) { throw "Tidegate" }
 & $godot --headless --path . --script res://tests/campaign_nav_check.gd; if ($LASTEXITCODE) { throw "campaign nav" }
 & $godot @gpu --script res://tests/campaign_capture.gd --quit-after 3000; if ($LASTEXITCODE) { throw "capture" }
 foreach ($map in "poland_1939","norway_1940","stalingrad_1942") { & $godot @gpu --script res://tests/campaign_capture.gd --quit-after 4000 '--' --walk --one $map; if ($LASTEXITCODE) { throw "patrol $map" } }
@@ -126,10 +126,10 @@ foreach ($t in 'verticality_check','village_check','weapon_check','garrison_chec
     & $godot @gpu --script "res://tests/$t.gd" --quit-after 6000
     if ($LASTEXITCODE -ne 0) { throw "$t failed" }
 }
-foreach ($t in "map","facility","road","walk","preview") { & $godot --headless --path . --fixed-fps 60 --script "res://tests/campaign_${t}_check.gd" --quit-after 60000; if ($LASTEXITCODE) { throw "campaign $t" } }
-& $godot --headless --path . --fixed-fps 60 --script res://tests/campaign_preview_check.gd --quit-after 16000 '--' --demo; if ($LASTEXITCODE) { throw "campaign demo" }
+foreach ($t in "map","facility","road","walk","preview","quay","hub","emplacement","zone") { & $godot --headless --path . --fixed-fps 60 --script "res://tests/campaign_${t}_check.gd" --quit-after 60000; if ($LASTEXITCODE) { throw "campaign $t" } }
 foreach ($mode in 'headless','gpu') {
     $options = if ($mode -eq 'gpu') { $gpu } else { '--headless','--path','.','--fixed-fps','60' }
+    foreach ($t in 'hub','quay') { & $godot @options --script "res://tests/campaign_${t}_check.gd" '--' --demo; if ($LASTEXITCODE) { throw "$mode $t demo" } }
     & $godot @options --script res://tests/demo_check.gd --quit-after 6000 '--' --demo
     if ($LASTEXITCODE -ne 0) { throw "$mode demo failed" }
 }

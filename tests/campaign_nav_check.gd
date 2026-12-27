@@ -173,6 +173,9 @@ func connections(data: Dictionary, level: Builder) -> Array:
 		# A route from behind the hall must wrap around to the front.
 		var rear := Vector2(center.x,room.rect.position.y-2.0)
 		legs.append({"from":rear,"to":center,"label":"rear approach"})
+	for item in level.emplacements:
+		if not item.has("deck"):
+			legs.append({"to":Vector2(item.seat_pos.x,item.seat_pos.z),"label":item.id,"seat":true})
 	for deck in level.landmarks.platforms:
 		legs.append({"to": deck.foot, "label": deck.type})
 	for area: Rect2 in level.ground.fords + level.ground.decks + level.landmarks.piers:
@@ -320,7 +323,7 @@ func benchmark(label: String, source: NavigationMeshSourceGeometryData3D, area: 
 		query_ms += duration
 		worst_ms = maxf(worst_ms, duration)
 		count += 1
-		var error := check_path(path, a, b, leg.label in ["exit","span","return"])
+		var error := check_path(path, a, b, leg.label in ["exit","span","return"],leg.get("seat",false))
 		expect(error.is_empty(), "%s %s %s to %s %s" % [label, leg.label, a, b, error])
 		if not error.is_empty():
 			continue
@@ -386,10 +389,13 @@ func walk_route(level: Builder, path: PackedVector3Array, origin: Dictionary, ta
 	scout.free()
 
 
-func check_path(path: PackedVector3Array, a: Vector2, b: Vector2, direct: bool) -> String:
+func check_path(path: PackedVector3Array, a: Vector2, b: Vector2, direct: bool, seat := false) -> String:
 	if path.is_empty():
 		return "empty path"
-	if Vector2(path[0].x,path[0].z).distance_to(a) > 0.65 or Vector2(path[-1].x,path[-1].z).distance_to(b) > 0.65:
+	# Recast erodes the tight space between sandbags. The last step must
+	# be in interaction range and pass the same full cylinder sweep below.
+	var reach := 1.8 if seat else 0.65
+	if Vector2(path[0].x,path[0].z).distance_to(a) > 0.65 or Vector2(path[-1].x,path[-1].z).distance_to(b) > reach:
 		return "partial path %s to %s" % [path[0], path[-1]]
 	var physics := root.world_3d.direct_space_state
 	var p := Terrain.world(a, HEIGHT * 0.5)

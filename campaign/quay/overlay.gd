@@ -2,6 +2,18 @@ extends "res://hud.gd"
 
 const Sites := preload("res://campaign/quay/sites.gd")
 
+func hub_button() -> Rect2:
+	if not game.return_requested.has_connections():
+		return Rect2()
+	if game.paused or game.spectating or game.field.winner >= 0:
+		return Rect2(size.x-178,11,158,40)
+	return Rect2(size.x-302,18,158,40)
+
+func _draw() -> void:
+	super._draw()
+	if game and game.is_node_ready() and game.return_requested.has_connections():
+		_button(KEY_F8,hub_button(),"F8   返回地圖桌",GOLD)
+
 func battle_buttons() -> Array:
 	if game.spectating or game.field.winner >= 0:
 		var x := size.x/2 - 332
@@ -50,7 +62,8 @@ func _battle(f) -> void:
 	_label(mid+73,39,"%d    東岸守備" % f.strength[1],19,DANGER,heavy)
 	_capture(f,62)
 	if size.x > 1000:
-		_label(size.x-318,38,"G   查看路線       Esc   暫停",16,MUTED,heavy,296,HORIZONTAL_ALIGNMENT_RIGHT)
+		var right := hub_button().position.x-18 if game.return_requested.has_connections() else size.x-22
+		_label(right-258,38,"G   查看路線       Esc   暫停",16,MUTED,heavy,258,HORIZONTAL_ALIGNMENT_RIGHT)
 	if game.spectating and Input.is_key_pressed(KEY_G):
 		_routes()
 	var note := "攻方揀 A 或 B，圈內連續 15 秒人數佔優就贏"

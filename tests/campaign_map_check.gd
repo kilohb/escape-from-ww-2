@@ -56,6 +56,8 @@ func run() -> void:
 
 func check_invalid_edits(data: Dictionary) -> void:
 	# Mutate a valid record so an unrelated schema error cannot mask a false pass.
+	invalid(data, data.facilities[1], "arc_deg", 0)
+	invalid(data, data.facilities[2], "arc_deg", 181)
 	invalid(data, data.pois[0], "pos", data.facilities[0].pos)
 	invalid(data, data.pois, 0, data.pois[0].merged({"kind":"main"}))
 	invalid(data, data.facilities, 0, data.facilities[0].merged({"radius":0}))

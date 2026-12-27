@@ -1,5 +1,8 @@
 extends "res://campaign/landmark_kit.gd"
 
+const Mount := preload("res://campaign/emplacement.gd")
+var emplacements: Array[Dictionary] = []
+
 ## Single-storey interiors. The optional wing joins the main hall through
 ## an internal opening and shares the same roof fade and ground level.
 # A single marked entrance faces the camera. Keep its centre aisle open.
@@ -75,11 +78,15 @@ func _hall(p: Vector3, w: float, d: float, kind: String, bay := 0,
 		for end in [-1.0, 1.0]:
 			_art.beam(mg, mg + Vector3(-0.14, -1.34, end * 0.62), 0.096, IRON)
 		_art.beam(mg, mg + Vector3(1.21, -1.34, 0), 0.096, IRON)
-		_box(mg, 1.11, 0.23, 0.34, ARMY)
-		_box(mg + X * 0.61, 0.47, 0.18, 0.19, BEAM)
-		_art.cylinder(mg + Z * 0.21, 0.19, 0.16, SLATE, Basis(X, PI * 0.5))
-		_art.cylinder(mg - X * 1.43, 0.089, 2.43, IRON, Basis(Z, PI * 0.5))
-		_art.cylinder(mg - X * 2.44, 0.13, 0.23, SLATE, Basis(Z, PI * 0.5))
+		var turret := Mount.create(_site,emplacements,"bunker_mg",_site.name,mg,Vector2.LEFT,
+				55.0,mg+Vector3(1.63,-1.38,0),mg-X*2.555,_site.position)
+		var weapon := Batch.new()
+		weapon.box(Vector3.ZERO,Vector3(1.11,0.23,0.34),ARMY)
+		weapon.box(X*0.61,Vector3(0.47,0.18,0.19),BEAM)
+		weapon.cylinder(Z*0.21,0.19,0.16,SLATE,Basis(X,PI*0.5))
+		weapon.cylinder(-X*1.43,0.089,2.43,IRON,Basis(Z,PI*0.5))
+		weapon.cylinder(-X*2.44,0.13,0.23,SLATE,Basis(Z,PI*0.5))
+		weapon.flush(turret)
 		for i in 14:
 			_box(mg + Vector3(0.37 + sin(2.01 * i) * 0.69, -1.31, 0.64 + cos(i * 6) * 0.68),
 					0.16, 0.04, 0.049, OAK, Basis(Y, sin(i * 4)))

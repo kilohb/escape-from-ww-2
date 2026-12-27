@@ -12,6 +12,28 @@ var _stroke := 0.0
 var _pace := 0.0
 
 
+# The crew stays behind the tripod. Aim the torso at the moving spade
+# grips or the fixed mortar controls, even when the mortar faces aft.
+func operate(gun: Dictionary) -> void:
+	var mortar: bool = gun.kind == "mortar_pit"
+	var grip: Vector3 = gun.controls if mortar else gun.pos + gun.turret.basis * gun.grip
+	var axis: Vector2 = gun.facing if mortar else gun.heading
+	var right := Vector3(-axis.y,0,axis.x) * 0.17
+	var delta := grip-global_position
+	rotation.y = atan2(-delta.x,-delta.z)
+	_arms.visible = false
+	if _vault_arms.is_empty():
+		_vault_arms = [Gear.vault_arm(self,-1,_uniform),Gear.vault_arm(self,1,_uniform)]
+	var lean := clampf(delta.length()-0.59,0.1,0.49)
+	_body.rotation.x -= lean
+	_head.position.z -= lean*0.63
+	for j in 2:
+		var side := float(j*2-1)
+		var shoulder := _body.transform*Vector3(0.29*side,0.50,0)
+		_vault_arms[j].visible = true
+		_place_arm(_vault_arms[j],side,shoulder,to_local(grip+right*side))
+
+
 func paddle(delta: float, swimming: bool, pace: float) -> void:
 	if action != "swim":
 		_pace = 0.0

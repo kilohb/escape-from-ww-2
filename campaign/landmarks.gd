@@ -1764,7 +1764,7 @@ func _facility(p: Vector3, record: Dictionary) -> Vector3:
 			for x in [-5, 0, 5]:
 				_box(p + Vector3(x, 2.24, -6.16), 4.31, 4.48, 0.14, IRON)
 				_window(p + Vector3(x, 3.34, -6.04), 3.86, 0.97)
-	_target(p, record.id, variant)
+	_target(p,record.id,variant,record.get("arc_deg",0.0))
 	return flag
 
 
@@ -1785,7 +1785,7 @@ func _gun_stores(p: Vector3) -> void:
 			_art.cone(shell+Z*0.76,0.14,0.29,IRON,Basis(X,PI*0.5))
 
 
-func _target(p: Vector3, id: String, variant: String) -> void:
+func _target(p: Vector3, id: String, variant: String, arc := 0.0) -> void:
 	if p.y == 0:
 		_block(p, 9.38, 6.58)
 		_foundation(p, 9.38, 6.58)
@@ -1799,14 +1799,20 @@ func _target(p: Vector3, id: String, variant: String) -> void:
 		"radar", "mast", "truck":
 			_jammer(q, variant)
 		"flak", "cliff", "rooftop", "howitzer", "coastal":
-			_gun(q, variant)
+			_gun(active,q,variant,arc)
 		"rockets":
 			_truck(q, ARMY)
+			# The truck stays parked. Traverse just the launcher on its bed.
+			var pivot := q+Vector3(-1,4.12,0)
+			var tilt := Basis(Z,-1.22)
+			var turret := _battery(active,q,pivot,variant,arc,tilt.y,pivot+tilt.y*2.97-Z*1.36)
+			var tubes := Batch.new()
 			for i in 8:
-				var launch := q + Vector3(-1, 4.12, i * 0.39 - 1.36)
-				_art.cylinder(launch, 0.18, 5.94, IRON, Basis(Z, -1.22))
-				_art.cylinder(launch + Vector3(2.6, 0.95, 0), 0.21, 0.44, RED, Basis(Z, -1.22))
-			_box(q + Vector3(-0.73, 3.36, 0), 1.26, 1.3, 2.7, ARMY)
+				var launch := Z*(i*0.39-1.36)
+				tubes.cylinder(launch,0.18,5.94,IRON,tilt)
+				tubes.cylinder(launch+tilt.y*2.77,0.21,0.44,RED,tilt)
+			tubes.box(Vector3(0.27,-0.76,0),Vector3(1.26,1.3,2.7),ARMY)
+			tubes.flush(turret)
 		"fuel", "workshop":
 			for side: float in [-1, 1]:
 				var tank := q + X * (2.17 * side)
@@ -1879,11 +1885,40 @@ func _jammer(p: Vector3, variant: String) -> void:
 			_box(head + Y * (0.78 + i * 1.27), 6.21 - i * 1.51, 0.24, 0.31, LINEN)
 
 
-func _gun(p: Vector3, variant: String) -> void:
+func _battery(active: Node3D, base: Vector3, pivot: Vector3, variant: String, arc: float,
+		axis: Vector3, muzzle: Vector3) -> Node3D:
+	# Artillery uses a shared field-gun interface. Keep the launcher variant
+	# explicit so a future firing model can distinguish it from a single tube.
+	var kind := "aa_flak"
+	if variant in ["howitzer","rockets"]:
+		kind = "howitzer"
+	elif variant == "coastal":
+		kind = "coastal_gun"
+	var seat := base-Y*0.42+Z*4.35
+	var gun := Mount.create(active,emplacements,kind,_site.name,pivot,_xz(axis),
+			arc,seat,muzzle,_site.position)
+	var item: Dictionary = emplacements.back()
+	item.variant = variant
+	if variant in ["cliff","rooftop"]:
+		item.deck = platforms.back()
+	return gun
+
+
+func _gun(active: Node3D, base_pos: Vector3, variant: String, arc: float) -> void:
+	var p := base_pos
 	var aa := variant in ["flak", "cliff", "rooftop"]
 	var large := variant == "coastal"
 	_art.cylinder(p + Y * 0.42, 3.06, 0.84, IRON)
 	_art.cylinder(p + Y * 1.1, 2.46, 0.61, ARMY)
+	var pivot := p + Y * 2.74
+	var angle := 0.54 if aa else 1.28
+	var rot := Basis(Y, 0.42) * Basis(Z, angle)
+	var length := 7.2 if aa else (10.36 if large else 7.88)
+	var tip := pivot+rot.y*(length+0.045)-rot.z*(0.845 if aa or large else 0.0)
+	var gun := _battery(active,p,pivot,variant,arc,rot.y,tip)
+	_art = Batch.new()
+	p -= pivot
+	pivot = Vector3.ZERO
 	_box(p + Y * 2.22, 3.67, 1.93, 3.21, ARMY)
 	for s: float in [-1,1]:
 		_box(p+Vector3(-0.15,2.47,s*1.74),3.92,1.95,0.26,ARMY.darkened(0.13),Basis(X,s*-0.19))
@@ -1893,10 +1928,6 @@ func _gun(p: Vector3, variant: String) -> void:
 			_box(p+Vector3(i*0.3-1.61,2.55,s*1.9),0.13,0.86,0.18,SLATE)
 	_art.cylinder(p+Vector3(0.82,3.33,0),0.72,0.22,IRON)
 	_art.cylinder(p+Vector3(0.82,3.49,0),0.58,0.11,ARMY)
-	var pivot := p + Y * 2.74
-	var angle := 0.54 if aa else 1.28
-	var rot := Basis(Y, 0.42) * Basis(Z, angle)
-	var length := 7.2 if aa else (10.36 if large else 7.88)
 	var radius := 0.18 if aa else 0.36
 	for i: int in (2 if aa or large else 1):
 		var base: Vector3 = pivot + rot.z * ((i - 0.5) * 1.69 if aa or large else 0.0)
@@ -1906,6 +1937,8 @@ func _gun(p: Vector3, variant: String) -> void:
 		_art.cylinder(base + rot.y * (length - 0.88), radius * 1.28, 0.17, LINEN, rot)
 	for side: float in [-1, 1]:
 		_box(pivot + rot.z * (side * 1.75), 1.16, 1.94, 0.32, ARMY, Basis(Y, 0.42))
+	_art.flush(gun)
+	_art = _moving
 
 
 func _smoke(parent: Node3D, p: Vector3, ambient := false) -> CPUParticles3D:

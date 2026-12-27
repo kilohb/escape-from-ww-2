@@ -5,6 +5,7 @@ const State := preload("res://campaign/facility_state.gd")
 const Builder := preload("res://campaign/map_builder.gd")
 const Terrain := preload("res://campaign/terrain.gd")
 const MapTable := preload("res://campaign/map_table.gd")
+const WINDOW_TITLE := "ESCAPE FROM WW2    /    ALPHA 03A-R    ·    CAMPAIGN"
 const Scout := preload("res://campaign/scout.gd")
 const HUD := preload("res://campaign/preview_hud.gd")
 const PITCH := 49.0
@@ -18,6 +19,7 @@ var world: Builder
 var camera: Camera3D
 var scout: Scout
 var table: MapTable
+var quay: Node3D
 var overlay: HUD
 var focus := Vector2.ZERO
 var zoom := 146.0
@@ -44,7 +46,7 @@ func _ready() -> void:
 		get_tree().change_scene_to_file.call_deferred("res://range.tscn")
 		return
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	DisplayServer.window_set_title("ESCAPE FROM WW2    /    ALPHA 03A-R    ·    CAMPAIGN")
+	DisplayServer.window_set_title(WINDOW_TITLE)
 	camera = Camera3D.new()
 	scout = Scout.new()
 	table = MapTable.new()
@@ -71,7 +73,7 @@ func _ready() -> void:
 	layer.add_child(table)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	table.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	table.map_requested.connect(switch_map)
+	table.map_requested.connect(_select_map)
 	table.restart_requested.connect(_restart)
 	table.inspect.connect(inspect)
 	table.walk_requested.connect(land)
@@ -80,6 +82,41 @@ func _ready() -> void:
 	overlay.map_requested.connect(toggle_table)
 	overlay.mode_requested.connect(toggle_mode)
 	switch_map(DB.IDS[0])
+
+
+func _select_map(id: String) -> void:
+	if quay:
+		return
+	if id != MapTable.QUAY_ID:
+		switch_map(id)
+		return
+	# Keep the survey in memory, outside the active physics and lighting world.
+	# Only Tidegate processes input and time until the player returns.
+	quay = preload("res://campaign/quay/tidegate.tscn").instantiate()
+	quay.return_requested.connect(_return_to_table, CONNECT_DEFERRED | CONNECT_ONE_SHOT)
+	table.hide()
+	process_mode = Node.PROCESS_MODE_DISABLED
+	remove_child(world)
+	add_child(quay)
+	quay.camera.make_current()
+
+
+func _return_to_table() -> void:
+	remove_child(quay)
+	quay.queue_free()
+	quay = null
+	add_child(world)
+	camera.make_current()
+	process_mode = Node.PROCESS_MODE_INHERIT
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	DisplayServer.window_set_title(WINDOW_TITLE)
+	_show_table(true)
+
+
+func _exit_tree() -> void:
+	# Quitting directly from Tidegate must also release the detached terrain.
+	if quay and is_instance_valid(world) and not world.get_parent():
+		world.free()
 
 
 # A second preview used to draw the whole map at full speed behind
@@ -119,6 +156,7 @@ func switch_map(id: String) -> void:
 	if next.is_empty():
 		return
 	if world:
+		scout.leave_mount()
 		remove_child(world)
 		world.queue_free()
 	data = next
@@ -181,6 +219,7 @@ func _show_table(open: bool) -> void:
 
 
 func inspect(p: Vector2) -> void:
+	scout.leave_mount()
 	var leaving_street := walking and not table.visible
 	walking = false
 	for mat in _facades:
@@ -257,6 +296,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not world or table.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if scout.mounted and event.keycode in [KEY_R,KEY_T,KEY_SPACE]:
+			return
 		match event.keycode:
 			KEY_C:
 				contours = not contours
@@ -293,6 +334,11 @@ func _unhandled_input(event: InputEvent) -> void:
 					_sync()
 					_show_table(true)
 			KEY_E:
+				if walking and scout.use_mount(world):
+					focus = scout.feet()
+					_lead = Vector2.ZERO
+					_view(0.0)
+					return
 				var id := _target()
 				if id.is_empty():
 					return
@@ -312,7 +358,16 @@ func _unhandled_input(event: InputEvent) -> void:
 # At full zoom leave both map edges clear of the title and control bar.
 func _overview_width() -> float:
 	var screen := get_viewport().get_visible_rect().size
-	return maxf(data.size_m[0] * 1.08,data.size_m[1] * sin(deg_to_rad(62)) * screen.x / (screen.y-192))
+	# At Home the view faces north. Project the relief too, especially the
+	# Norwegian ridge, and leave a separate inset for each HUD strip.
+	var box := world.ground.land_mesh.get_aabb()
+	var centre := world.ground.height_at(Vector2.ZERO) + 9.0
+	var pitch := deg_to_rad(62.0)
+	var depth := world.ground.bounds.size.y * 0.5 * sin(pitch)
+	var north := depth + maxf(0,box.end.y-centre)*cos(pitch)
+	var south := depth + maxf(0,centre-box.position.y)*cos(pitch)
+	var scale := maxf(north/(screen.y*0.5-96),south/(screen.y*0.5-68))
+	return maxf(data.size_m[0] * 1.08,scale * screen.x)
 
 
 func _target() -> String:
@@ -431,14 +486,20 @@ func _view(dt: float) -> void:
 	if world.ground.lake_surface:
 		world.ground.lake_surface.follow(scout, walking, dt)
 	if walking:
-		_lead = _lead.lerp(_look(),1.0-exp(-11.0*dt))
+		if not scout.mounted:
+			_lead = _lead.lerp(_look(),1.0-exp(-11.0*dt))
 		var feet := scout.get_global_transform_interpolated().origin
 		for mat in _facades:
 			mat.set_shader_parameter("scout",feet+Vector3.UP*0.93)
 			mat.set_shader_parameter("eye_frame",Basis(Vector3.UP,street_yaw)*Basis(Vector3.RIGHT,-deg_to_rad(PITCH)))
 		# Absorb little steps at kerbs and trench mouths without damping XZ aim.
 		_eye_y = lerpf(_eye_y,feet.y,1.0-exp(-14.0*dt)) if dt > 0.0 else feet.y
-		target = feet + Terrain.world(_lead.rotated(-street_yaw),scout.avatar.STANDING_BORE+_eye_y-feet.y)
+		# In the orthographic walk camera the cursor offset is relative to screen centre.
+		# Lock that origin to the traverse axis, including after rotating the view.
+		if scout.mounted:
+			target = scout.mounted.pos
+		else:
+			target = feet + Terrain.world(_lead.rotated(-street_yaw),scout.avatar.STANDING_BORE+_eye_y-feet.y)
 	else:
 		camera.size = lerpf(camera.size,zoom,1.0-exp(-10.0*dt))
 		target.y = world.ground.height_at(focus) + minf(camera.size * 0.068,9.0)

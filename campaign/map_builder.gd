@@ -21,6 +21,8 @@ var naval := preload("res://campaign/naval.gd").new()
 var battlefields := preload("res://campaign/battlefields.gd").new()
 var city: Districts
 var tramway := preload("res://campaign/tramway.gd").new()
+var emplacements: Array[Dictionary] = []
+var zone_combat_data: Dictionary = {}
 var solids := Node3D.new()
 var blockers: Array[Rect2] = []
 var sun := DirectionalLight3D.new()
@@ -72,6 +74,17 @@ func build(data: Dictionary) -> void:
 	for fence in city.vaults + landmarks.vaults + forts.vaults + landscape.vaults + ground.bridge_rails:
 		_vaults[fence] = true
 	_install_solids()
+	emplacements.append_array(forts.emplacements)
+	emplacements.append_array(landmarks.emplacements)
+	for item in emplacements:
+		# Craters and trenches settle after the fortifications have been placed.
+		var seat: Vector3 = item.seat_pos
+		if item.has("deck"):
+			seat.y = item.deck.base_y + item.deck.height
+		else:
+			seat.y = ground.height_at(Vector2(seat.x,seat.z))
+		item.seat_pos = seat
+	zone_combat_data = preload("res://campaign/zone_combat.gd").build(self,data)
 	_lighting(data.weather)
 	if data.weather in ["ash", "snow"]:
 		_weather(data.weather == "snow")

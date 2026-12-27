@@ -262,6 +262,8 @@ static func validate(data: Dictionary) -> PackedStringArray:
 		var offset := Vector2(site.pos[0] - zone.pos[0], site.pos[1] - zone.pos[1])
 		if (site.placement == "inside_zone") != (offset.length() <= zone.radius):
 			errors.append(site.id + ": placement inconsistent with linked zone")
+		if site.type in ["aa_battery","artillery_site"] and not _integer(site.get("arc_deg"),1,180):
+			errors.append(site.id + ": arc_deg")
 		var minimum := 900 if site.type == "supply_factory" else 600
 		if not _integer(site.get("repair_time_s"), minimum, 900):
 			errors.append(site.id + ": repair_time_s")

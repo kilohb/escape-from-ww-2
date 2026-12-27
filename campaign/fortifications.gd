@@ -3,6 +3,7 @@ extends Node3D
 ## Place each fighting position in a local frame. +Z looks down the approach,
 ## X follows the firing line. The open flank is mirrored between objectives.
 const Batch := preload("res://campaign/landmark_batch.gd")
+const Mount := preload("res://campaign/emplacement.gd")
 const UP := Vector3.UP
 const IRON := Color("343b3b")
 const STEEL := Color("656d68")
@@ -22,6 +23,7 @@ var blockers: Array[Rect2] = []
 var footprints: Array[Rect2] = []
 var trenches: Array[Dictionary] = []
 var craters: Array[Dictionary] = []
+var emplacements: Array[Dictionary] = []
 var posts := {}
 
 var _ground
@@ -925,9 +927,9 @@ func _impact(r: float) -> void:
 				soil.lerp(CHAR,absf(cos(phase))),Basis(UP,phase))
 
 
-func _tube(origin: Vector3, end: Vector3, radius: float, color: Color) -> void:
+func _tube(origin: Vector3, end: Vector3, radius: float, color: Color, batch: Batch = _batch) -> void:
 	var axis := end-origin
-	_batch.cylinder((origin+end)*0.5,radius,axis.length(),color,Basis(Quaternion(UP,axis.normalized())))
+	batch.cylinder((origin+end)*0.5,radius,axis.length(),color,Basis(Quaternion(UP,axis.normalized())))
 
 
 func _gun_screen() -> void:
@@ -984,29 +986,40 @@ func _mg_nest(exposed := false) -> void:
 			_bags(s*2.35,-0.78,4,3,PI*0.5)
 		_gun_screen()
 	_spoil(2.5,1.79)
-	# Tripod, traverse head, receiver, spade grips and cartridge belt.
+	# Keep the tripod fixed. The receiver, shield and belt traverse as one.
 	var hub := _at(0,0,1.07)
 	hub.y = maxf(hub.y,_at(0,1.28,0.99).y)
-	var breech := hub + UP*0.32
 	for s: float in [-1,1]:
 		_batch.beam(hub,_at(0.76*s,-1.04,-0.06),0.125,IRON)
-		_box(breech+_rot.x*(s*0.17)-_rot.z*0.62,Vector3(0.09,0.43,0.11),TIMBER)
-		_box(breech+_rot.x*(s*0.5)+_rot.z*0.31,Vector3(0.55,0.69,0.08),ARMY)
-		_box(breech+_rot.x*(s*0.5)+_rot.z*0.36,Vector3(0.24,0.10,0.035),CHAR)
 	_batch.beam(hub,_at(0,0.83,-0.04),0.16,IRON)
 	_batch.cylinder(hub,0.25,0.26,STEEL)
-	_box(breech,Vector3(0.41,0.43,1.18),IRON)
-	_box(breech+UP*0.24,Vector3(0.32,0.09,0.77),STEEL)
-	_box(breech-_rot.x*0.46-UP*0.23,Vector3(0.48,0.56,0.54),ARMY)
+	var breech := hub + UP*0.32
+	var muzzle := _rot.z*2.90
+	var gun := Mount.create(self,emplacements,"mg_nest",_site,breech,_front,55.0,
+			_at(0.12,-1.31),breech+muzzle)
+	var parts := Batch.new()
+	var grip := -_rot.z*0.62
+	emplacements.back().grip = grip
+	for s: float in [-1,1]:
+		parts.box(_rot.x*(s*0.17)+grip,Vector3(0.09,0.43,0.11),TIMBER,_rot)
+		parts.box(_rot.x*(s*0.5)+_rot.z*0.31,Vector3(0.55,0.69,0.08),ARMY,_rot)
+		parts.box(_rot.x*(s*0.5)+_rot.z*0.36,Vector3(0.24,0.10,0.035),CHAR,_rot)
+	parts.box(Vector3.ZERO,Vector3(0.41,0.43,1.18),IRON,_rot)
+	parts.box(UP*0.24,Vector3(0.32,0.09,0.77),STEEL,_rot)
+	parts.box(-_rot.x*0.46-UP*0.23,Vector3(0.48,0.56,0.54),ARMY,_rot)
 	for i in 6:
-		_box(breech-_rot.x*(0.22+i*0.064)+UP*0.09,Vector3(0.048,0.08,0.29),BRASS)
-	var muzzle := breech + _rot.z*2.67
-	_tube(breech,muzzle,0.094,CHAR)
-	_tube(breech+_rot.z*0.51,breech+_rot.z*1.72,0.175,IRON)
+		parts.box(-_rot.x*(0.22+i*0.064)+UP*0.09,Vector3(0.048,0.08,0.29),BRASS,_rot)
+	_tube(Vector3.ZERO,_rot.z*2.67,0.094,CHAR,parts)
+	_tube(_rot.z*0.51,_rot.z*1.72,0.175,IRON,parts)
 	for t: float in [0.61,1.61]:
-		_tube(breech+_rot.z*t,breech+_rot.z*(t+0.09),0.19,STEEL)
-	_tube(muzzle,muzzle+_rot.z*0.23,0.15,IRON)
-	_block(0,-0.25,1.53,1.91)
+		_tube(_rot.z*t,_rot.z*(t+0.09),0.19,STEEL,parts)
+	_tube(_rot.z*2.67,muzzle,0.15,IRON,parts)
+	parts.flush(gun,_finish)
+	# The rear legs flank the gunner. One bounding box would fill the gap
+	# between them, especially for a diagonal emplacement.
+	_block(0,0.17,0.92,1.07)
+	for s: float in [-1,1]:
+		_block(0.76*s,-1.04,0.19,0.23)
 	_crate(-1.31,-1.46)
 
 
@@ -1021,14 +1034,28 @@ func _mortar_pit() -> void:
 		_bags(s*2.61,0.01 if long_side else 0.85,4 if long_side else 2,3 if long_side else 2,PI*0.5)
 	var foot := _at(0,-0.35,0.12)
 	var direction := (UP + _rot.z*0.56).normalized()
-	var muzzle := foot + direction*2.23
+	var muzzle := direction*2.25
 	_batch.cylinder(foot,0.69,0.24,IRON)
+	var gun := Mount.create(self,emplacements,"mortar_pit",_site,foot,_front,180.0,
+			_at(-0.12,-1.74),foot+muzzle)
+	var parts := Batch.new()
+	# A fixed adjustment yoke behind the turntable keeps the operator clear
+	# when the tube is traversed back towards the seat.
+	var grip := _at(0,-1.13,0.92)
+	emplacements.back().controls = grip
+	_batch.beam(foot-_rot.z*0.52,grip,0.11,STEEL)
+	_box(grip,Vector3(0.46,0.09,0.11),IRON)
 	for s: float in [-1,1]:
-		_batch.beam(_at(0.72*s,1.01),foot+direction*1.46,0.105,ARMY)
-	_tube(foot,muzzle,0.19,ARMY)
-	_tube(muzzle-direction*0.23,muzzle,0.23,STEEL)
-	_tube(muzzle,muzzle+direction*0.02,0.16,CHAR)
-	_box(foot+direction*1.39,Vector3(0.75,0.23,0.38),IRON)
+		_box(grip+_rot.x*(s*0.17),Vector3(0.087,0.27,0.085),TIMBER)
+	# Both braces ride the circular plate. A ground-anchored bipod would
+	# sweep through the operator and sink into the pit wall when turned.
+	for s: float in [-1,1]:
+		parts.beam(_rot*Vector3(0.49*s,0.09,0.34),direction*1.46,0.105,ARMY)
+	_tube(Vector3.ZERO,direction*2.23,0.19,ARMY,parts)
+	_tube(direction*2.0,direction*2.23,0.23,STEEL,parts)
+	_tube(direction*2.23,muzzle,0.16,CHAR,parts)
+	parts.box(direction*1.39,Vector3(0.75,0.23,0.38),IRON,_rot)
+	parts.flush(gun,_finish)
 	_block(0,0.27,1.48,1.49)
 	_crate(1.34,-1.23)
 
@@ -1045,7 +1072,13 @@ func _blockhouse() -> void:
 		_box(p+UP*1.95+_rot.x*s*2.72,Vector3(1.18,0.56,5.13),stone)
 		_box(p+UP*1.95+_rot.z*s*1.85,Vector3(1.30,0.61,1.38),stone)
 		var barrel := p+UP*1.94+_rot.x*s*1.34+_rot.z*2.19
-		_tube(barrel,barrel+_rot.z*1.13,0.116,IRON)
+		var muzzle := _rot.z*1.13
+		var gun := Mount.create(self,emplacements,"bunker_mg",_site,barrel,_front,20.0,
+				_at(s*1.34,-4.31),barrel+muzzle)
+		emplacements.back().remote = true
+		var parts := Batch.new()
+		_tube(Vector3.ZERO,muzzle,0.116,IRON,parts)
+		parts.flush(gun,_finish)
 	_box(p+UP*2.47,Vector3(7.29,0.62,5.73),stone)
 	_box(p+UP*2.85,Vector3(6.64,0.19,5.18),ICE if _snow else stone.darkened(0.20))
 	var hatch := p+UP*2.99-_rot.x*1.70*_side-_rot.z

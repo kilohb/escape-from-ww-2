@@ -7,6 +7,15 @@ func run() -> void:
 	game = preload("res://campaign/quay/tidegate.tscn").instantiate()
 	game.pause_on_focus_loss = false
 	root.add_child(game)
+	if "--demo" in OS.get_cmdline_user_args():
+		current_scene = game
+		expect(not game.can_process() and not game.field,"Direct Tidegate launch blocked")
+		await frames(12)
+		game = current_scene
+		expect(game and game.scene_file_path=="res://village.tscn" and game.demo_mode,"Tidegate returns to village demo")
+		print("QUAY DEMO  %d/%d" % [count-problems.size(),count])
+		await finish_checks()
+		return
 	game.set_physics_process(false)
 	var nav: RID = game.scenery.region.get_navigation_map()
 	for i in 120:

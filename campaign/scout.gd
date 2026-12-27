@@ -9,6 +9,7 @@ const SWIM_SPEED := 2.0
 
 var avatar := preload("res://campaign/scout_motion.gd").new()
 var _slung := MeshInstance3D.new()
+var mounted: Dictionary = {}
 var platform: Dictionary
 # Only the roof directly under a second ladder can be a return surface.
 var lower: Dictionary
@@ -61,6 +62,7 @@ func feet() -> Vector2:
 
 
 func land(map: Builder, focus: Vector2) -> void:
+	leave_mount()
 	lower = {}
 	_descending = false
 	platform = {}
@@ -88,8 +90,47 @@ func _ground_step(map: Builder, p: Vector2) -> void:
 	position = Terrain.world(p,map.ground.height_at(p)+maxf(0,depth-SWIM_DEPTH))
 
 
+func nearby_mount(map: Builder) -> Dictionary:
+	if mounted or platform or climbing or falling or swimming or recovery > 0:
+		return {}
+	var p := feet()
+	var nearest := 1.8 * 1.8
+	var match_seat := {}
+	for item in map.emplacements:
+		if item.kind not in ["mg_nest","mortar_pit"]:
+			continue
+		var seat := Vector2(item.seat_pos.x,item.seat_pos.z)
+		var d := p.distance_squared_to(seat)
+		if d <= nearest and map.clear_span(p,seat,Rect2()):
+			nearest = d
+			match_seat = item
+	return match_seat
+
+
+func use_mount(map: Builder) -> bool:
+	if mounted:
+		leave_mount()
+		return true
+	mounted = nearby_mount(map)
+	if not mounted:
+		return false
+	velocity = Vector3.ZERO
+	_ground_step(map,Vector2(mounted.seat_pos.x,mounted.seat_pos.z))
+	avatar.action = ""
+	avatar.vault_phase = 0
+	_pose(0.3,false)
+	reset_physics_interpolation()
+	return true
+
+
+func leave_mount() -> void:
+	if mounted:
+		mounted = {}
+		_pose(0.0,false)
+
+
 func entrance(map: Builder) -> Dictionary:
-	if climbing or recovery > 0 or swimming:
+	if mounted or climbing or recovery > 0 or swimming:
 		return {}
 	var p := feet()
 	if platform:
@@ -447,6 +488,12 @@ func _cross_coupling(map: Builder, lip: Vector2, normal: Vector2, rim: Rect2) ->
 
 
 func step(map: Builder, delta: float, input: Vector2, aim: Vector2, crouch := false, ladder_input := 0.0) -> void:
+	if mounted:
+		if input.is_zero_approx():
+			mounted.turret.aim(aim)
+			_pose(delta,false)
+			return
+		leave_mount()
 	if recovery > 0:
 		recovery = maxf(0.0,recovery-delta)
 		if recovery == 0:
@@ -490,5 +537,8 @@ func step(map: Builder, delta: float, input: Vector2, aim: Vector2, crouch := fa
 func _pose(delta: float, crouch: bool) -> void:
 	if swimming or avatar.action == "swim":
 		avatar.paddle(delta,swimming,velocity.length()/SWIM_SPEED)
-	avatar.update_pose(delta,avatar.basis.inverse()*velocity,crouch and not climbing and not swimming,false,0.0)
-	_slung.visible = avatar.vault_phase > 0
+	var stance := 0.48 if mounted.get("kind") == "mortar_pit" else -1.0
+	avatar.update_pose(delta,avatar.basis.inverse()*velocity,crouch and not climbing and not swimming,false,0.0,false,stance)
+	_slung.visible = avatar.vault_phase > 0 or not mounted.is_empty()
+	if mounted:
+		avatar.operate(mounted)
