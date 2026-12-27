@@ -1,0 +1,363 @@
+{
+  "id": "stalingrad_1942",
+  "region_name": "史太林格勒",
+  "title": "伏爾加前線",
+  "operation": "鋼鐵反擊",
+  "date": "1942-10-18",
+  "weather": "ash",
+  "sight_m": 38,
+  "size_m": [1000, 800],
+  "factions": {
+    "attack": "comintern",
+    "defend": "axis"
+  },
+  "briefing": {
+    "officer": "伊萬·沃爾科夫 政委",
+    "paragraphs": [
+      "渡輪已在伏爾加河西岸卸下第一批坦克。河濱倉庫後方是工人住宅區。沿架空線由修車廠西進，穿過市場即可抵達噴泉，再循軌道直逼火車總站。",
+      "敵軍控制廣場西側的防空樓。步兵可借北面的店舖後巷迂迴，裝甲車須沿南側的十二米大街繞行。先拿下北坡的交通壕，截斷馬馬耶夫高地的通訊，再奪取拖拉機廠以北的維修車間。敵方可在十至十五分鐘內修復失守的設施，務必派兵留守。",
+      "南路部隊沿糧倉貨棧攻入百貨公司，牽制敵軍火箭炮。兩翼會師後，從車站貨場及河溝西路夾擊西城裝甲司令部。守住渡口，寸土不讓！"
+    ]
+  },
+  "hq_bases": [
+    {
+      "id": "attack_fob",
+      "side": "attack",
+      "name": "伏爾加渡口 FOB",
+      "short_name": "渡口營地",
+      "pos": [403, 22],
+      "landmark": "ferry_fob",
+      "radius": 26,
+      "garrison": 24,
+      "capturable": true,
+      "vehicle_spawns": [[382, 34], [424, 10]]
+    },
+    {
+      "id": "defend_hq",
+      "side": "defend",
+      "name": "西城裝甲司令部 HQ",
+      "short_name": "裝甲總部",
+      "pos": [-413, 68],
+      "landmark": "armor_hq",
+      "radius": 26,
+      "garrison": 24,
+      "capturable": true,
+      "vehicle_spawns": [[-434, 80], [-392, 56]]
+    }
+  ],
+  "defense_lines": [
+    { "side": 1, "points": [[-98,-215],[-69,-209],[-54,-223],[-33,-229],[-17,-215],[6,-209],[21,-232],[43,-229],[55,-214],[85,-220]] },
+    { "side": 1, "points": [[-33,-229],[-39,-250],[-54,-270],[-47,-303]] },
+    { "side": 1, "points": [[21,-232],[29,-251],[48,-259],[42,-284]] },
+    { "side": -1, "points": [[-292,270],[-301,238],[-313,222],[-310,199],[-294,181],[-300,155],[-312,143],[-317,111]] },
+    { "side": -1, "points": [[-310,199],[-345,206],[-362,190],[-378,184]] },
+    { "side": 1, "points": [[-347,43],[-340,27],[-350,18],[-339,2],[-352,-13]] },
+    { "side": -1, "points": [[327,-245],[340,-235],[332,-217],[346,-210],[338,-188]] },
+    { "side": 1, "points": [[-69,280],[-55,272],[-45,283],[-23,279],[-7,294],[13,283]] }
+  ],
+  "highways": [
+    { "name": "伏爾加大街", "width_m": 12, "points": [[435,22],[351,22],[322,-7],[302,-23],[227,-23],[196,8],[130,8],[106,15],[89,31],[76,37],[58,37],[36,30],[17,37],[-7,37],[-31,49],[-65,49],[-99,37],[-122,14],[-198,14],[-222,25],[-236,25],[-251,14],[-305,68],[-336,68],[-353,58],[-367,68],[-439,68],[-456,54],[-476,54]] },
+    { "name": "北廠聯絡道", "width_m": 12, "points": [[-367,68],[-367,32],[-379,9],[-379,-10],[-367,-31],[-316,-82],[-316,-134],[-302,-146],[-289,-146],[-269,-137],[-248,-137],[-221,-153],[-172,-153],[-157,-146],[-144,-153],[-111,-153],[-89,-131],[-48,-131],[-26,-144],[-12,-144],[3,-131],[35,-131],[61,-157],[91,-157],[112,-147],[133,-157],[173,-157],[201,-169],[221,-169],[241,-154],[270,-120],[270,-23]] },
+    { "name": "南環貨運大道", "width_m": 12, "points": [[-251,14],[-251,40],[-265,65],[-265,84],[-251,105],[-251,128],[-241,154],[-251,190],[-215,226],[-197,236],[-178,226],[-92,226],[-55,189],[-25,189],[-7,179],[15,189],[55,189],[82,170],[105,162],[203,162],[233,192],[264,192],[289,204],[311,192],[361,192],[361,163],[347,130],[361,98],[361,22]] },
+    { "name": "車站大街", "width_m": 12, "points": [[-111,-153],[-111,-85],[-129,-67],[-129,14],[-115,40],[-115,58],[-129,80],[-129,119],[-140,144],[-129,166],[-129,226]] },
+    { "name": "糧食局街", "width_m": 12, "points": [[76,37],[66,61],[76,91],[105,91],[130,81],[149,81],[183,91],[227,47],[227,-23]] }
+  ],
+  "dirt_roads": [
+    { "name": "一號電車線", "width_m": 9, "tram": true, "points": [[157,-103],[134,-103],[109,-103],[91,-95],[48,-52],[39,-38],[39,-24],[31,-14],[0,-14],[-20,-14],[-33,-4],[-143,-4],[-170,-20],[-188,-20]] },
+    { "name": "貨站聯軌", "rail": true, "width_m": 6, "points": [[-226,-49],[-294,-49],[-338,-93],[-338,-195],[-288,-245],[-129,-245],[-100,-274],[-100,-365]] },
+    { "name": "西站道岔", "rail": true, "width_m": 3.7, "points": [[-226.5,-42],[-230,-42],[-235,-43.5],[-242,-48],[-246,-49]] },
+    { "name": "北坡運煤道", "width_m": 6, "points": [[-302,-146],[-316,-173],[-316,-218],[-306,-266],[-266,-325],[-199,-325],[-167,-340],[-134,-340],[-102,-353],[-64,-353],[-29,-368],[8,-368],[37,-342],[65,-342],[94,-353],[130,-353],[158,-325],[158,-285],[175,-250],[175,-231],[158,-198],[158,-157]] },
+    { "name": "工人環街", "width_m": 6, "points": [[270,-120],[285,-171],[323,-171],[351,-183],[382,-171],[382,-146],[371,-117],[382,-92],[382,-79],[335,-79],[309,-69],[270,-79]] },
+    { "name": "高架貨運西線", "rail": true, "width_m": 5, "points": [[-100,-365],[-42,-384],[107,-384],[139,-358],[161,-307],[185,-287],[188,-287]] },
+    { "name": "高架貨運東線", "rail": true, "width_m": 5, "points": [[332,-287],[353,-287],[391,-315],[407,-349],[407,-400]] },
+    { "name": "鐵路舊橋道", "width_m": 5, "points": [[158,-325],[220,-325],[232,-258],[304,-258],[304,-171]] },
+    { "name": "河濱倉庫街", "width_m": 6, "points": [[382,-171],[414,-139],[414,-115],[405,-90],[414,-65],[414,-46],[382,-46],[364,-31],[364,22]] },
+    { "name": "電機巷", "width_m": 5, "points": [[227,-23],[227,-76],[162,-76],[139,-67],[109,-76],[91,-95],[91,-111],[80,-131],[91,-157]] },
+    { "name": "劇院後街", "width_m": 4, "points": [[-111,-85],[-65,-85],[-41,-106],[-18,-106],[4,-94],[28,-94],[46,-86],[68,-72]] },
+    { "name": "消防車通道", "width_m": 4.5, "points": [[-129,-24],[-111,-24],[-101,-31],[-84,-31],[-79,-42],[-79,-58],[-90,-70],[-90,-85]] },
+    { "name": "市場南巷", "width_m": 4, "points": [[39,-38],[61,-38],[79,-46],[96,-46],[112,-39],[133,-56],[196,-56],[227,-76]] },
+    { "name": "總站庫巷", "width_m": 5, "points": [[-316,-82],[-289,-82],[-257,-97],[-232,-97],[-204,-82],[-173,-82],[-150,-59],[-150,14]] },
+    { "name": "南門商街", "width_m": 6, "points": [[-251,105],[-223,105],[-205,94],[-183,94],[-164,105],[-129,105],[-75,105],[-46,118],[-28,118],[0,146],[47,146],[76,126],[76,91]] },
+    { "name": "百貨南巷", "width_m": 5, "points": [[-251,190],[-227,190],[-210,202],[-180,202],[-153,190],[-129,166]] },
+    { "name": "西城軍道", "width_m": 5, "points": [[-375,68],[-401,118],[-401,159],[-423,196],[-423,223],[-401,270],[-353,318],[-322,318],[-294,332],[-261,332],[-227,318],[-218,278],[-178,226]] },
+    { "name": "南溝油管道", "width_m": 5, "points": [[-92,226],[-92,306],[2,330],[42,330],[81,351],[113,351],[155,330],[187,296],[193,270],[214,249],[236,249],[274,226],[318,222],[361,192]] },
+    { "name": "糧棧背街", "width_m": 5, "points": [[105,162],[105,205],[91,231],[105,261],[155,261],[169,286],[155,330]] },
+    { "name": "裝卸碼頭路", "width_m": 6, "points": [[227,47],[271,47],[291,36],[310,47],[361,98],[394,98],[394,128],[408,146],[408,164],[428,164]] },
+    { "name": "南岸舊路", "width_m": 5, "points": [[361,192],[388,279],[424,321]] },
+    { "name": "北廠裝配路", "width_m": 5, "points": [[-266,-325],[-257,-346],[-240,-352]] },
+    { "name": "西街消防巷", "width_m": 4, "points": [[-129,-67],[-114,-60],[-114,-22],[-94,-22],[-94,-4]] },
+    { "name": "製磚街", "width_m": 5, "points": [[-367,-31],[-417,-81],[-417,-109],[-428,-139],[-412,-174],[-389,-187],[-316,-187]] }
+  ],
+  "rivers": [
+    { "name": "伏爾加河", "width_m": 60, "points": [[470, -400], [470, 400]], "crossings": [] }
+  ],
+  "lakes": [],
+  "beaches": [],
+  "naval_spawns": [
+    { "id": "barge_north", "name": "伏爾加運兵駁船", "short_name": "運兵駁船", "kind": "barge", "pos": [450, 46], "heading_deg": 270 },
+    { "id": "barge_south", "name": "南渡口增援駁船", "short_name": "增援駁船", "kind": "barge", "pos": [450, 185], "heading_deg": 270 },
+    { "id": "pt_north", "name": "北岸護航炮艇", "short_name": "護航艇", "kind": "pt", "pos": [475, 29], "heading_deg": 345 },
+    { "id": "pt_south", "name": "南岸巡邏炮艇", "short_name": "巡邏艇", "kind": "pt", "pos": [477, 168], "heading_deg": 196 }
+  ],
+  "zones": [
+    {
+      "id": "z_ferry",
+      "name": "河岸渡站",
+      "short_name": "河岸渡站",
+      "tier": "small",
+      "pos": [410, 193],
+      "landmark": "ferry",
+      "radius": 16,
+      "sub_points": [],
+      "garrison": 6,
+      "extraction": false,
+      "loot_tier": 1,
+      "vehicle_spawns": []
+    },
+    {
+      "id": "z_workers",
+      "name": "工人群樓",
+      "short_name": "工人群樓",
+      "tier": "small",
+      "pos": [328, -137],
+      "landmark": "workers",
+      "radius": 16,
+      "sub_points": [],
+      "garrison": 6,
+      "extraction": false,
+      "loot_tier": 1,
+      "vehicle_spawns": []
+    },
+    {
+      "id": "z_hill",
+      "name": "馬馬耶夫高地",
+      "short_name": "北岸高地",
+      "tier": "small",
+      "pos": [4, -284],
+      "landmark": "hill",
+      "radius": 16,
+      "sub_points": [],
+      "garrison": 6,
+      "extraction": false,
+      "loot_tier": 1,
+      "vehicle_spawns": []
+    },
+    {
+      "id": "z_silo",
+      "name": "巨型糧倉",
+      "short_name": "糧倉",
+      "tier": "medium",
+      "pos": [133, 125],
+      "landmark": "grain_silo",
+      "radius": 26,
+      "sub_points": [],
+      "garrison": 12,
+      "extraction": true,
+      "loot_tier": 2,
+      "vehicle_spawns": [[133, 154]]
+    },
+    {
+      "id": "z_fountain",
+      "name": "紅場噴泉廣場",
+      "short_name": "紅場噴泉",
+      "tier": "medium",
+      "pos": [13, -38],
+      "landmark": "fountain",
+      "radius": 26,
+      "sub_points": [],
+      "garrison": 12,
+      "extraction": true,
+      "loot_tier": 2,
+      "vehicle_spawns": [[13, -9]]
+    },
+    {
+      "id": "z_depot",
+      "name": "電車修車廠",
+      "short_name": "電車廠",
+      "tier": "medium",
+      "pos": [179, -117],
+      "landmark": "tram_depot",
+      "radius": 26,
+      "sub_points": [],
+      "garrison": 12,
+      "extraction": true,
+      "loot_tier": 2,
+      "vehicle_spawns": [[179, -88]]
+    },
+    {
+      "id": "z_station",
+      "name": "市中心火車總站",
+      "short_name": "火車總站",
+      "tier": "medium",
+      "pos": [-204, -41],
+      "landmark": "rail_station",
+      "radius": 26,
+      "sub_points": [],
+      "garrison": 12,
+      "extraction": true,
+      "loot_tier": 2,
+      "vehicle_spawns": [[-204, -12]]
+    },
+    {
+      "id": "z_store",
+      "name": "百貨公司與地下司令部",
+      "short_name": "百貨司令部",
+      "tier": "large",
+      "pos": [-193, 151],
+      "landmark": "department_store",
+      "radius": 38,
+      "sub_points": [[-213, 151], [-173, 151]],
+      "garrison": 20,
+      "extraction": true,
+      "loot_tier": 3,
+      "vehicle_spawns": [[-193, 180]]
+    },
+    {
+      "id": "z_factory",
+      "name": "拖拉機廠巨型複合區",
+      "short_name": "拖拉機廠",
+      "tier": "large",
+      "pos": [-204, -204],
+      "landmark": "tractor_factory",
+      "radius": 60,
+      "sub_points": [[-252, -204], [-204, -204], [-156, -204]],
+      "garrison": 20,
+      "extraction": true,
+      "loot_tier": 3,
+      "vehicle_spawns": [[-204, -175]]
+    }
+  ],
+  "facilities": [
+    {
+      "id": "fac_jammer",
+      "type": "jammer_tower",
+      "name": "無線電干擾車陣",
+      "short_name": "干擾車陣",
+      "pos": [117, -284],
+      "variant": "truck",
+      "placement": "outside_zone",
+      "linked_zone": "z_hill",
+      "capturable": true,
+      "repair_time_s": 600,
+      "first_clear_rp": 300
+    },
+    {
+      "id": "fac_aa",
+      "type": "aa_battery",
+      "name": "樓頂防空炮台",
+      "short_name": "屋頂防空",
+      "pos": [-94, -42],
+      "variant": "rooftop",
+      "placement": "outside_zone",
+      "linked_zone": "z_fountain",
+      "capturable": true,
+      "repair_time_s": 720,
+      "first_clear_rp": 325
+    },
+    {
+      "id": "fac_artillery",
+      "type": "artillery_site",
+      "name": "火箭炮陣地",
+      "short_name": "火箭炮陣",
+      "pos": [-342, 254],
+      "variant": "rockets",
+      "placement": "outside_zone",
+      "linked_zone": "z_store",
+      "capturable": true,
+      "repair_time_s": 720,
+      "first_clear_rp": 400
+    },
+    {
+      "id": "fac_workshop",
+      "type": "supply_factory",
+      "name": "裝甲維修車間",
+      "short_name": "裝甲維修",
+      "pos": [-225, -357],
+      "variant": "workshop",
+      "placement": "outside_zone",
+      "linked_zone": "z_factory",
+      "capturable": true,
+      "repair_time_s": 900,
+      "first_clear_rp": 400
+    },
+    {
+      "id": "fac_fuel",
+      "type": "supply_factory",
+      "name": "地下軍火油庫",
+      "short_name": "軍火油庫",
+      "pos": [104, 299],
+      "variant": "fuel",
+      "placement": "outside_zone",
+      "linked_zone": "z_silo",
+      "capturable": true,
+      "repair_time_s": 900,
+      "first_clear_rp": 375
+    }
+  ],
+  "pois": [
+    { "id": "poi_bomber", "name": "墜落轟炸機廣場", "short_name": "墜機廣場", "pos": [309, 142], "landmark": "bomber_wreck", "loot_tier": 3 },
+    { "id": "poi_sewer", "name": "下水道暗口營地", "short_name": "暗口營地", "pos": [-19, 246], "landmark": "sewer", "loot_tier": 3 },
+    { "id": "poi_viaduct", "name": "斷裂鐵路高架橋", "short_name": "鐵路斷橋", "pos": [260, -287], "landmark": "viaduct", "loot_tier": 3 },
+    { "id": "poi_tower", "name": "焦土狙擊鐘樓", "short_name": "狙擊鐘樓", "pos": [-370, -135], "landmark": "bell_tower", "loot_tier": 4 }
+  ],
+  "side_quests": [
+    {
+      "id": "sq_staff",
+      "trigger": "intel_drop",
+      "title": "在下水道暗口伏擊師部參謀車隊",
+      "target_poi": "poi_sewer",
+      "time_limit_s": 240,
+      "sell_rp": 375,
+      "sell_xp": 75,
+      "hunt_reward": "staff_crate_t4",
+      "hunt_rp": 850
+    },
+    {
+      "id": "sq_sniper",
+      "trigger": "intel_drop",
+      "title": "清除焦土鐘樓的王牌狙擊手",
+      "target_poi": "poi_tower",
+      "time_limit_s": 300,
+      "sell_rp": 400,
+      "sell_xp": 80,
+      "hunt_reward": "sniper_rifle_crate_t4",
+      "hunt_rp": 900
+    },
+    {
+      "id": "sq_bomber",
+      "trigger": "intel_drop",
+      "title": "奪回轟炸機內的機密航圖",
+      "target_poi": "poi_bomber",
+      "time_limit_s": 210,
+      "sell_rp": 300,
+      "sell_xp": 60,
+      "hunt_reward": "aviation_crate_t3",
+      "hunt_rp": 650
+    },
+    {
+      "id": "sq_rail",
+      "trigger": "intel_drop",
+      "title": "攔截斷橋下的軍火車隊",
+      "target_poi": "poi_viaduct",
+      "time_limit_s": 270,
+      "sell_rp": 350,
+      "sell_xp": 70,
+      "hunt_reward": "ordnance_crate_t4",
+      "hunt_rp": 800
+    }
+  ],
+  "terrain": [
+    { "kind": "urban", "pos": [-260, -199], "radii": [164, 116] },
+    { "kind": "urban", "pos": [53, -120], "radii": [180, 113] },
+    { "kind": "urban", "pos": [306, -153], "radii": [115, 178] },
+    { "kind": "urban", "pos": [-333, -13], "radii": [140, 146] },
+    { "kind": "urban", "pos": [-170, 121], "radii": [156, 178] },
+    { "kind": "urban", "pos": [43, 59], "radii": [144, 203] },
+    { "kind": "urban", "pos": [290, 142], "radii": [133, 159] },
+    { "kind": "urban", "pos": [33, 296], "radii": [206, 77] },
+    { "kind": "ridge", "pos": [20, -279], "radii": [129, 96] },
+    { "kind": "ridge", "pos": [-352, 275], "radii": [127, 76] },
+    { "kind": "forest", "pos": [-373, -329], "radii": [92, 50] },
+    { "kind": "forest", "pos": [338, -325], "radii": [94, 54] }
+  ]
+}

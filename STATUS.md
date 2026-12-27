@@ -1,45 +1,47 @@
 # Escape from WW2｜STATUS（Goal · Todo · Done）
 
-**2026-12-27 更新　·　[v0.2-alpha](https://github.com/kilohb/escape-from-ww-2/releases/tag/v0.2-alpha) 已發佈（`cc2acb1`）。`main` 玩家自由投擲未提交　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
+**2026-12-27 更新　·　[v0.2-alpha](https://github.com/kilohb/escape-from-ww-2/releases/tag/v0.2-alpha) 已發佈（`cc2acb1`）。`main 4ce8594`，Alpha 03A-R 未提交，待 Neon 審計　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
 
 [啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[操作與快速上手](README.md)　·　[長期玩法規則](design/Direction.md)　·　[武器研究與 TTFH](design/WeaponStudy.md)　·　[AI 研究](design/AiStudy.md)　·　[槍械對齊](design/WeaponAlignment.md)　·　[資源短名單](design/Assets.md)　·　[AI 接手規則](AGENTS.md)
 
----
-
 ## GOAL（大方向與當前階段）
-
 單機二戰斜俯視 3D 陸戰（Godot 4.7.2 / GDScript，參考版＋Tarkov＋Battlefield）：玩家由無甲新兵打起，歷經 1–3 小時村莊爭奪、搜刮撤離、買裝升級到指揮小隊與坦克。
 
 - **試玩版**　兩個匯出包帶 `release_demo`，本機用 `-- --demo`。直接進入波蘭大村觀戰。每次啟動先顯示指南，撳「進入戰場設定」、Space 或 Esc 關閉。左上揀地圖、人數同路線，底部揀主槍，右上揀攻方或守方。落場鎖定一把槍，返回觀戰可再揀，重開同換圖保留選擇。`?`／F1 重開指南，Esc 暫停、重開、返回設定、開關音樂或離開。
 - **開發版**　正常啟動實戰訓練，F2 靶場，F9 村戰，F10 換圖，1–7 換槍。兩版都可用 Tab 接手指揮官，預設攻方，再落場沿用上次選擇。兩隊共用同一套 AI，預設 5v5，每隊支援 1–12 人。
 - **三大陣營**：Axis / Allies / Comintern（基礎槍陣營專屬，稀有槍靠 Loot Box 抽中解鎖，簡化 5 種通用彈藥）。
 
----
-
 ## TODO（優先順序）
-
-### Next（開發版）
-- [ ] **Neon 審計**　核對玩家腳邊／友軍附近投擲同 AI 避投。已發佈 Win64 同 macOS，Issue #1、#2 已關閉，今次冇重新匯出。
+- [ ] **Neon 審計**　實走三圖，核對橋頭三路、灘頭壕溝、電車線、市場後巷、設施防線與切頂，另留意 Alpha 02 玩家近投同 AI 避投。今次冇重新發佈。
 - [ ] **人手試玩 15 分鐘**　攻守各落場，試 40–55 米反向微調同鎖鏡、沙包前投彈、近身閃光、M 靜音同配樂音量。
-
-### Later（Alpha 03+）
 - [ ] 友傷扣經驗／軍費留待 Alpha 03 設計。多據點同 50–100 人分批射線／碰撞更新、統一 Loadout、右鍵小隊陣型、對稱圖攻守平衡。
-- [ ] **03A 背囊負重**（GLoot）→ **03B 軍箱與屍體搜刮** → **03C 共用倉庫、撤離、賣貨與 Loot Box** → 載具與設施。
-
----
+- [ ] **背囊負重**（GLoot）→ **軍箱與屍體搜刮** → **共用倉庫、撤離、賣貨與 Loot Box** → 載具與設施。
 
 ## DONE（只留最近 2 個版本）
+- **[潮門海關 5v5](campaign/Play%20Tidegate%205v5.cmd)**　獨立開發圖 88 × 60 m。[實機路線](.godot/quay/routes.png)　G 查路，Z 叫 A 軍港，C 叫 B 水閘，任一圈連續佔優 15 秒勝。P 探圖試雙梯台及單層切頂暗渠。攻方指揮官出生至 A 長／短 80.9／70.7 m，B 長／短 74.1／70.4 m。守方兩點各兩人，中路一人機動。無畫面 131/131，D3D12 1366×768 目檢。兩場指定主攻由攻方勝出，仍待真人平衡試玩。單機，AI 行地面。
+### [Alpha 03A-R 戰役預覽](campaign/Play%20Campaign%20Preview.cmd) · [規格 §6–7](design/CampaignMaps.md)
+- Tab 開關地圖桌，點地名、路段、下水點或橋頭飛覽。F 切換實走，右拖轉視角，Home 重設，C 顯示或隱藏每 2 m 坡紋。游標讀高差或湖水深度，地圖桌按角色現時高度量度。Ctrl 蹲低，E 爆破，R 接管，T 賣情報或突襲。
+- [三區哨位實機片](.godot/lofts/walkthrough.mp4) · [23 組同位置前後對照及兩層實走](.godot/lofts/index.html) · [上輪圖輯](.godot/terraces/index.html)。地圖桌點棕色雙層樓形，鏡頭會對準兩梯，按 F 落地。23 座樓上層離地 6.12–7.46 m。46 把梯有 28 把移到東西側，16 座上下梯轉向。兩級主掩體各守不同方向，46 處由梯口行到掩體再折返。未試射或驗證實戰勝率。
+- **波蘭**　6 座，[穀斗農舍](.godot/lofts/po1.jpg)、[西站信號樓](.godot/lofts/po2-angle.jpg)、木場、觀測堡、宿舍及變電房。白樺塔同信號樓距離約 38 m，信號樓改守東、南。最高 34.3 m，最近淨距 62.13 m。車站至白樺前哨實走 80.91 m／14.98 秒。
+- **挪威**　6 座，[林場木倉](.godot/lofts/no1-angle.jpg)、[鹽倉吊機](.godot/lofts/no3.jpg)、濱海觀測堡及卸礦房。調車場南面留空畀車頂反制。湖心島可行東橋或[泅渡](.godot/lake/crossing.mp4)，水深 1.05 m 自動游水，速度 2 m/s。最高 101.2 m，最近淨距 58.65 m。漁村至淺灣 67.23 m／12.45 秒。
+- **史太林格勒**　11 座，[斷磚窯](.godot/lofts/lookout.jpg)、電報站、[配電架](.godot/lofts/st10-angle.jpg)、吊貨倉等。南環糧站及百貨後巷堡將主要掩體轉離北側，降低同附近高樓一齊守住內街嘅優勢。[蘇軍旗幟](.godot/depots/flag-front.jpg)。最高 58.8 m，最近淨距 59.07 m。噴泉至防空台 66.51 m／12.32 秒。
+- 647 幢沿街建築及殘樓、73 組街廓、92 個凹入門廊、125 段戰壕、71 個彈坑、199 個首級平台另加 23 個上層平台。18 間單層室內只留正門，[主廳同側廳一齊切頂](.godot/lines/melt-2.jpg)。218 段主路中央 6.4 m 及轉角已驗淨空。深河海面禁行，艦艇靜態。未接實戰 AI、游泳 AI、駕駛、炸橋或存檔。
+- [上落車近鏡](.godot/campaign-tram.mp4)　電車頂高 3.2 m，貨卡頂高 3.4 m。Space 扣頂撐上，冇欄可直接行落車或按 Space 攀住邊沿落地。磚牆、管道同吊架遮住嘅天台邊要移開先可以跳。外梯按 Space 扶梯，W 上 S 落，放手停住。高台邊按 Space 跳落，先揀下層，有空位亦可落街，落差逾 2.5 m 最多倒地 3.5 秒。
+- 無畫面 **10271/10271**（地圖 261、設施 361、道路 2076、實走 6389、預覽 663、導航 521），`--demo` **2/2**、Alpha 02 原有 22 組 **3361/3361**。D3D12 預設輸入實走 23 座雙梯來回。早前挪威曾報 [0x887a0005](.godot/bends/device-loss.log)，今輪未重現。
 
-**開發版自由投擲**　玩家可近投，AI 照避友軍。修正訓練場救護兵重傷後仍可救人。22 組無畫面 **3361/3361**、D3D12 **3383/3383**，另驗預覽色 **10/10**、夾擊 **141/141**、4 組抽樣各 1,000 次零失敗，村戰 12 場完成。
+| 地圖 | JSON＋驗證 / 建圖 ms | 世界節點 / MultiMesh 實例 | Draw Calls 中位 高空 / 地面 | FPS 高空 / 地面 | 烘焙 ms 全圖 / 128 m |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 波蘭 650×500 | 1.82 / 1095.41 | 1,199 / 198,982 | 1102 / 231 | 154.40 / 348.48 | 838.31 / 79.28 |
+| 挪威 960×800 | 2.34 / 2239.45 | 1,878 / 214,314 | 1415 / 204 | 147.42 / 396.08 | 1450.32 / 55.05 |
+| 史太林格勒 1000×800 | 4.59 / 1802.40 | 2,242 / 218,099 | 1556 / 223 | 193.16 / 363.30 | 1291.31 / 54.10 |
 
-| 版本 / Commit | 已交付 | 驗證結果與已知限制 |
-| --- | --- | --- |
-| **Alpha 0.2**（`cc2acb1`） | 試玩指南、七槍選擇、鎖槍、暫停選單、Win64 同 macOS Universal 匯出。 | 無畫面 22 組 **3354/3354**，4 組 probe 各 1,000 次零失敗，另驗夾擊 **138/138**。D3D12 1366×768 重測後 **3376/3376**，訓練、村戰、試玩各啟動 100 幀。 |
-| **Alpha 02G.6**（`7e53d8e`） | 合併兩套 AI，移除選腦選單。玩家補閃光彈，修正爆心遮擋，AI 各自察覺投擲物。換兩首原創管弦配樂。 | 無畫面 21 組 **3273/3273**、4 組 probe 各 1,000 次零失敗，另驗夾擊 **138/138**。D3D12 1366×768 同 21 組 **3292/3292**，訓練同村戰各啟動 100 幀。合併重複測項後重新統計。未人手試玩。 |
+[三圖基準](.godot/campaign-perf-lofts.txt)　RTX 4080 Laptop、i9-13900HX，D3D12 1366×768 關垂直同步，預熱 1 秒再量 4 秒。測前未見其他 Godot 視窗。浮水 355.85、游水 349.75 FPS。[上輪游水](.godot/campaign-perf-terraces.txt) 337.45，短測有波動。[452 段導航](.godot/campaign-nav.txt) 通過，包括 23 個街面梯腳，查路最慢 16.29 ms。03B 建議預烘 0.4 m 全圖，128 m 局部用 0.25 m 異步更新。未驗低階機或實戰負載。
 
-**試玩驗證**　`demo_check.gd` 無畫面 81/81，D3D12 84/84。另驗 10v5 南路 1280×720 同北路 1536×864，出生位無遮擋。開發版 D3D12 `weapon_check` 首輪由狙擊換彈起多項失敗（66/108），原碼連跑三次均 114/114，原因未重現。
-
-**匯出驗證**　`.godot/release/` 內 Win64 39.27 MiB、macOS 60.94 MiB。兩包各 95 項資源，有 `release_demo`，CRC 通過，無測試或文件。Windows 單檔 EXE 解壓後用 D3D12 啟動 180 幀退出 0，另截開場畫面確認直接進入指南。macOS `EscapeFromWW2.app`（`com.kilohb.escapefromww2`）已驗 arm64、x86_64、執行權限同 ad-hoc 簽署段，未經 Apple 公證或實機驗證。
+### Alpha 02
+- **開發版自由投擲**（`4ce8594`）　玩家可近投，AI 照避友軍。修正訓練場救護兵重傷後仍可救人。22 組無畫面 **3361/3361**、D3D12 **3383/3383**，另驗預覽色 **10/10**、夾擊 **141/141**、4 組抽樣各 1,000 次零失敗，村戰 12 場完成。
+- **Alpha 0.2**（`cc2acb1`）含 02G.6（`7e53d8e`）統一 AI、閃光彈同兩首原創配樂。發佈試玩指南、七槍選擇、鎖槍、暫停選單、Win64 同 macOS Universal。無畫面 3354/3354，D3D12 3376/3376，訓練、村戰、試玩各啟動 100 幀。
+- **試玩驗證**　`demo_check.gd` 無畫面 81/81，D3D12 84/84。另驗 10v5 南路 1280×720 同北路 1536×864，出生位無遮擋。開發版 D3D12 `weapon_check` 首輪由狙擊換彈起多項失敗（66/108），原碼連跑三次均 114/114，原因未重現。
+- **匯出驗證**　`.godot/release/` 內 Win64 39.27 MiB、macOS 60.94 MiB。兩包各 95 項資源，有 `release_demo`，CRC 通過，無測試或文件。Windows 單檔 EXE 解壓後用 D3D12 啟動 180 幀退出 0，另截開場畫面確認直接進入指南。macOS `EscapeFromWW2.app`（`com.kilohb.escapefromww2`）已驗 arm64、x86_64、執行權限同 ad-hoc 簽署段，未經 Apple 公證或實機驗證。
 
 **[武器](weapon_data.gd)**　`1–7` 揀 Kar 98k、G43、MP 40、M1897、Kar 狙擊版、MG 34、P08。Kar 無甲身體即死，G43 連點會積熱。M1897 裝 7 發，每發 7 粒，0.16 弧度全錐角，射程 16 米。準星同 [TTFH](tests/ttfh_check.gd) 按整發至少命中一次估算，未扣散佈。實測瞄準軀幹每組 512 槍，一槍即死率（無甲／一級甲）5 米 100%／98.6%，10 米 74.6%／66.0%，12 米 63.5%／37.9%，16 米 26.6%／10.7%，20 米兩者 0%。同發可補殺，保留射前已有嘅倒地保護。
 
@@ -90,10 +92,7 @@
 
 12 場雙方都有開火，冇超時。6v5 低過 45–75 秒目標，8v5 達標。5 次卡路全屬攻方（收到移動指令後 2 秒未行出 0.35 米）。每組得 6 場，西路佔一半，未足以判斷整體勝率。
 
----
-
 ## 唔好當成 Bug 改走
-
 - 玩家可以向腳邊同隊友旁投擲。只喺用完或冷卻時預覽線轉紅。自己同隊友照受爆風、閃光影響。AI 保留 `safe_throw()`。
 - 急救包一包同時救起範圍內所有無牆阻隔傷兵（包括敵軍，救敵軍會反擊且無獎）。
 - 擊殺 EXP 只喺玩家造成死亡時派一次；重傷零分，失救可結算，獲救清除歸屬。
@@ -101,7 +100,6 @@
 - HUD 精簡、唔顯示未接通嘅假數據；瞄準線低透明度深灰、開火收起、唔用顏色預告爆頭。
 
 ## 重跑全部檢查（PowerShell，於 `project.godot` 目錄）
-
 ```powershell
 $godot = 'D:\App\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe'
 & $godot --headless --path . --import
@@ -119,10 +117,17 @@ foreach ($attack in 6,8) {
     if ($LASTEXITCODE -ne 0) { throw "arena failed" }
 }
 $gpu = '--path','.','--windowed','--resolution','1366x768','--position','10000,10000','--rendering-driver','d3d12','--audio-driver','Dummy','--fixed-fps','60'
+& $godot --headless --path . --fixed-fps 60 --script res://tests/campaign_quay_check.gd; if ($LASTEXITCODE) { throw "Tidegate" }
+& $godot --headless --path . --script res://tests/campaign_nav_check.gd; if ($LASTEXITCODE) { throw "campaign nav" }
+& $godot @gpu --script res://tests/campaign_capture.gd --quit-after 3000; if ($LASTEXITCODE) { throw "capture" }
+foreach ($map in "poland_1939","norway_1940","stalingrad_1942") { & $godot @gpu --script res://tests/campaign_capture.gd --quit-after 4000 '--' --walk --one $map; if ($LASTEXITCODE) { throw "patrol $map" } }
+$render = $gpu[0..10]; & $godot @render --disable-vsync --script res://tests/campaign_perf.gd; if ($LASTEXITCODE) { throw "performance" }
 foreach ($t in 'verticality_check','village_check','weapon_check','garrison_check','pose_check','battle_check','movement_check','throw_check','cone_check','view_check','observation_check','vault_check','tactics_check','field_check','brain_check','range_check','no_hp_check','trial_check','ttfh_check','navigation_check') {
     & $godot @gpu --script "res://tests/$t.gd" --quit-after 6000
     if ($LASTEXITCODE -ne 0) { throw "$t failed" }
 }
+foreach ($t in "map","facility","road","walk","preview") { & $godot --headless --path . --fixed-fps 60 --script "res://tests/campaign_${t}_check.gd" --quit-after 60000; if ($LASTEXITCODE) { throw "campaign $t" } }
+& $godot --headless --path . --fixed-fps 60 --script res://tests/campaign_preview_check.gd --quit-after 16000 '--' --demo; if ($LASTEXITCODE) { throw "campaign demo" }
 foreach ($mode in 'headless','gpu') {
     $options = if ($mode -eq 'gpu') { $gpu } else { '--headless','--path','.','--fixed-fps','60' }
     & $godot @options --script res://tests/demo_check.gd --quit-after 6000 '--' --demo
