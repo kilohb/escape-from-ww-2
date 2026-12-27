@@ -6,6 +6,8 @@ const Throw := preload("res://field_throw.gd")
 const LootTable := preload("res://loadout/loot_table.gd")
 const Gear := preload("res://field_gear.gd")
 const KITS := ["medkit", "grenade", "flash", "smoke"]
+const ROCKETS := ["faust", "at3_disp"]
+const DB := LootTable.DB
 const HIT_MASK := Soldier.NPC | Soldier.PRONE
 const AID_RADIUS := 2.2
 const NEAR_SIGHT := 3.8
@@ -27,6 +29,8 @@ var rp := 0
 var notice := ""
 var notice_left := 0.0
 var kit := "medkit"
+var quick_index := 0
+var _rockets: Array[Dictionary] = []
 var equipped := false
 var stock := {"medkit": 3, "grenade": 2, "flash": 2, "smoke": 2}
 var progress := 0.0
@@ -36,7 +40,7 @@ var medic_time := 0.0
 var target_point := Vector3.ZERO
 var throw_blocked: bool:
 	get:
-		return stock[kit] == 0 or game.cooldown > 0
+		return stock.get(kit, 0) == 0 or game.cooldown > 0 or game.switch_time > 0 or (kit in ROCKETS and not _in_range())
 var thrower := Throw.new()
 var melee_pending := false
 var started := false
@@ -57,6 +61,7 @@ var _clearance := BoxShape3D.new()
 
 func _start_thrower() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
+	thrower.demo_mode = game != null and game.demo_mode
 	add_child(thrower)
 	thrower.burst.connect(_burst)
 	if game:
@@ -114,15 +119,18 @@ func start_loadout() -> void:
 	me.equip_inventory(me.vest)
 	me.died.connect(_leave_bag)
 	for unit in units:
+		if not unit.inventory:
+			unit.equip_inventory(unit.vest)
 		if unit.team == "enemy":
-			unit.died.connect(_enemy_bag.bind(unit, unit.vest), CONNECT_ONE_SHOT)
+			unit.died.connect(_enemy_bag.bind(unit), CONNECT_ONE_SHOT)
 	var inv := me.inventory
-	inv.ammo = game.ammo
-	inv.reserve = game.reserve
-	inv.stock = stock
-	inv.weapon = game.weapon
-	if game.weapon != inv.secondary:
-		inv.primary = game.weapon
+	inv.setup(game.weapon)
+	inv.set_vest(level if not game.village else 1)
+	if not game.village:
+		inv.helmet = mini(level, 2)
+	stock = inv.stock
+	sync_quick()
+	me.avatar.set_gear("player", me.helmet, me.vest)
 	if not game.village:
 		_equipment_rack()
 		for tier in [2, 3]:
@@ -193,16 +201,13 @@ func drop_item(item: Dictionary) -> void:
 			return
 	_place_loot(game.player.position, "地面物品", [item])
 
-func _enemy_bag(unit: Soldier, tier: int) -> void:
+func _enemy_bag(unit: Soldier) -> void:
 	var inv := unit.inventory
-	if not inv:
-		# Fixed training targets retain the original drill's last-hit wound rule.
-		inv = Soldier.Inventory.new()
-		inv.set_vest(tier, unit.vest_hits_left)
-		inv.helmet = unit.helmet
 	var items := inv.enemy_loot(loot_rng)
 	if game.village:
-		items.append(LootTable.DB.weapon(unit.weapon, unit.ammo, unit.reserve))
+		items.append(DB.weapon(unit.weapon, unit.ammo))
+		items.append_array(inv.ammo_slots)
+		items.append_array(inv.pack)
 	_place_loot(unit.position, "敵軍裝備袋", items)
 	loot.back().node.reparent(unit) # Follow the same line-of-sight rules as the body.
 
@@ -228,7 +233,7 @@ func _leave_bag() -> void:
 
 func respawn() -> void:
 	me.inventory.recruit(loot_rng)
-	kit = ready_kit()
+	sync_quick()
 	me._state("ready")
 	me.collision_layer = Soldier.PLAYER
 	me.grace = 0
@@ -268,13 +273,37 @@ func equip(value: bool) -> void:
 	game.trigger = false
 	game.tapped = false
 
+func _kit_index(cycle := false) -> int:
+	if not me.inventory:
+		return (KITS.find(kit) + int(cycle)) % KITS.size()
+	var slots := me.inventory.quick
+	for i in slots.size():
+		var index := (maxi(quick_index, 0) + int(cycle) + i) % slots.size()
+		if slots[index]:
+			return index
+	return -1
+
 func ready_kit(cycle := false) -> String:
-	var start := KITS.find(kit) + int(cycle)
-	for i in KITS.size():
-		var id: String = KITS[(start + i) % KITS.size()]
-		if game.demo_mode or stock[id] > 0:
-			return id
-	return ""
+	var index := _kit_index(cycle)
+	if index < 0:
+		return ""
+	return me.inventory.quick[index].id if me.inventory else KITS[index]
+
+func sync_quick(cycle := false) -> void:
+	quick_index = _kit_index(cycle)
+	if quick_index < 0:
+		kit = ""
+	else:
+		kit = me.inventory.quick[quick_index].id if me.inventory else KITS[quick_index]
+
+func _consume() -> void:
+	if not me.inventory:
+		stock[kit] -= 1
+		return
+	me.inventory.consume_kit(kit, quick_index)
+	if not me.inventory.quick[quick_index]:
+		equip(false)
+	sync_quick()
 
 func key_pressed(key: Key) -> void:
 	if me.condition != "ready" or vaulting:
@@ -286,9 +315,8 @@ func key_pressed(key: Key) -> void:
 			if key == KEY_E and equipped:
 				equip(false)
 				return
-			var next := ready_kit(key == KEY_Q)
-			if next:
-				kit = next
+			sync_quick(key == KEY_Q)
+			if kit:
 				equip(true)
 		KEY_V:
 			melee_pending = true
@@ -405,6 +433,10 @@ func move_vault(dt: float, direction: Vector3) -> bool:
 	return true
 
 func advance(dt: float, moving: bool) -> void:
+	if thrower.has_fire():
+		thrower.tick_fire(dt, units + [me])
+	if not _rockets.is_empty():
+		_move_rockets(dt)
 	notice_left = maxf(0, notice_left - dt)
 	if notice_left == 0:
 		notice = ""
@@ -414,7 +446,13 @@ func advance(dt: float, moving: bool) -> void:
 	if started:
 		for unit in units:
 			unit.tick(dt)
+	var repairing: bool = me.inventory and me.inventory.repair_time > 0
 	me.tick(dt)
+	if repairing and me.inventory.repair_time <= 0:
+		me.avatar.set_gear("player", me.helmet, me.vest)
+		if equipped and kit == "armor_repair_kit":
+			equip(false)
+		sync_quick()
 	swing_left = maxf(0, swing_left - dt)
 	toss_left = maxf(0, toss_left - dt)
 	me.avatar.swing = swing_left / 0.32
@@ -440,25 +478,86 @@ func interact(dt: float) -> void:
 		return
 	if not equipped:
 		return
+	if kit == "armor_repair_kit":
+		if game.tapped and me.inventory.repair_time <= 0:
+			if not me.inventory.repair(quick_index):
+				say(me.inventory.message)
+		return
 	var desired := _ground_aim()
-	if kit != "medkit":
+	if kit in ROCKETS:
+		target_point = desired
+	elif kit != "medkit":
 		target_point = thrower.landing(game.origin, desired, kit)
 	if not game.trigger and not game.tapped:
 		cancel_treatment()
 		return
 	if throw_blocked:
-		if game.tapped and stock[kit] == 0:
+		if game.tapped and kit in ROCKETS and not _in_range():
+			say("射程 %d–%d m" % [DB.ITEMS[kit].min_range, DB.ITEMS[kit].max_range])
+		elif game.tapped and stock[kit] == 0:
 			say("副手已用完　Q 切換")
 		return
 	if kit == "medkit":
 		_treat(dt)
 	elif game.tapped:
-		thrower.launch(game.origin, desired, kit)
-		stock[kit] -= 1
+		if kit in ROCKETS:
+			_launch_rockets(desired)
+		else:
+			thrower.launch(game.origin, desired, kit)
+		if me.inventory:
+			me.inventory.recon_time = 6.0
+		_consume()
 		toss_left = 0.32
 		game.cooldown = 0.6
-	if stock[kit] == 0 and ready_kit() == "":
-		equip(false)
+
+func _in_range() -> bool:
+	var data: Dictionary = DB.ITEMS[kit]
+	var distance := Vector2(target_point.x - me.position.x, target_point.z - me.position.z).length()
+	return distance >= data.min_range and distance <= data.max_range
+
+func _launch_rockets(point: Vector3) -> void:
+	var data: Dictionary = DB.ITEMS[kit]
+	var start: Vector3 = game.origin
+	var side := start.direction_to(point).cross(Vector3.UP).normalized()
+	for i in data.salvo:
+		var end: Vector3 = point + side * (i - (data.salvo - 1) * 0.5) * 0.45
+		var bolt := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(0.08, 0.08, 0.75)
+		mesh.material = game._glow(Color("ffae54"))
+		bolt.mesh = mesh
+		add_child(bolt)
+		bolt.position = start
+		bolt.look_at(end)
+		_rockets.append({"node": bolt, "start": me.position, "end": end, "id": kit})
+	game.sounds.fired("shotgun", false)
+
+func _move_rockets(dt: float) -> void:
+	for i in range(_rockets.size()-1, -1, -1):
+		var rocket := _rockets[i]
+		var bolt: MeshInstance3D = rocket.node
+		var next := bolt.position.move_toward(rocket.end, 55.0 * dt)
+		var ray := PhysicsRayQueryParameters3D.create(bolt.position, next, 1 | HIT_MASK)
+		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+		bolt.position = hit.get("position", next)
+		if hit.is_empty() and not next.is_equal_approx(rocket.end):
+			continue
+		var data: Dictionary = DB.ITEMS[rocket.id]
+		var travel: Vector3 = bolt.position - rocket.start
+		if Vector2(travel.x, travel.z).length() >= data.min_range:
+			var target: Object = hit.get("collider")
+			if target and target.has_method("take_vehicle_damage"):
+				target.take_vehicle_damage(data.vehicle_hp)
+			elif target and target.has_meta("vehicle_damage"):
+				# The static training tank records hits without changing cover.
+				var total: int = target.get_meta("vehicle_damage") + data.vehicle_hp
+				target.set_meta("vehicle_damage", total)
+				say("靶車累計損傷　%d HP" % total)
+			var impact: Vector3 = bolt.position + hit.get("normal", Vector3.UP) * 0.04
+			thrower.rocket_fx(impact)
+			_burst(impact, rocket.id)
+		bolt.queue_free()
+		_rockets.remove_at(i)
 
 func _ground_aim() -> Vector3:
 	var start: Vector3 = game.camera.project_ray_origin(game.mouse)
@@ -534,7 +633,7 @@ func _treat(dt: float) -> void:
 		unit.revive()
 		if unit.team != "enemy":
 			friendly += 1
-	stock.medkit -= 1
+	_consume()
 	game.sounds.alert.play()
 	exp += 50 * friendly
 	rp += 25 * friendly
@@ -600,8 +699,7 @@ func trial_chance(distance: float, player_shot: bool, through_smoke := false) ->
 			chance *= 1.08
 	else:
 		chance += [-0.27, 0.0, 0.10][difficulty]
-		if game.avatar.low_profile():
-			chance *= 0.75
+		chance *= me.cover_factor(0.75 if game.avatar.low_profile() else 1.0)
 	return clampf(chance, 0.0, 1.0) * (thrower.SMOKE_PENALTY if through_smoke else 1.0)
 
 func trial_shot(contact: Dictionary, start: Vector3, player_shot: bool) -> Dictionary:
@@ -650,11 +748,27 @@ func trial_shot(contact: Dictionary, start: Vector3, player_shot: bool) -> Dicti
 	return {"position": end, "collider": null} if result.is_empty() else result
 
 func gunshot(actual: Dictionary) -> void:
+	var gun: Dictionary = game.WeaponData.GUNS[game.weapon]
 	if actual.collider is Soldier:
 		var head: bool = actual.shape == 0
-		var gun: Dictionary = game.WeaponData.GUNS[game.weapon]
-		_strike(actual.collider, head, false, gun.armor_power, gun.get("heavy", false))
-	_noise(me.position, 11.0)
+		if actual.has("volley"):
+			actual.collider.collect_pellet(actual.volley, head)
+		else:
+			_strike(actual.collider, head, false, gun.armor_power, gun.get("heavy", false))
+	if not gun.get("suppressed", false) and not actual.has("volley"):
+		_noise(me.position, 11.0)
+
+func resolve_volley(volley: Dictionary, gun: Dictionary, player_shot: bool, origin: Vector3) -> void:
+	if player_shot and not gun.get("suppressed", false):
+		_noise(me.position, 11.0)
+	var targets: Dictionary = volley.get("targets", {})
+	for victim: Soldier in targets:
+		var hit: Dictionary = targets[victim]
+		var power := mini(hit.body, gun.get("layer_cap", 1))
+		if player_shot:
+			_strike(victim, hit.head, false, power)
+		else:
+			victim.hit(hit.head, false, false, power, false, true, origin)
 
 func _noise(source: Vector3, reach: float) -> void:
 	for unit in units:
@@ -672,15 +786,17 @@ func safe_throw(point: Vector3, thrower_unit: Soldier, flash := false) -> bool:
 
 func _burst(point: Vector3, kind: String, credit := true) -> void:
 	var flash := kind == "flash"
+	var rocket := kind in ROCKETS
+	var outer := 1.8 if rocket else Throw.FRAG_RADIUS
 	var source := point + Vector3.UP * 0.55 if flash else point
 	if game:
-		game.sounds.explosion(point, kind)
+		game.sounds.explosion(point, "grenade" if rocket else kind)
 	_noise(point, 12.0)
 	for unit in units + [me]:
 		if not unit or unit.condition == "dead":
 			continue
 		var distance := Throw.blast_distance(point - unit.position)
-		if distance > (Throw.FLASH_RADIUS if flash else Throw.FRAG_RADIUS):
+		if distance > (Throw.FLASH_RADIUS if flash else outer):
 			continue
 		if not _clear(source, unit.avatar.body_center()) and not _clear(source, unit.avatar.head_center()):
 			continue
@@ -696,9 +812,13 @@ func _burst(point: Vector3, kind: String, credit := true) -> void:
 			var credited: bool = credit and unit.team == "enemy"
 			if distance >= 1.8 and unit.avatar.low_profile():
 				unit.stun(0.8)
-			elif distance <= 2.0:
+			elif distance <= (1.0 if rocket else 2.0):
 				unit.hit(false, credited, false, 2.0, true)
+			elif unit.inventory and unit.vest > 0 and unit.condition != "down":
+				unit.hit(false, credited)
 			elif unit.condition != "down":
+				if unit.inventory:
+					unit.inventory.on_hit()
 				unit.down(credited)
 			if credited and game:
 				game.hit_time = 0.18
@@ -710,7 +830,14 @@ func _pose(unit: Soldier, dt: float) -> void:
 
 func act(dt: float) -> void:
 	for unit in units:
-		if unit == medic:
+		var escape := thrower.fire_escape(unit.position) if thrower.has_fire() else Vector3.INF
+		if escape.is_finite() and unit.condition == "ready":
+			unit.avatar.treating = false
+			if unit == medic:
+				medic_time = 0
+			unit.velocity = unit.position.direction_to(escape) * Soldier.RUN_SPEED
+			unit.move_and_slide()
+		elif unit == medic:
 			_rescue(dt)
 		elif unit.team == "enemy" and unit.condition == "ready" and started and me.condition == "ready":
 			_guard(unit)
@@ -725,7 +852,7 @@ func _guard(unit: Soldier) -> void:
 	var face: Vector3 = me.avatar.head_center()
 	if not unit.alert:
 		var facing: Vector3 = -unit.avatar.basis.z
-		if distance > (4.0 if game.crouching or game.avatar.crawling else 7.0) or facing.dot(delta.normalized()) < 0.48:
+		if distance > (4.0 if game.crouching or game.avatar.crawling else 7.0) * me.recon_factor() or facing.dot(delta.normalized()) < 0.48:
 			return
 	if not _vision_clear(eye, me, distance):
 		return
@@ -758,7 +885,7 @@ func _rescue(dt: float) -> void:
 	medic.velocity = Vector3.ZERO
 	medic.avatar.treating = false
 	var distance := medic.position.distance_to(me.position)
-	if medic.condition != "ready" or me.condition != "down" or distance > 6.0 or not _clear(
+	if medic.condition != "ready" or me.condition != "down" or thrower.in_fire(me.position) or distance > 6.0 or not _clear(
 			medic.position + Vector3.UP * 0.5, me.position + Vector3.UP * 0.5):
 		medic_time = 0
 		return

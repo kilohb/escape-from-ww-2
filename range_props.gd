@@ -23,6 +23,7 @@ var rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	rng.seed = 1939
 	var vehicle := _body(Vector3(-7.6, 0, 3.3))
+	vehicle.set_meta("vehicle_damage", 0)
 	vehicle.rotation.y = -0.22
 	vehicle.add_child(preload("res://assets/tank.glb").instantiate())
 	for mesh in vehicle.find_children("*", "MeshInstance3D", true, false):
@@ -191,6 +192,9 @@ func knock(plate: StaticBody3D) -> void:
 	drop.tween_property(arm, "rotation:x", -1.28, 0.3).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 
 func reset(moving: bool) -> void:
+	for prop in get_children():
+		if prop.has_meta("vehicle_damage"):
+			prop.set_meta("vehicle_damage", 0)
 	for rail in rails:
 		rail.visible = moving
 		var collider := rail.get_parent().get_child(0) as CollisionShape3D

@@ -72,7 +72,9 @@ func run() -> void:
 	var light = f.units[3]
 	tap(KEY_1)
 	f.gunshot({"collider": light, "shape": 1})
-	expect(light.condition == "down" and light.vest == 0 and light.helmet == 1 and f.exp == 100, "Light vest trades for a down")
+	expect(light.condition == "ready" and light.inventory.broken() and light.helmet == 1 and f.exp == 100, "Light vest blocks one torso shot")
+	light.hit(true, true)
+	expect(light.condition == "down" and light.helmet == 0, "Helmet I downs on headshot")
 	light.hit(false, true)
 	expect(light.condition == "down", "Initial down grace")
 	expect(light.revive() and not light.player_credit and light.vest == 0, "Rescue without replacing the vest")
@@ -81,11 +83,12 @@ func run() -> void:
 	f.gunshot({"collider": light, "shape": 1})
 	expect(light.condition == "dead" and f.exp == 200 and game.rng.state == prior, "Bare sniper hit kills without rolling")
 	var heavy = f.units[4]
-	expect(heavy.vest_hits_left == 3, "Heavy vest starts with three stops")
+	expect(heavy.vest_hits_left == 3, "Standard vest starts with three stops")
 	for i in 3:
-		tap(KEY_6 if i == 1 else KEY_1)
+		tap(KEY_6 if i == 1 else KEY_3)
 		f.gunshot({"collider": heavy, "shape": 1})
 		expect(heavy.condition == "ready" and heavy.vest_hits_left == 2 - i and heavy.helmet == 2, "Blocked hit %d" % (i + 1))
+	game.rng.seed = 1939
 	heavy.hit(false, true)
 	expect(heavy.condition == "down" and heavy.vest == 0 and f.exp == 200, "Fourth hit downs without kill credit")
 	heavy.tick(30.1)
@@ -96,11 +99,17 @@ func run() -> void:
 	tap(KEY_5)
 	heavy = f.units[4]
 	f.gunshot({"collider": f.units[3], "shape": 1})
-	expect(f.units[3].condition == "dead" and f.units[3].vest == 0, "Sniper penetrates light vest")
+	expect(f.units[3].condition == "ready" and f.units[3].inventory.broken(), "One light layer absorbs sniper excess power")
 	f.gunshot({"collider": heavy, "shape": 1})
 	expect(heavy.vest_hits_left == 1 and heavy.helmet == 2, "Sniper removes two vest layers")
 	f.gunshot({"collider": heavy, "shape": 1})
-	expect(heavy.vest == 0 and heavy.condition == "down", "Last two layers spent together prevent penetration")
+	expect(heavy.inventory.broken() and heavy.condition == "ready", "Last layer absorbs sniper excess power")
+	for variant in [3, 4]:
+		heavy.inventory.set_vest(variant)
+		expect(heavy.vest_hits_left == 4, "T3 variant %d starts with four layers" % variant)
+		for left in [2, 0]:
+			f.gunshot({"collider": heavy, "shape": 1})
+			expect(heavy.vest_hits_left == left and heavy.condition == "ready", "T3 stops two sniper rounds")
 	f.units[8].hit(false, true, true)
 	expect(f.units[8].condition == "dead" and f.units[8].vest == 1, "Silent kill bypasses vest")
 	prior = game.rng.state
@@ -126,7 +135,7 @@ func run() -> void:
 	shoot(true)
 	await frames(95)
 	shoot(false)
-	expect(f.units[0].condition == "ready" and f.units[6].condition == "ready" and f.stock.medkit == 2 and f.exp == 100, "One kit still rescues two")
+	expect(f.units[0].condition == "ready" and f.units[6].condition == "ready" and f.stock.medkit == 1 and f.exp == 100, "One kit still rescues two")
 	tap(KEY_B)
 	tap(KEY_F3)
 	tap(KEY_F3)

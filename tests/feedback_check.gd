@@ -204,7 +204,7 @@ func run() -> void:
 	tap(KEY_F5)
 	aim_screen(root.get_visible_rect().size * Vector2(0.5, 0.01))
 	await frames(340)
-	expect(game.extended and game.pan.length() > 50 and game.listener.global_position.is_equal_approx(pos), "Looking 80 m ahead never moves listener")
+	expect(game.extended and game.sight_range() == 60 and game.pan.length() > 45 and game.listener.global_position.is_equal_approx(pos), "Looking 60 m ahead never moves listener")
 	await isolate()
 	s._pitch.seed = 1940
 	s.enemy_fire(pos + Vector3.RIGHT * 6)

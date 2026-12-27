@@ -25,7 +25,7 @@ extends RefCounted
 # state.attack_axis: approach for attackers, reported bearing or ZERO for defenders.
 # state.lookout_pos, ruin_pos: Vector3 (ZERO on mirror), patrol_points: Array[Vector3].
 # state.smokes: Array of active {position: Vector3, radius: float, remaining: float}.
-# state.last_seen: enemy ID -> last observed position. Never a fire solution.
+# state.last_seen: enemy ID -> last observed position. Only blind suppression can use it.
 # state.last_seen_age: enemy ID -> seconds since the last shared sighting.
 # state.covers: Array of known cover positions.
 # state.safe_covers: Array[Vector3] screened at crouch height against current or recent threats (3 s).
@@ -36,6 +36,7 @@ extends RefCounted
 #   move_target: Vector3 (own position to stop, preserve the Y of elevated posts)
 #   stance: "stand" / "crouch" / "prone"
 #   fire_target: int (one of that soldier's visible IDs, or -1 to hold fire)
+#   suppress_id: optional last sighting obscured by smoke, never a live target lock
 #   delay: optional float, defer this shot by up to 0.2 s within the decision interval
 #   order: "attack" / "defend" / "ambush"
 #   throw_target, flash_target, smoke_target: optional Vector3 or null (one grenade per order)
@@ -128,7 +129,7 @@ func _breach(state: Dictionary, u: Dictionary) -> bool:
 		return false
 	return state.get("smokes", []).any(func(s):
 		var near := Geometry3D.get_closest_point_to_segment(s.position, u.position, state.objective)
-		return near != u.position and near.distance_to(s.position) <= s.radius) or \
+		return near != u.position and Toss.blocks(s, u.position, state.objective)) or \
 		u.get("contacts", state.enemies).any(func(e): return e.condition != "ready" or e.get("suppression", 0) >= 0.65)
 
 # Reserve separate sandbags beyond the gates. The slow gunner takes the near post last.
@@ -199,9 +200,35 @@ func _bound(state: Dictionary, u: Dictionary, pace: float, intent: Dictionary) -
 		intent.move_target = u.position
 		intent.peek = u.braced
 
+func _break_smoke(state: Dictionary, u: Dictionary, intent: Dictionary) -> bool:
+	if Guns.DEMO or state.remaining > _next_frag or u.get("reloading", false):
+		return false
+	for id in state.last_seen:
+		if id in u.visible or state.last_seen_age[id] >= 3.0:
+			continue
+		var point: Vector3 = state.last_seen[id]
+		for smoke in state.get("smokes", []):
+			var eyes := Vector3.UP * 1.2
+			if not Toss.blocks(smoke, u.position + eyes, point + eyes):
+				continue
+			var cut := Geometry3D.get_closest_point_to_segment(smoke.position, u.position, point)
+			var cooled: bool = smoke.get("cut_at", INF) - smoke.remaining >= 5
+			if cooled and u.grenades and u.grenade_cd <= 0 and u.position.distance_to(cut) <= Toss.FRAG_RANGE and _safe(state.squad, cut, false):
+				intent.throw_target = cut
+			elif u.ammo and u.position.distance_to(point) <= Guns.GUNS[u.weapon].max_range:
+				intent.suppress_id = id
+			else:
+				continue
+			intent.watch_target = point
+			_next_frag = state.remaining - 2.2
+			return true
+	return false
+
 func _prepare(state: Dictionary, u: Dictionary, target: Dictionary, elapsed: float, intent: Dictionary, volley: bool) -> bool:
 	var pos: Vector3 = u.position
 	var d := pos.distance_to(target.position) if target else INF
+	if not target and not volley and state.get("smokes", []) and _break_smoke(state, u, intent):
+		return true
 	if not volley and u.get("flashes", 0) and u.get("flash_cd", 0) <= 0.00001:
 		if d <= Toss.REACH.flash and (target.in_cover or d <= 12 or u.get("contacts", state.enemies).any(func(e):
 				return e.id != target.id and e.condition == "ready" and e.position.distance_to(target.position) <= Toss.FLASH_RADIUS)):

@@ -1,5 +1,9 @@
 extends "res://tests/observation_check.gd"
 
+func issue(model: int) -> void:
+	expect(game.field.me.inventory.trial_gun("primary", model), "Trial issue " + str(model))
+	game.apply_loadout()
+
 func run() -> void:
 	game = preload("res://range.tscn").instantiate()
 	game.pause_on_focus_loss = false
@@ -7,12 +11,31 @@ func run() -> void:
 	root.add_child(TestPointer.new())
 	aim_screen(root.get_visible_rect().size * Vector2(0.62, 0.45))
 	await frames(5)
-	expect(game.ammo == [5, 10, 32, 7, 5, 50, 8], "Seven separate magazines on spawn")
-	expect(game.reserve == [30, 50, 90, 25, 20, 120, 32], "Seven separate reserves")
-	for slot in 7:
-		tap(KEY_1 + slot)
-		var role: String = ["rifle", "semi", "smg", "shotgun", "sniper", "lmg", "pistol"][slot]
-		expect(game.weapon == slot and game.WeaponData.GUNS[game.weapon].role == role, "Select " + role)
+	expect(game.ammo[0] == 5 and game.ammo[6] == 8 and game.ammo.reduce(func(a,b): return a+b) == 13, "Two magazines only")
+	expect(game.reserve.is_empty() and game.spare_rounds() == 30, "Only the medium stack supplies Kar")
+	var guns: Array = game.WeaponData.GUNS
+	expect(guns.size() == 13 and guns.all(func(g): return not g.has("reserve")), "No hidden reserve on any development gun")
+	expect(guns[12].rp == -1 and not game.field.me.inventory.trial_gun("primary",12), "Rare G43 is data only")
+	tap(KEY_2)
+	expect(game.weapon == 6 and game.spare_rounds() == 64, "Second slot uses the light stack")
+	shoot(true)
+	await frames(59)
+	shoot(false)
+	expect(game.switch_time > 0 and game.ammo[6] == 8, "Trigger cannot bypass the switch lock")
+	await frames(1)
+	shoot(true)
+	shoot(false)
+	await frames(1)
+	expect(game.shots == 1 and game.ammo[6] == 7, "P08 available at one second")
+	tap(KEY_R)
+	await frames(10)
+	expect(game.reload_time > 0, "P08 reload started")
+	tap(KEY_1)
+	expect(game.reload_time == 0 and game.ammo[6] == 7 and game.weapon == 0, "Switch cancels reload without moving ammunition")
+	tap(KEY_T)
+	for slot in game.WeaponData.PLAYABLE:
+		issue(slot)
+		expect(game.weapon == slot and game.ammo[slot] == guns[slot].mag, "Equipped " + guns[slot].name)
 	# Measure actual physics ticks. This lane is outside guard fire.
 	game.field.me.inventory.set_vest(0) # Isolate the MG 34 weight.
 	game.apply_loadout()
@@ -28,6 +51,7 @@ func run() -> void:
 	await frames(1)
 	expect(game.stance_motion == 0 and is_equal_approx(game.field.trial_chance(20, true), 0.08), "Standing LMG settles at tick 45")
 	await picture("lmg_standing")
+	await frames(10)
 	await physics_frame
 	shoot(true)
 	await frames(29)
@@ -94,9 +118,9 @@ func run() -> void:
 	expect(game.avatar.crawling, "Explicit X stays prone after trigger release")
 	expect(game.ammo[5] == 39 and game.reload_time > 0, "LMG reload does not finish early")
 	await frames(1)
-	expect(game.ammo[5] == 50 and game.reserve[5] == 109, "LMG reload at 3.6 s")
+	expect(game.ammo[5] == 50 and game.spare_rounds() == 14, "LMG reload takes 11 heavy rounds at 3.6 s")
 	tap(KEY_3)
-	await frames(14)
+	await frames(60)
 	expect(game.avatar._smg.scale.z == 1.0, "Normal MP 40 restored")
 	shoot(true)
 	await frames(57)
@@ -106,16 +130,16 @@ func run() -> void:
 	expect(game.ammo[2] == 21 and game.heat > 0.8, "MP 40 fires every 0.095 s and builds heat")
 	expect(is_equal_approx(game.field.trial_chance(10, true), 0.46 * 0.97 * (1.0 - 0.35 * game.heat * game.heat)), "Prone MP 40 uses its stance and heat losses")
 	tap(KEY_5)
-	await frames(45)
+	await frames(60)
 	shoot(true)
 	await frames(80)
 	shoot(false)
-	expect(game.scoped and game.ammo[4] == 4 and game.ammo[0] == 5, "Sniper is bolt action with its own rounds")
+	expect(game.scoped and game.ammo[4] == 4 and game.ammo[0] == 0, "Scoped bolt action, no unmounted rounds")
 	tap(KEY_R)
-	await frames(131)
+	await frames(137)
 	expect(game.ammo[4] == 4 and game.reload_time > 0, "Sniper reload not finished early")
 	await frames(1)
-	expect(game.ammo[4] == 5 and game.reserve[4] == 19, "Sniper reload at 2.2 s")
+	expect(game.ammo[4] == 5 and game.spare_rounds() == 13, "Sniper reload at 2.3 s uses the same heavy stack")
 	tap(KEY_E)
 	tap(KEY_6)
 	expect(not game.field.equipped and game.weapon == 5 and not game.scoped, "Return from kit to LMG")
@@ -134,13 +158,13 @@ func run() -> void:
 	expect(game.braced and not game.avatar.crawling and game.ammo[5] == 49, "Sandbags support standing LMG within 1.2 m")
 	tap(KEY_F2)
 	game.player.position = Vector3(0, 0, 2.8)
-	tap(KEY_1)
+	issue(0)
 	tap(KEY_6)
 	await frames(29)
 	expect(game.braced and game.stance_motion > 0, "Braced LMG does not settle early")
 	await frames(1)
 	expect(game.stance_motion == 0 and is_equal_approx(game.field.trial_chance(20, true), 0.32), "Braced LMG matches prone accuracy at tick 30")
-	tap(KEY_1)
+	issue(0)
 	key(KEY_CTRL, true)
 	await frames(26)
 	expect(game.braced and is_equal_approx(game.field.trial_chance(20, true), 0.72 * 1.12), "Kar support supersedes crouch")
@@ -155,25 +179,99 @@ func run() -> void:
 	tap(KEY_3)
 	tap(KEY_T)
 	await check_range()
+	await check_field_kit()
 	await check_new_guns()
 	print("WEAPON CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()
+
+func check_field_kit() -> void:
+	tap(KEY_T)
+	var f = game.field
+	var inv = f.me.inventory
+	game.player.position = Vector3(3, 0, 24)
+	issue(5)
+	expect(inv.change_rig("rig_mobility_t3"), "T3 mobility accepts the light vest")
+	tap(KEY_E)
+	key(KEY_D, true)
+	await frames(5)
+	expect(f.equipped and is_equal_approx(game.player.velocity.length(), 5.4 * 0.85 * 0.96 * 1.16), "Holding a kit cannot evade the MG burden")
+	key(KEY_SHIFT, true)
+	await frames(3)
+	expect(not f.me.normal_run and is_equal_approx(game.player.velocity.length(), 3.1 * 0.85 * 0.96), "Walking gains no mobility bonus")
+	key(KEY_SHIFT, false)
+	key(KEY_D, false)
+	tap(KEY_E)
+	expect(inv.change_rig("rig_recon_t3"), "Recon T3")
+	await frames(365)
+	expect(is_equal_approx(f.me.recon_factor(), 0.9), "Six quiet seconds restore recon")
+	key(KEY_D, true)
+	await frames(4)
+	key(KEY_D, false)
+	expect(f.me.recon_factor() == 1 and inv.recon_time > 5.9, "Running exposes recon")
+	game.player.position = Vector3(0, 0, 2.8)
+	inv.recon_time = 0.0
+	key(KEY_D, true)
+	await frames(4)
+	key(KEY_D, false)
+	expect(game.braced and not f.me.normal_run and game.player.velocity.length() > 3.5
+		and inv.recon_time > 5.9, "Running along a fence still exposes recon for six seconds")
+	var tank
+	for prop in game.props.get_children():
+		if prop.has_meta("vehicle_damage"):
+			tank = prop
+	expect(tank != null, "Instrumented tank present")
+	game.player.position = Vector3(-7.6, 0, 18.2)
+	await frames(40)
+	for id in ["faust", "at3_disp"]:
+		expect(inv.trial_kit(0, id), "Issue " + id)
+		f.quick_index = 0
+		f.sync_quick()
+		tap(KEY_E)
+		await frames(12)
+		var count_before: int = f.stock[id]
+		var hp: int = tank.get_meta("vehicle_damage")
+		var span := [8, 25] if id == "faust" else [12, 38]
+		for metres in [span[0] - 0.1, span[0], span[1], span[1] + 0.1]:
+			f.target_point = f.me.position + Vector3.RIGHT * metres
+			expect(f._in_range() == (metres in span), "Range gate %s at %s" % [id, metres])
+		point(game.player.position + Vector3.FORWARD * 5)
+		shoot(true)
+		shoot(false)
+		await frames(2)
+		expect(f._rockets.is_empty() and f.stock[id] == count_before, "Too close, keep " + id)
+		point(tank.position)
+		shoot(true)
+		shoot(false)
+		await frames(2)
+		expect(f.stock[id] == count_before - 1 and f._rockets.size() == (1 if id == "faust" else 3), "One disposable launch " + id)
+		await frames(40)
+		expect(f._rockets.is_empty() and tank.get_meta("vehicle_damage") == hp + (10 if id == "faust" else 15), "Swept tank hits " + id)
+		expect(inv.recon_time > 5 and inv.weapon == 5, "Rocket exposes shooter without replacing the MG")
+		if f.equipped:
+			tap(KEY_E)
+	inv.trial_kit(0, "at3_disp")
+	f.quick_index = 0
+	tap(KEY_E)
+	aim_screen(root.get_visible_rect().size * Vector2(0.5, 0.02))
+	await frames(50)
+	expect(f._in_range() and f.target_point.distance_to(game.player.position) > 37, "A player can aim beyond 37 m with the triple launcher")
 
 func check_new_guns() -> void:
 	tap(KEY_T)
 	await frames(3)
 	game.player.position = Vector3(4.25, 0, 24)
 	for slot in [1, 6]:
-		tap(KEY_1 + slot)
-		await frames(20)
+		issue(slot)
+		await frames(60)
 		var gun: Dictionary = game.WeaponData.GUNS[slot]
+		var spare: int = game.spare_rounds()
 		shoot(true)
 		await frames(30)
 		shoot(false)
 		expect(game.ammo[slot] == gun.mag - 1 and game.sounds.cycle.is_stopped(), gun.name + " one tap, no bolt")
 		tap(KEY_R)
 		await frames(roundi(gun.reload * 60) + 1)
-		expect(game.ammo[slot] == gun.mag and game.reserve[slot] == gun.reserve - 1, gun.name + " reload")
+		expect(game.ammo[slot] == gun.mag and game.spare_rounds() == spare - 1, gun.name + " reload")
 		if gun.role == "semi":
 			# At 60 Hz the first legal tap after a 0.275 s cooldown is 17 ticks later.
 			var gain: float = gun.heat - 17 * game.WeaponData.COOLING / 60
@@ -188,7 +286,7 @@ func check_new_guns() -> void:
 	var enemy = game.field.units[7]
 	enemy.position = game.player.position + Vector3.FORWARD * 4
 	enemy.grace = 5
-	await frames(16)
+	await frames(60)
 	await track(enemy.avatar.body_center())
 	expect(game.shot_trace(0).collider == enemy, "Shotgun test lane")
 	game.rng.seed = 1939
@@ -220,8 +318,25 @@ func check_blast(enemy) -> void:
 	game.avatar.rotation.y = 0
 	enemy.avatar.rotation.y = PI
 	enemy.helmet = 0
+	enemy.grace = 0
+	enemy.vest = 3
+	for cap in [2, 1, 2]:
+		var before: int = enemy.inventory.layers
+		var volley := {}
+		for pellet in 7:
+			enemy.collect_pellet(volley, false)
+		game.field.resolve_volley(volley, {"layer_cap": cap}, true, game.origin)
+		expect(enemy.inventory.layers == maxi(0, before-cap) and enemy.condition == "ready", "One shell spends at most %d layers, no spill" % cap)
 	game.field._pose(enemy, 0.0)
 	game.origin = game.player.position + Vector3.UP * game.avatar.STANDING_BORE
+	game.field.me.position = game.player.position
+	enemy.position = game.player.position + Vector3.BACK * 4
+	enemy.alert = false
+	game.field.resolve_volley({}, {"suppressed": true}, true, game.origin)
+	expect(not enemy.alert, "Suppressed volley does not alert a nearby guard")
+	game.aim_dir = Vector3.FORWARD
+	game.fire()
+	expect(enemy.alert, "A shotgun fired away from all targets alerts a nearby guard")
 	game.rng.seed = 1939
 	var previous := [N + 1, N + 1]
 	for metres in [5, 10, 12, 16, 20]:
@@ -240,17 +355,17 @@ func check_blast(enemy) -> void:
 				game.ammo[3] = 7
 				game.fire()
 				game.get_child(-1).free() # Discard the tracer between trials.
-				hits += int(enemy.condition != "ready")
+				hits += int(enemy.condition != "ready" or enemy.vest != vest)
 				kills += int(enemy.condition == "dead")
 			var rate := float(kills) / N
 			print("M1897 %dm vest%d %d/%d hit, %d/%d dead" % [metres, vest, hits, N, kills, N])
 			expect(game.field.exp - xp == kills * 100, "One credit per kill")
-			expect(kills < previous[vest], "Wider cone reduces lethality at %d m, vest %d" % [metres, vest])
-			previous[vest] = kills
+			expect(hits < previous[vest], "Wider cone reduces contacts at %d m, vest %d" % [metres, vest])
+			previous[vest] = hits
 			if metres == 5:
-				expect(rate >= (0.75 if vest else 0.90), "Close quarters one-shot kill rate")
+				expect(hits > N*0.9 and (rate < 0.35 if vest else rate > 0.60), "Close shell connects but armour protects the torso")
 			elif metres <= 12:
-				expect(hits >= N * 0.5, "A centred shot usually kills or downs within 12 m")
+				expect(hits >= N * 0.5, "A centred shot usually connects within 12 m")
 			elif metres == 16:
 				expect(rate < (0.20 if vest else 0.35), "Shotgun fades at its range limit")
 			else:

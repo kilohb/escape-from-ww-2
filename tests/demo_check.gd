@@ -12,6 +12,8 @@ func run() -> void:
 		quit(1)
 		return
 	var hud = game.hud
+	var guns: Array = game.WeaponData.GUNS
+	expect(guns.size() == 7 and guns == game.WeaponData.DEMO_GUNS and guns[4].sight_range == 80 and guns[4].reserve == 20, "Demo retains seven original weapons and 80 m scope")
 	expect(game.guide and game.paused and game.field.remaining == Battle.LIMIT, "First launch freezes the battle behind the guide")
 	await picture("help")
 	click_button(hud.RESUME)

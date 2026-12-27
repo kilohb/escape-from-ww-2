@@ -16,9 +16,17 @@ func run() -> void:
 	game.field.brains[0] = Idle.new()
 	await frames(420)
 	await panorama()
+	game.formation.attack_commander = 0
 	tap(KEY_TAB)
 	battle = game.field
 	battle.brains = [Idle.new(), Idle.new()]
+	var inv := battle.me.inventory
+	tap(KEY_6)
+	expect(game.weapon == 0 and inv.secondary == 6, "Village keys cannot conjure a machine gun")
+	var issue := [inv.DB.weapon(5, Battle.Guns.GUNS[5].mag)]
+	expect(inv.equip_item(issue, 0, "secondary") and issue.is_empty() and inv.select_slot("primary"),
+		"Equip a loaded MG34 alongside the issued Kar 98k")
+	game.apply_loadout()
 	for u in battle.units:
 		u.position = Vector3(-30, 0, 18 + u.id)
 		u.sync_pose()
@@ -117,8 +125,17 @@ func crossfire(post: Vector3, enemy: Battle.Fighter) -> void:
 		enemy.vest = 0
 		enemy.avatar.rotation.y = -PI / 2 if upstairs else PI / 2
 		enemy.sync_pose()
-		tap(KEY_6 if upstairs else KEY_1)
-		await frames(3)
+		var shots: int = game.shots
+		tap(KEY_2 if upstairs else KEY_1)
+		expect(game.weapon == (5 if upstairs else 0) and game.switch_time == 1.0 and not battle.equipped,
+			"Weapon slots draw the MG above or the rifle below and stow any grenade")
+		await frames(58)
+		shoot(true)
+		shoot(false)
+		await frames(1)
+		expect(game.shots == shots and game.switch_time > 0, "Shot blocked through draw frame 59")
+		await frames(1)
+		expect(game.switch_time == 0, "Weapon is ready after one second")
 		if upstairs:
 			var lead := road + Vector3.BACK * 1.2
 			await track(lead)
@@ -138,7 +155,7 @@ func crossfire(post: Vector3, enemy: Battle.Fighter) -> void:
 		shoot(true)
 		shoot(false)
 		await frames(3)
-		expect(enemy.condition != "ready", "Live fire reaches %s" % enemy.position)
+		expect(game.shots == shots + 1 and enemy.condition != "ready", "Live fire reaches %s" % enemy.position)
 	await frames(40)
 	tap(KEY_Q if battle.kit == "medkit" else KEY_E)
 	# Let the camera recentre before measuring a stationary throw to the millimetre.

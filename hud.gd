@@ -113,7 +113,7 @@ func _draw() -> void:
 		if Rect2(Vector2.ZERO, size).has_point(feet):
 			_key_hint(feet, f.vault_hint, true)
 	if (not f or not f.equipped) and game.ammo[game.weapon] == 0 and game.reload_time <= 0:
-		_key_hint(game.reticle(), "R" if game.reserve[game.weapon] else "無彈")
+		_key_hint(game.reticle(), "R" if game.spare_rounds() else "無彈")
 
 # Key, hit rectangle, label and accent. Drawing and input share the same layout.
 func battle_buttons() -> Array:
@@ -290,7 +290,7 @@ func _gun_name() -> String:
 func _ammo(y: float, stowed: bool) -> void:
 	var slot: int = game.weapon
 	var rounds: int = game.ammo[slot]
-	var spare: int = game.reserve[slot]
+	var spare: int = game.spare_rounds()
 	var tint := MUTED if stowed else LIGHT
 	draw_set_transform(Vector2(38,y-21))
 	var gun: Dictionary = game.WeaponData.GUNS[slot]
@@ -547,6 +547,9 @@ func _hitboxes(unit, cam: Camera3D) -> void:
 
 func _item_cursor(f) -> void:
 	var pos: Vector2 = game.mouse
+	if f.kit == "armor_repair_kit":
+		_cross(pos, MINT, 9)
+		return
 	if f.kit == "medkit":
 		var cam: Camera3D = game.camera
 		var edge := PackedVector2Array()
@@ -639,10 +642,11 @@ func _overlay() -> void:
 			["狙擊鏡","外圈推鏡，中央停鏡，向反方向拉可退鏡"],
 			["T    F2    F4","重試、切換實戰同靶場、長短靶場切換"]]
 		if game.field:
+			lines[1] = ["1    2    I", "換主槍需 1 秒，按 I 管理裝備同快捷格"]
 			lines.append_array([
 				["V    Space","近戰、靠近低欄或沙包翻越"],
-				["E    Q","收放副手、切換急救包／破片／閃光／煙霧彈"],
-				["左鍵","按住急救，點一下投擲。可傷及自己同隊友"],
+				["E    Q","收放道具、輪換有存貨嘅快捷格"],
+				["左鍵","按住急救，點一下投擲、修甲或發射火箭"],
 				["B    F3","更換護甲、切換難度，兩者均會重開訓練"],
 				["F6","顯示命中範圍"]])
 		else:

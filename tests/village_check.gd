@@ -1,7 +1,10 @@
 extends "res://tests/range_check.gd"
 
 const Battle := preload("res://ai/battle.gd")
+const CONTACT_SEED := 1940
 const PLAYER_STOCK := {"medkit": 3, "grenade": 2, "flash": 2, "smoke": 2}
+const QUICK_STOCK := {"medkit": 2, "grenade": 2, "flash": 2, "smoke": 2, "molotov": 0,
+	"faust": 0, "at3_disp": 0, "armor_repair_kit": 0}
 var formation := Battle.formation_options(OS.get_cmdline_user_args())
 
 func switch_scene(keycode := KEY_F9, click := false) -> void:
@@ -48,7 +51,7 @@ func run() -> void:
 		expect(game.formation.approach == expected and (expected == "random" or game.scenery.approach == expected), "Approach %s" % expected)
 	# F9 creates the first battle before the controller can be seeded.
 	game.formation.approach = "west"
-	game.rng.seed = 1940
+	game.rng.seed = CONTACT_SEED
 	tap(KEY_T)
 	var starts := spawn_positions()
 	aim_screen(root.get_visible_rect().size * Vector2(0.75, 0.5))
@@ -68,14 +71,22 @@ func run() -> void:
 	expect(game.paused and game.field.remaining == clock, "Pause freezes game and match clock")
 	await picture("help")
 	tap(KEY_F1)
-	game.rng.seed = 1939
+	# The spectator lane above always tests the west approach. Restore the
+	# requested two-prong formation for both player-led trials.
+	var approach := "split" if formation.approach == "split" else "west"
+	game.formation.approach = approach
+	# Replay the spectator opening. With the rescue seed, small path differences
+	# can put the only long-range attacker under a lethal shot before he can reply.
+	game.rng.seed = CONTACT_SEED
 	tap(KEY_TAB)
 	starts = spawn_positions()
+	if approach == "split":
+		expect(starts[0].x < -40 and starts[1].z < -40, "Player and buddy deploy from west and north")
 	await frames(4)
 	expect(not game.spectating and game.field.fighters.size() == total and game.field.units.size() == total - 1, "Tab replaces one attacker")
 	expect(game.camera.size == 45, "Player view returns to 45 m")
 	expect(game.field.me == game.field.commanders[0] and game.weapon == formation.attack_commander, "Tab takes command with the assigned weapon")
-	expect(game.field.stock == PLAYER_STOCK, "Attacking player carries all three throwables")
+	expect(game.field.stock == QUICK_STOCK, "Attacking player has four double quick stacks")
 	expect(game.sounds._track == game.sounds.combat, "Joining switches to combat score")
 	expect(game.veil.visible and game.marker.visible and game.player.visible, "Player sight and marker")
 	var start: Vector3 = game.player.position
@@ -114,7 +125,9 @@ func run() -> void:
 	await check_autonomy(starts)
 	tap(KEY_T)
 	await frames(2)
-	tap(KEY_1)
+	# Fix the test loadout irrespective of the scenario commander option.
+	game.field.me.inventory.trial_gun("primary", 1)
+	game.apply_loadout()
 	key(KEY_D, true)
 	await frames(15)
 	key(KEY_D, false)
@@ -124,6 +137,10 @@ func run() -> void:
 	var guard: Battle.Fighter = game.field.commanders[1]
 	await track(game.player.position + Vector3(5, 1, -4))
 	guard.position = game.player.position + Vector3(5, 0, -4)
+	guard.vest = 0
+	# Isolate the wound roll from the number of other soldiers in the formation.
+	guard.rng = RandomNumberGenerator.new()
+	guard.rng.seed = 42
 	guard.sync_pose()
 	point(guard.avatar.body_center())
 	await frames(2)
@@ -132,7 +149,7 @@ func run() -> void:
 	shoot(false)
 	await picture("fire")
 	await frames(3)
-	expect(game.shots == 1 and game.ammo[0] == 4, "Manual shooting uses training weapon")
+	expect(game.shots == 1 and game.ammo[1] == 9, "Manual shooting spends one round from the equipped G43")
 	expect(guard.condition == "down" and guard.suppressed_from.distance_to(game.origin) < 0.1
 		and guard.heard_from == guard.suppressed_from, "A player-wounded guard knows which side to crawl away from")
 	tap(KEY_R)
@@ -165,7 +182,7 @@ func run() -> void:
 	expect(game.field.me == game.field.commanders[1] and game.player.position.x == 28, "Tab remembers defence on the mirror map")
 	tap(KEY_TAB)
 	await switch_scene(KEY_F10, true)
-	expect(not game.mirrored and game.formation.approach == "west" and game.scenery.span == Vector2(96, 94) and game.scenery.covers.size() > 14, "Map button restores village and approach")
+	expect(not game.mirrored and game.formation.approach == approach and game.scenery.span == Vector2(96, 94) and game.scenery.covers.size() > 14, "Map button restores village and approach")
 	expect(game.field.fighters.any(func(u): return u.side == 1 and u.position.length() < game.scenery.RADIUS), "Garrison already holds the well")
 	expect(game.field.fighters.any(func(u): return u.side == 1 and u.is_lookout and u.position.y >= 3.4), "Lookout starts on the tower")
 	await check_controls()
@@ -242,7 +259,7 @@ func check_defender() -> void:
 	expect(f.me == f.commanders[1] and f.me.team == "player" and not game.shots, "Join as defending commander without firing")
 	expect(f.snapshot(1).squad[0].manual and not f.snapshot(0).squad[0].manual, "Only the defender hands off AI control")
 	expect(f.units.all(func(u): return u.team == ("ally" if u.side == 1 else "enemy")), "Defenders are friendly in player view")
-	expect(f.stock == PLAYER_STOCK and game.weapon == formation.defend_commander, "Defending player also carries all three throwables")
+	expect(f.stock == QUICK_STOCK and game.weapon == formation.defend_commander, "Defending player has four double quick stacks")
 	expect(game.player.position == f.me.position and (game.weapon != 4 or f.me.position == f.map.lookout_pos), "Commander body matches the actual post")
 	aim_screen(root.get_visible_rect().size * Vector2(0.21, 0.41))
 	await frames(50)
@@ -264,7 +281,8 @@ func check_defender() -> void:
 	expect(enemy.visible and ally.visible, "Defender sees attacker and teammate")
 	expect(not f.safe_throw(f.me.position, ally) and f.safe_throw(enemy.position, ally), "Defending AI protects its player commander")
 	enemy.vest = 0
-	tap(KEY_1)
+	f.me.inventory.trial_gun("primary", 0)
+	game.apply_loadout()
 	f.gunshot({"collider": enemy, "shape": 1, "position": enemy.avatar.body_center()})
 	expect(enemy.condition == "dead" and enemy.suppression > 0 and ally.suppression == 0 and f.exp == 100, "Defensive fire suppresses attackers and scores correctly")
 	f.me.down(false)
