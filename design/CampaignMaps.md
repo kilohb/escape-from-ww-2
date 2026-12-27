@@ -185,3 +185,31 @@
    - **史太林格勒**：伏爾加河擴闊至 `55–70 m`，東岸渡口配置蘇軍運兵駁船與巡邏艇。
    - **三級艦艇規格**（03A-R 先建 3D 船體與出生點；Alpha 04 共用坦克控制器實裝駕駛）：① **登陸艇 LCVP**（載 6–8 名步兵搶灘，無艦載主炮，乘客持步槍探頭還火）；② **巡邏炮艇 PT**（高機動＋1 座機炮／重機槍，可護航並駛入寬河側擊）；③ **Q 版近岸驅逐艦**（WASD 開船、1 門主炮轟岸防、2 座機槍壓制灘頭，限深水峽灣活動並受海岸重炮威脅）。
    - **涉水與游水**　淺灘移速降低 25%。預覽只開放挪威內湖游水。水深達 1.05 m 自動切換為 2 m/s 泅渡，上岸恢復步行。游水期間無法佔領、爆破或處理情報。陸路導航排除深湖與海面。實戰游泳 AI、橋樑破壞及水中武器規則留待後續。
+
+---
+
+## 8. 入口整合、可互動工事掛鉤與大地圖據點資料（Alpha 03C 預備）
+
+**檔案隔離紅線**：本節改動嚴格限於 `campaign/*`、`maps/*`、`campaign_preview.tscn`、`tests/campaign_*`、`README.md`、`STATUS.md`，**嚴禁修改** `range.gd`、`field*.gd`、`hud.gd`、`weapon_*.gd`、`loadout/*`、`ai/*`（由 Track A 並行開發）。
+
+1. **入口合併（Ponytail 最多兩個入口紅線）**：
+   - 將「潮門海關 5v5」（`campaign/quay/`）直接整合進 [campaign_preview.tscn](../campaign_preview.tscn)（`campaign/Play Campaign Preview.cmd`），令頂部地圖選擇器成為統一的 **4 地圖入口**：`波蘭 / 挪威 / 史太林格勒 / 潮門海關`。
+   - 選中「潮門海關」時可無縫切換入該 5v5 實戰場景，並提供返回 4 地圖選單的快捷按鈕／選單項；**刪除 `campaign/Play Tidegate 5v5.cmd`**，不再額外衍生獨立啟動檔。
+   - 保持 `--demo` 隔離不變。
+
+2. **可互動工事資料掛鉤與可轉槍架（為玩家＋AI 操控鋪路）**：
+   - 在 `campaign/fortifications.gd`、`campaign/landmarks.gd`、`campaign/hall_kit.gd` 統一收集並由 `campaign/map_builder.gd` 導出結構化陣列 **`emplacements: Array[Dictionary]`**，覆蓋全部：
+     - 沙包重機槍窩（`mg_nest`，包含主點、次要點、總部與高地全部機槍窩，不再只留每區第一個）
+     - 迫擊炮坑（`mortar_pit`）
+     - 單層碉堡內建機槍口（`bunker_mg`）
+     - 戰略設施火炮（`howitzer` / `aa_flak` / `coastal_gun`）
+   - 每條紀錄至少包含：`id`、`kind`、`site_id`、`pos: Vector3`、`facing: Vector2`（正規化水平朝向）、`arc_deg: float`（MG 預設 `55.0`，迫擊炮 `180.0`，設施炮按配置）、`seat_pos: Vector3`（射手合法可站企位）、`muzzle_pos: Vector3`、`turret: Node3D`（可旋轉槍身／炮管子節點；沙包與工事底座繼續留喺靜態 MultiMesh 保持低 Draw Calls）。
+   - **預覽模式實測互動**：在 `campaign/scout.gd` 實作行近 `mg_nest`／`mortar_pit` 按 **`E`** 上架／下座操控（角色站入 `seat_pos`，跟隨滑鼠於 `±arc_deg` 射界內即時轉動 `turret` 並顯示準星射界弧線，按 `E` 或移動離座；開火彈道待合併 Track A 後接通）。
+
+3. **大地圖 90 分累積佔點與班級作戰資料掛鉤**：
+   - 為三張戰役圖每個主據點導出 `zone_combat_data`（由 `map_builder.gd` 提供給未來戰役 AI）：
+     - `capture_points: Array[Vector3]`：已驗證可站立且避開中央實體障礙（例如史太林格勒噴泉 `5.6 m` 噴水池中心與工廠分離外旗）的合法佔點座標。
+     - `entries: Array[Dictionary]`：每個據點至少 2–3 個不同來路的合法進攻入口點與方向向量。
+     - `neighbors: Dictionary`：據點間粗略鄰接關係與已驗證陸路距離（供 5–6 人班級長程尋路共享，避免實時全圖尋路 16ms 卡幀）。
+   - 全部新增掛鉤須寫入 `tests/campaign_*` 自動驗證（確認每個 `emplacement` 的 `seat_pos` 可達、`turret` 有效可轉、`capture_points` 不落於固體／深水內、4 地圖切換無報錯）。
+
