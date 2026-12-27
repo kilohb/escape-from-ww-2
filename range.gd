@@ -83,6 +83,7 @@ var field
 var armor_level := 1
 var difficulty := 1
 var loadout_ui: LoadoutUI
+var _weapon_revision := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -487,17 +488,20 @@ func _pause(value: bool) -> void:
 	hud.queue_redraw()
 
 func select_weapon(slot: int) -> void:
+	var replaced := false
 	if loadout_ui:
 		var inv: Soldier.Inventory = field.me.inventory
 		if not inv.select_gun(slot):
 			field.say(inv.message)
 			return
+		replaced = _weapon_revision != inv.weapon_revision
+		_weapon_revision = inv.weapon_revision
 		if village:
 			field.me.weapon = slot
 	if field and field.equipped:
 		field.equip(false)
 		cooldown = maxf(cooldown, 0.18)
-	if slot == weapon:
+	if slot == weapon and not replaced:
 		return
 	observing = false
 	tapped = false
@@ -581,6 +585,7 @@ func switch_mode(active: bool) -> void:
 
 func _start_loadout() -> void:
 	field.start_loadout()
+	_weapon_revision = field.me.inventory.weapon_revision
 	loadout_ui = LoadoutUI.new()
 	loadout_ui.game = self
 	loadout_ui.inv = field.me.inventory

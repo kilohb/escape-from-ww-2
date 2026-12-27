@@ -228,10 +228,7 @@ func _leave_bag() -> void:
 
 func respawn() -> void:
 	me.inventory.recruit(loot_rng)
-	for id in KITS:
-		if stock[id]:
-			kit = id
-			break
+	kit = ready_kit()
 	me._state("ready")
 	me.collision_layer = Soldier.PLAYER
 	me.grace = 0
@@ -271,17 +268,28 @@ func equip(value: bool) -> void:
 	game.trigger = false
 	game.tapped = false
 
+func ready_kit(cycle := false) -> String:
+	var start := KITS.find(kit) + int(cycle)
+	for i in KITS.size():
+		var id: String = KITS[(start + i) % KITS.size()]
+		if game.demo_mode or stock[id] > 0:
+			return id
+	return ""
+
 func key_pressed(key: Key) -> void:
 	if me.condition != "ready" or vaulting:
 		return
 	match key:
 		KEY_SPACE:
 			vault_pending = true
-		KEY_E:
-			equip(not equipped)
-		KEY_Q:
-			kit = KITS[(KITS.find(kit) + 1) % KITS.size()]
-			equip(true)
+		KEY_E, KEY_Q:
+			if key == KEY_E and equipped:
+				equip(false)
+				return
+			var next := ready_kit(key == KEY_Q)
+			if next:
+				kit = next
+				equip(true)
 		KEY_V:
 			melee_pending = true
 
@@ -449,6 +457,8 @@ func interact(dt: float) -> void:
 		stock[kit] -= 1
 		toss_left = 0.32
 		game.cooldown = 0.6
+	if stock[kit] == 0 and ready_kit() == "":
+		equip(false)
 
 func _ground_aim() -> Vector3:
 	var start: Vector3 = game.camera.project_ray_origin(game.mouse)

@@ -7,6 +7,7 @@ const HEIGHT := 628
 const CELL := 82
 const GAP := 12
 const PAGE := 20
+const DRAG_DISTANCE := 6.0
 const PANEL := Color("14191eed")
 const WHITE := Color("f5f5ef")
 const MUTED := Color("abb7c2")
@@ -34,6 +35,15 @@ var _menu := ""
 var _notice := ""
 var _error := false
 var _buttons := {}
+var _targets := {}
+var _selected := Rect2()
+var _safe_rect := Rect2()
+var _held := {}
+var _start := Vector2.ZERO
+var _dragging := false
+# Dense storage and screen order are independent. Empty cells can stay between items.
+var _positions := {}
+var _layout_rig := ""
 var _frame := StyleBoxFlat.new()
 var _textures := {}
 var _tip := {}
@@ -48,6 +58,7 @@ func _ready() -> void:
 			_textures[file.get_basename()] = load(ROOT + file)
 
 func open(target: Dictionary = {}) -> void:
+	_reset_input()
 	opened = true
 	_mouse = get_local_mouse_position()
 	loot = target
@@ -59,35 +70,147 @@ func open(target: Dictionary = {}) -> void:
 func close() -> void:
 	opened = false
 	loot = {}
-	_buttons.clear()
+	_reset_input()
 	queue_redraw()
 
+func _reset_input() -> void:
+	_held = {}
+	_dragging = false
+	_selected = Rect2()
+	_buttons.clear()
+	_targets.clear()
+
+func _target_at_mouse() -> Dictionary:
+	for rect: Rect2 in _targets:
+		if rect.has_point(_mouse):
+			return _targets[rect]
+	if _dragging and _safe_rect.has_point(_mouse):
+		return {"rect": _safe_rect, "source": inv.safe}
+	return {}
+
 func handle_input(event: InputEvent) -> void:
-	if event is InputEventMouse:
-		_mouse = event.position
-	if not opened or not event is InputEventMouseButton or not event.pressed:
+	if not opened or not event is InputEventMouse:
 		return
-	if event.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+	_mouse = event.position
+	if not _held.is_empty() and _held.item and _mouse.distance_to(_start) >= DRAG_DISTANCE:
+		_dragging = true
+	if not event is InputEventMouseButton or event.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 		return
-	for rect: Rect2 in _buttons:
-		if rect.has_point(event.position):
-			var action = _buttons[rect]
-			_buttons = {} # A transfer can replace the item under the cursor before the next draw.
-			if action is Array:
-				_click_item(action[0], action[1], event)
-			elif event.button_index == MOUSE_BUTTON_LEFT:
-				action.call()
-			game.sounds.click.play()
-			queue_redraw()
-			return
-	_menu = ""
 	queue_redraw()
+	var left: bool = event.button_index == MOUSE_BUTTON_LEFT
+	if not event.pressed:
+		if left and not _held.is_empty():
+			if _dragging:
+				_drop(_target_at_mouse())
+			elif _held.get("slot", "") in ["rig", "helmet", "vest"] and not game.village:
+				_menu = _held.slot
+				_reset_input()
+			_held = {}
+			_dragging = false
+		return
+	if not _held.is_empty():
+		return
+	_notice = ""
+	_selected = Rect2()
+	if left:
+		for rect: Rect2 in _buttons:
+			if rect.has_point(_mouse):
+				var action: Callable = _buttons[rect]
+				_reset_input()
+				action.call()
+				game.sounds.click.play()
+				return
+	if _menu:
+		_menu = ""
+		_reset_input()
+		return
+	var cell := _target_at_mouse()
+	if cell.is_empty():
+		return
+	_selected = cell.rect
+	game.sounds.click.play()
+	if not left or event.double_click or event.ctrl_pressed:
+		if cell.has("source") and cell.index >= 0:
+			_held = cell
+			_click_item(cell.source, cell.index, event)
+		elif left and cell.get("slot", "") in ["primary", "secondary"] and cell.item:
+			_select("weapon", cell.item.gun)
+	elif cell.item or cell.get("slot", "") in ["vest", "helmet"]:
+		_start = _mouse
+		_held = cell
+
+func _order(source: Array) -> Array:
+	var key := "pack" if is_same(source, inv.pack) else ("safe" if is_same(source, inv.safe) else "ammo")
+	# A recruit only sees as many slots as there are items left to withdraw.
+	if key == "safe" and source.size() > DB.RIGS[inv.rig].safe:
+		return range(source.size())
+	var cells: Array = _positions.get_or_add(key, [])
+	if cells.size() > source.size():
+		cells.resize(source.size())
+	var free := 0
+	while cells.size() < source.size():
+		while free in cells:
+			free += 1
+		cells.append(free)
+	return cells
+
+func _outside() -> bool:
+	var p := origin()
+	return not Rect2(p - Vector2(0, 62), Vector2(size.x - 2*p.x, HEIGHT + 120)).has_point(_mouse)
+
+func _drop(target: Dictionary) -> void:
+	if not _held.item or _held.rect == target.get("rect"):
+		return
+	var worn := _held.has("slot")
+	var ok := false
+	if target.is_empty():
+		if not _outside() or not Rect2(Vector2.ZERO, size).has_point(_mouse):
+			return
+		var ground := []
+		if worn:
+			if not inv.stow_item(_held.slot, ground, -1, true):
+				_result(false, inv.message)
+				return
+		else:
+			ground.append(_held.source.pop_at(_held.index))
+		game.field.drop_item(ground[0])
+		_result(true, "已丟下　" + DB.label(ground[0]))
+		return
+	if target.has("slot"):
+		if worn:
+			_result(false, "裝備位置不符")
+			return
+		ok = inv.equip_item(_held.source, _held.index, target.slot)
+	elif target.rect == _safe_rect:
+		# The lock and gold border accept a deposit without specifying a cell.
+		if worn:
+			ok = inv.stow_item(_held.slot, inv.safe, -1)
+		elif is_same(_held.source, inv.safe):
+			return
+		else:
+			ok = inv.take(_held.source, _held.index, true)
+	elif target.external:
+		_result(false, "請拖到背囊或裝備欄")
+		return
+	else:
+		if worn:
+			ok = inv.stow_item(_held.slot, target.source, target.index)
+		else:
+			ok = inv.move_item(_held.source, _held.index, target.source, target.index)
+		if ok and target.index == -1:
+			var cells := _order(target.source)
+			var same := not worn and is_same(_held.source, target.source)
+			cells[_held.index if same else cells.size()-1] = target.cell
+	_result(ok, inv.message)
 
 func _result(ok: bool, message: String) -> void:
 	_notice = message
 	_error = not ok
 	if ok:
+		if _held.has("source") and not _held.external and _held.source.size() < _held.count:
+			_held.order.remove_at(_held.index)
 		game.apply_loadout()
+	_reset_input()
 
 func _click_item(source: Array, index: int, event: InputEventMouseButton) -> void:
 	if index >= source.size():
@@ -101,24 +224,33 @@ func _click_item(source: Array, index: int, event: InputEventMouseButton) -> voi
 		return
 	var safe := is_same(source, inv.safe)
 	var ok: bool
-	if external or safe or right:
-		ok = inv.take(source, index, right and not safe)
+	var insure: bool = right or (not external and DB.ITEMS[source[index].id].kind == "loot")
+	if external or safe or insure:
+		ok = inv.take(source, index, insure and not safe)
 	else:
 		ok = inv.use(source, index)
 	_result(ok, inv.message)
 
-func _collect() -> void:
+func _collect(valuable_only := false) -> void:
 	var taken := 0
+	var found := false
 	for i in range(loot.items.size() - 1, -1, -1):
+		if valuable_only and not DB.ITEMS[loot.items[i].id].get("valuable", false):
+			continue
+		found = true
 		if inv.take(loot.items, i):
 			taken += 1
-	_result(taken > 0, "拾取 %d 組，餘下 %d 組" % [taken, loot.items.size()] if taken else "背囊已滿")
+		elif valuable_only:
+			break
+	var status := "背囊已滿" if found else "沒有值錢貨"
+	_result(taken > 0, "拾取 %d 組，餘下 %d 組" % [taken, loot.items.size()] if taken else status)
 
 func _recover() -> void:
 	var ok: bool = inv.recover(loot.items)
 	if ok:
 		loot.corpse = false
 		loot.title = "換下裝備"
+		_positions.clear()
 	_result(ok, inv.message)
 
 func _select(kind: String, choice) -> void:
@@ -134,7 +266,10 @@ func _select(kind: String, choice) -> void:
 	_result(true, "已切換裝備")
 
 func _repair() -> void:
+	var index: int = inv.pack.find_custom(func(item): return item.id == "armor_repair_kit")
 	var ok: bool = inv.repair()
+	if ok:
+		_positions.pack.remove_at(index)
 	_result(ok, inv.message)
 
 func _trial(fatal: bool) -> void:
@@ -211,26 +346,36 @@ func _vest(r: Rect2, tier: int, left: int) -> void:
 		_box(badge, Color("ea2534"), Color("ffada0"), 5)
 		_text(badge, "!", Color.WHITE, int(side * .87), HORIZONTAL_ALIGNMENT_CENTER, true)
 
-func _tactics(p: Vector2, side: int, gap: int) -> void:
-	for i in game.field.KITS.size():
-		var id: String = game.field.KITS[i]
-		var selected: bool = id == game.field.kit
+func _tactics(p: Vector2, side: int, gap: int) -> bool:
+	var current: String = game.field.kit if opened or game.field.equipped else game.field.ready_kit()
+	var start := p.x
+	for id in game.field.KITS:
 		var n: int = inv.stock[id]
-		var r := Rect2(p + Vector2(i * (side + gap), 0), Vector2.ONE * side)
+		if not opened and n == 0:
+			continue
+		var selected: bool = id == current
+		var r := Rect2(p, Vector2.ONE * side)
+		p.x += side + gap
 		var hover := opened and r.has_point(_mouse)
 		if opened:
+			_gear_target(r, id)
 			_cell(r, GREEN, hover)
 		else:
-			_box(r, Color("131a21e8"), Color("ffffff55"))
+			_box(r, Color("131a2159"), Color("ffffff6b"))
 		if selected:
 			draw_rect(r.grow(-1), Color(GOLD, .16 if game.field.equipped else .07))
 			draw_rect(r, GOLD, false, 2)
-		_icon(ICON[id], r.grow(-6), Color(Color.WHITE, 1.0 if n else .28))
-		_badge(Rect2(r.end - Vector2(28, 22), Vector2(26, 19)), "×%d" % n, WHITE if n else GREY)
+		_icon(ICON[id], r.grow(-6 if opened else -2), Color(Color.WHITE, 1.0 if n else .28))
+		if opened:
+			_badge(Rect2(r.end - Vector2(28, 22), Vector2(26, 19)), "×%d" % n, WHITE if n else GREY)
+		else:
+			_badge(Rect2(r.end - Vector2(19, 18), Vector2(17, 16)), str(n), WHITE if n else GREY, Color("10161bc9"), 14)
 		if selected:
-			_badge(Rect2(r.position + Vector2(-1, -1), Vector2(22, 21)), "E", Color("171a1e"), GOLD, 16)
+			var key := Vector2(22, 21) if opened else Vector2(15, 15)
+			_badge(Rect2(r.position - Vector2.ONE, key), "E", Color("171a1e"), GOLD, 16 if opened else 13)
 		if hover:
 			_hover(r, DB.item(id, n), "戰鬥時　Q 輪換　 E 拿出或收起")
+	return p.x > start
 
 func _weapon_card(r: Rect2, gun: int, battle: bool) -> void:
 	if gun < 0:
@@ -240,14 +385,11 @@ func _weapon_card(r: Rect2, gun: int, battle: bool) -> void:
 	var hover := not battle and r.has_point(_mouse)
 	var rounds: int = inv.ammo[gun]
 	var reserve: int = inv.reserve[gun]
-	if battle:
-		_box(r, Color("10171ee6"), Color("ffffff42"))
-	else:
+	if not battle:
 		_cell(r, GOLD if active else GREY, hover)
-		_buttons[r] = _select.bind("weapon", gun)
 		_text(Rect2(r.position, Vector2(38, r.size.y)), "01" if gun == inv.primary else "02", GOLD if active else GREY, 16, HORIZONTAL_ALIGNMENT_CENTER, true)
-	var grip := r.position.x + (12 if battle else 45)
-	var width := r.size.x - (126 if battle else 164)
+	var grip := r.position.x + (0 if battle else 45)
+	var width := r.size.x - (84 if battle else 164)
 	# Fit the taller pistol grip, magazine and bipod inside the gun card.
 	if DB.Guns.GUNS[gun].role in ["pistol", "smg", "lmg"]:
 		var fitted := minf(width, (r.size.y - 6) * 256.0 / 96.0)
@@ -255,33 +397,45 @@ func _weapon_card(r: Rect2, gun: int, battle: bool) -> void:
 		width = fitted
 	var cover := Rect2(grip, r.get_center().y - width * .1875, width, width * .375)
 	_icon(GUNS[gun], cover, Color(Color.WHITE, .5 if battle and game.field.equipped else 1))
-	_text(Rect2(r.end.x-115, r.position.y, 49, r.size.y), str(rounds), WHITE if rounds else GOLD,
-		36 if battle else 30, HORIZONTAL_ALIGNMENT_RIGHT, true)
-	_text(Rect2(r.end.x-60, r.position.y+2, 58, r.size.y), "/ %d" % reserve, MUTED, 20, HORIZONTAL_ALIGNMENT_LEFT, true)
-	if battle and game.reload_time > 0:
-		draw_rect(Rect2(r.position.x, r.end.y-4, r.size.x * (1-game.reload_time/DB.Guns.GUNS[gun].reload), 4), GOLD)
+	if battle:
+		_hud_number(Rect2(r.end.x-82, r.position.y, 36, r.size.y), str(rounds), 27, WHITE if rounds else GOLD)
+		_hud_number(Rect2(r.end.x-46, r.position.y+2, 46, r.size.y), "/ %d" % reserve, 17, Color("d9e2eb"))
+		if game.reload_time > 0:
+			draw_rect(Rect2(r.position.x, r.end.y-3, r.size.x * (1-game.reload_time/DB.Guns.GUNS[gun].reload), 3), GOLD)
+	else:
+		_text(Rect2(r.end.x-115, r.position.y, 49, r.size.y), str(rounds), WHITE if rounds else GOLD, 30, HORIZONTAL_ALIGNMENT_RIGHT, true)
+		_text(Rect2(r.end.x-60, r.position.y+2, 58, r.size.y), "/ %d" % reserve, MUTED, 20, HORIZONTAL_ALIGNMENT_LEFT, true)
 	if hover:
-		_hover(r, DB.weapon(gun, rounds, reserve), "左鍵　切換手持武器")
+		_hover(r, DB.weapon(gun, rounds, reserve), "雙擊切換武器　拖入背囊收起")
+
+func _hud_number(r: Rect2, title: String, px: int, ink := WHITE) -> void:
+	_text(Rect2(r.position + Vector2(0, 2), r.size), title, Color("0a1016e8"), px, HORIZONTAL_ALIGNMENT_CENTER, true)
+	_text(r, title, ink, px, HORIZONTAL_ALIGNMENT_CENTER, true)
+
+func hud_vest_rect() -> Rect2:
+	return Rect2(size - Vector2(94, 106), Vector2(70, 70))
 
 func _hud() -> void:
-	var bottom := size.y - 24
-	_weapon_card(Rect2(28, bottom-136, 284, 60), inv.weapon, true)
-	_tactics(Vector2(28, bottom-65), 65, 8)
-	var p := Vector2(size.x-282, bottom-136)
-	_box(Rect2(p, Vector2(254, 136)), Color("121920ea"), Color("ffffff55"), 6)
-	var armor := Rect2(p + Vector2(139, 5), Vector2(108, 108))
+	# Feather just the two corners, leaving the ground clear between them.
+	for side in [-1, 1]:
+		var edge := Vector2(size.x if side == -1 else 0, size.y)
+		draw_polygon(PackedVector2Array([edge, edge + Vector2(side * 408, 0), edge - Vector2(0, 218)]),
+			PackedColorArray([Color("0a111ac4"), Color.TRANSPARENT, Color.TRANSPARENT]))
+	var bottom := size.y - 18
+	var has_kits := _tactics(Vector2(22, bottom-44), 44, 6)
+	_weapon_card(Rect2(22, bottom-(88 if has_kits else 39), 194, 39), inv.weapon, true)
+	var armor := hud_vest_rect()
 	_vest(armor, inv.vest, inv.layers)
 	if inv.vest:
-		_layers(Rect2(p + Vector2(141, 119), Vector2(64, 6)), inv.vest, inv.layers)
-		_text(Rect2(p + Vector2(207, 110), Vector2(40, 23)), "%d/%d" % [inv.layers, DB.VESTS[inv.vest].max_layers], WHITE, 18, HORIZONTAL_ALIGNMENT_CENTER, true)
-	draw_line(p + Vector2(132, 14), p + Vector2(132, 122), Color("ffffff27"))
-	draw_line(p + Vector2(11, 81), p + Vector2(119, 81), Color("ffffff27"))
-	_icon(DB.HELMETS[inv.helmet].id, _square(p + Vector2(51, 41), 72))
+		_layers(Rect2(armor.position.x, bottom-11, 43, 5), inv.vest, inv.layers)
+		_hud_number(Rect2(armor.end.x-26, bottom-18, 30, 18), "%d/%d" % [inv.layers, DB.VESTS[inv.vest].max_layers], 15)
+	var x := size.x - 191
+	_icon(DB.HELMETS[inv.helmet].id, Rect2(x, bottom-88, 54, 54))
 	if inv.helmet:
-		_text(Rect2(p + Vector2(83, 26), Vector2(42, 30)), "Lv%d" % inv.helmet, WHITE, 17, HORIZONTAL_ALIGNMENT_CENTER, true)
-	_icon("ui_backpack", _square(p + Vector2(27, 107), 35))
-	_text(Rect2(p + Vector2(45, 87), Vector2(49, 40)), "%d/%d" % [inv.pack.size(), DB.RIGS[inv.rig].slots], WHITE, 19, HORIZONTAL_ALIGNMENT_CENTER, true)
-	_badge(Rect2(p + Vector2(99, 96), Vector2(21, 23)), "I", WHITE, Color("4c5966"), 16)
+		_hud_number(Rect2(x+54, bottom-73, 31, 24), "Lv%d" % inv.helmet, 15)
+	_icon("ui_backpack", Rect2(x, bottom-27, 27, 27))
+	_hud_number(Rect2(x+26, bottom-27, 43, 27), "%d/%d" % [inv.pack.size(), DB.RIGS[inv.rig].slots], 16)
+	_badge(Rect2(x+70, bottom-23, 16, 18), "I", WHITE, Color("50637399"), 14)
 
 func _tier(id: String) -> int:
 	return int(id.right(1)) if id.right(1).is_valid_int() else 0
@@ -356,16 +510,22 @@ func _tooltip() -> void:
 	draw_line(pos + Vector2(16, 126), pos + Vector2(306, 126), Color("46505a"))
 	_text(Rect2(pos + Vector2(17, 130), Vector2(290, 40)), _tip.hint, MUTED, 15, HORIZONTAL_ALIGNMENT_LEFT)
 
-func _slot(r: Rect2, source: Array, i: int) -> void:
+func _slot(r: Rect2, source: Array, cell: int) -> void:
 	var safe := is_same(source, inv.safe)
+	var external := not loot.is_empty() and is_same(source, loot.items)
+	var order := [] if external else _order(source)
+	var i := cell if external else order.find(cell)
 	if i >= source.size():
+		i = -1
+	_targets[r] = {"rect": r, "source": source, "index": i, "cell": cell, "order": order,
+		"external": external, "count": source.size(), "item": source[i] if i >= 0 else {}}
+	if i < 0:
 		_empty(r, GOLD if safe else GREY)
 		return
 	var item: Dictionary = source[i]
 	var data: Dictionary = DB.ITEMS[item.id]
 	var tier := _tier(item.id)
 	var hover := r.has_point(_mouse)
-	_buttons[r] = [source, i]
 	_cell(r, _rarity(item), hover)
 	var number := ""
 	if data.kind == "vest":
@@ -387,15 +547,15 @@ func _slot(r: Rect2, source: Array, i: int) -> void:
 		var w := 55 if number.length() > 3 else 34
 		_badge(Rect2(r.end - Vector2(w+2, 23), Vector2(w, 19)), number, GOLD if data.kind == "loot" else WHITE)
 	if hover:
-		var hint := "左鍵 裝備　 右鍵 存入保險箱"
+		var hint := "拖曳或雙擊裝備　右鍵存入保險箱"
 		if safe:
-			hint = "左鍵 / 右鍵　取回物品"
-		elif not loot.is_empty() and is_same(source, loot.items):
-			hint = "左鍵 拾取　 右鍵 存入保險箱"
+			hint = "拖曳、雙擊或右鍵取回"
+		elif external:
+			hint = "拖曳或雙擊拾取　右鍵存入保險箱"
 		elif data.kind == "loot":
-			hint = "右鍵 存入保險箱　 Shift + 右鍵 丟棄"
+			hint = "雙擊或右鍵存入保險箱　拖出丟棄"
 		elif data.kind in ["repair", "ammo", "kit"]:
-			hint = "左鍵 使用　 右鍵 存入保險箱"
+			hint = "拖曳或雙擊使用　右鍵存入保險箱"
 		_hover(r, item, hint)
 
 func _panel(x: float, y: float, title: String, subtitle: String, glyph := "") -> void:
@@ -416,22 +576,26 @@ func _panel(x: float, y: float, title: String, subtitle: String, glyph := "") ->
 	_text(Rect2(tx, y+1, w+3, 52), title, WHITE, 25, HORIZONTAL_ALIGNMENT_LEFT, true)
 	_text(Rect2(tx+w+12, y+2, 160, 52), subtitle, MUTED, 17, HORIZONTAL_ALIGNMENT_LEFT)
 
+func _gear_target(r: Rect2, slot: String) -> void:
+	_targets[r] = {"rect": r, "slot": slot, "item": inv.worn_item(slot)}
+
 func _picker(r: Rect2, item: Dictionary) -> void:
 	var kind: String = DB.ITEMS[item.id].kind
+	_gear_target(r, kind)
 	var hover := r.has_point(_mouse) and _menu == ""
 	_cell(r, _rarity(item), hover)
 	if not game.village:
-		_buttons[r] = func(): _menu = kind
 		if kind == "rig":
 			_badge(Rect2(r.end.x-63, r.position.y+10, 52, 24), "切換", WHITE, Color("485562"), 14)
 		else:
 			var p := Vector2(r.end.x-17, r.position.y+16)
 			draw_polyline(PackedVector2Array([p-Vector2(5, 2), p+Vector2(0, 3), p+Vector2(5, -2)]), MUTED, 2, true)
 	if hover:
-		_hover(r, item, "已穿戴" if game.village else "左鍵　切換裝備")
+		_hover(r, item, "拖入同類裝備替換" if game.village else "點擊展開試裝選單　拖入裝備替換")
 
 func _options(x: float, y: float) -> void:
 	_buttons.clear()
+	_targets.clear()
 	var choices: Array = DB.RIGS.values() if _menu == "rig" else (DB.VESTS if _menu == "vest" else DB.HELMETS)
 	var top := y + (114 if _menu == "rig" else 251)
 	draw_rect(Rect2(Vector2.ZERO, size), Color("04070b66"))
@@ -466,6 +630,7 @@ func _equipment(x: float, y: float) -> void:
 	_text(Rect2(x+87, y+87, 205, 26), rig.name, WHITE, 18, HORIZONTAL_ALIGNMENT_LEFT)
 	for i in 2:
 		var r := Rect2(x, y + (125+i*62 if combat else 140+i*70), 364, 55 if combat else 61)
+		_gear_target(r, "primary" if i == 0 else "secondary")
 		_weapon_card(r, inv.primary if i == 0 else inv.secondary, false)
 	var plate := Rect2(x, y + (249 if combat else 280), 218, 88 if combat else 106)
 	var helmet := Rect2(plate.position + Vector2(228, 0), Vector2(136, plate.size.y))
@@ -495,7 +660,8 @@ func _equipment(x: float, y: float) -> void:
 	_tactics(Vector2(x, y + (424 if combat else 418)), CELL, GAP)
 	var count: int = inv.safe.size()
 	var capacity: int = rig.safe
-	_box(Rect2(x, y+514, 364, 100), Color("282720"), GOLD, 4)
+	_safe_rect = Rect2(x, y+514, 364, 100)
+	_box(_safe_rect, Color("282720"), GOLD, 4)
 	_icon("ui_lock", Rect2(x+13, y+530, 27, 27))
 	_text(Rect2(x+44, y+529, 61, 30), "保險箱", GOLD, 16, HORIZONTAL_ALIGNMENT_LEFT)
 	var status := "只可取回" if count > capacity else ("%d / %d" % [count, capacity] if capacity else "未開放")
@@ -522,7 +688,7 @@ func _pack(x: float, y: float) -> void:
 		_button(Rect2(x+312, y+576, 72, 27), "試陣亡", _trial.bind(true), MUTED, true)
 
 func restore_rect() -> Rect2:
-	return Rect2(origin() + Vector2(2*STEP+196, 568), Vector2(188, 43))
+	return Rect2(origin() + Vector2(2*STEP+251, 568), Vector2(133, 43))
 
 func _loot_icon() -> String:
 	if loot.crate:
@@ -547,7 +713,9 @@ func _target(x: float, y: float) -> void:
 	if corpse and pages == 1:
 		var hint := "逐件拾取後，無法一鍵換回全裝" if intact else "裝備袋已拆開，請逐件拾取"
 		_text(Rect2(x+20, y+534, 364, 30), hint, GOLD, 15)
-	_button(Rect2(x+20, y+568, 164 if intact else 364, 43), "全部拾取" if count else "已搜清",
+	_button(Rect2(x+20, y+568, 117 if intact else 176, 43), "只拾值錢貨",
+		_collect.bind(true) if count else null, WHITE if count else GREY)
+	_button(Rect2(x+(145 if intact else 208), y+568, 98 if intact else 176, 43), "全部拾取" if count else "已搜清",
 		_collect if count else null, WHITE if intact else (GOLD if count else GREY))
 	if intact:
 		_button(restore_rect(), "一鍵換回全裝", _recover, GOLD)
@@ -571,8 +739,10 @@ func _bar(x: float, y: float, width: float) -> void:
 		_text(Rect2(left+21, y-62, 44, 50), "RP" if i else "EXP", ink, 16, HORIZONTAL_ALIGNMENT_LEFT, true)
 		_text(Rect2(left+63, y-62, 78, 50), str(game.field.rp if i else game.field.exp), ink, 24, HORIZONTAL_ALIGNMENT_LEFT, true)
 	_box(Rect2(x, y+HEIGHT+12, width, 46), PANEL, Color("71808d99"), 5)
-	var tip := "左鍵　拾取 / 使用 / 裝備　　 右鍵　保險箱　　 Shift + 右鍵　丟棄"
-	if _notice:
+	var tip := "拖曳移動　拖出丟棄　雙擊 / Ctrl + 左鍵快轉或使用　右鍵保險箱"
+	if _dragging:
+		tip = "鬆手丟棄" if _outside() else "拖到背囊、保險箱或裝備格　放回原位取消"
+	elif _notice:
 		tip = _notice
 	_text(Rect2(x+20, y+HEIGHT+12, width-223, 46), tip, RED if _notice and _error else WHITE, 16, HORIZONTAL_ALIGNMENT_LEFT)
 	_text(Rect2(x+width-186, y+HEIGHT+12, 166, 46), "I  /  F  /  Esc　關閉", MUTED, 16, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -588,7 +758,11 @@ func _draw() -> void:
 		_hud()
 		return
 	_buttons.clear()
+	_targets.clear()
 	_tip.clear()
+	if _layout_rig != inv.rig:
+		_layout_rig = inv.rig
+		_positions.clear()
 	draw_rect(Rect2(Vector2.ZERO, size), Color("050b14a3"))
 	var p := origin()
 	_bar(p.x, p.y, size.x - 2*p.x)
@@ -598,5 +772,17 @@ func _draw() -> void:
 		_target(p.x+STEP*2, p.y)
 	if _menu != "":
 		_options(p.x, p.y)
+		return
+	if _selected.has_area():
+		draw_rect(_selected.grow(2), GOLD, false, 2)
+	if _dragging and _held.item:
+		var target := _target_at_mouse()
+		if target:
+			var blocked: bool = target.get("external", false) or (is_same(target.get("source"), inv.safe) and not DB.allowed(_held.item))
+			draw_rect(target.rect, RED if blocked else GOLD, false, 3)
+		var span := Vector2(128, 48) if _held.item.id == "weapon" else Vector2(68, 68)
+		var ghost := Rect2(_mouse - span / 2, span)
+		_icon(_art(_held.item), Rect2(ghost.position + Vector2(3, 5), span), Color("00000077"))
+		_icon(_art(_held.item), ghost, Color("ffffffc7"))
 	elif not _tip.is_empty():
 		_tooltip()

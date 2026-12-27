@@ -36,6 +36,7 @@ var _reports := {} # (spotter ID, target ID) -> seconds left, zero while shared
 var _warning_until: Dictionary[int, float] = {} # First shot at the player per shooter, on the match countdown.
 var peek_rounds := 0
 var strength := [0, 0]
+var inside := [0, 0] # Ready attackers and defenders in the capture circle.
 var _next_decision := 0.0
 var _first := 0
 
@@ -603,7 +604,7 @@ func _suppress(side: int, start: Vector3, end: Vector3, weapon := 0) -> void:
 			u.suppress(start, amount)
 
 func _score(dt: float) -> void:
-	var inside := [0, 0]
+	inside.fill(0)
 	strength = [0, 0]
 	for u in fighters:
 		if u.condition == "ready":

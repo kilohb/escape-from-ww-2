@@ -13,6 +13,7 @@ var stock := {"medkit": 3, "grenade": 2, "flash": 2, "smoke": 2}
 var primary := 0
 var secondary := 6
 var weapon := 0
+var weapon_revision := 0
 var looted_primary := false
 var ammo: Array[int] = []
 var reserve: Array[int] = []
@@ -102,24 +103,25 @@ func change_rig(id: String) -> bool:
 	message = "已換上 " + DB.RIGS[id].name
 	return true
 
-func take(source: Array, index: int, to_safe := false) -> bool:
-	if index < 0 or index >= source.size():
-		return false
-	var entry: Dictionary = source[index].duplicate()
-	if entry.id not in DB.ITEMS or entry.count <= 0:
-		return false
+static func _unpack(item: Dictionary) -> Dictionary:
+	var entry := item.duplicate()
 	entry.erase("slot")
 	entry.erase("size_before")
 	entry.erase("active")
+	return entry
+
+func take(source: Array, index: int, to_safe := false) -> bool:
+	if index < 0 or index >= source.size():
+		return false
+	var entry := _unpack(source[index])
+	if entry.id not in DB.ITEMS or entry.count <= 0:
+		return false
 	if to_safe:
-		if not DB.allowed(entry):
-			message = "武器與護甲不可放入保險箱"
+		if not _accepts(safe, entry):
 			return false
-		# A free respawn keeps previous insurance as withdrawal-only.
-		var capacity: int = DB.RIGS[rig].safe
 		var insured := safe.duplicate(true)
-		if not is_same(source, safe) and insured.size() <= capacity:
-			_fill(insured, capacity, entry)
+		if not is_same(source, safe):
+			_fill(insured, _capacity(safe), entry)
 		if entry.count:
 			message = "保險箱已滿"
 			return false
@@ -135,13 +137,152 @@ func take(source: Array, index: int, to_safe := false) -> bool:
 	message = ("已存入保險箱　" if to_safe else "已收取　") + DB.label(source.pop_at(index))
 	return true
 
+func _capacity(target: Array) -> int:
+	var layout: Dictionary = DB.RIGS[rig]
+	if is_same(target, pack):
+		return layout.slots
+	if is_same(target, safe):
+		return layout.safe
+	if is_same(target, ammo_slots):
+		return layout.ammo
+	return -1
+
+func _accepts(target: Array, item: Dictionary) -> bool:
+	if is_same(target, safe):
+		if not DB.allowed(item):
+			message = "武器與護甲不可放入保險箱"
+			return false
+		# A free respawn keeps previous insurance as withdrawal-only.
+		if target.size() > _capacity(safe):
+			message = "現有保險格只可取出"
+			return false
+	if is_same(target, ammo_slots) and DB.ITEMS[item.id].kind != "ammo":
+		message = "彈藥專格只可放入彈藥"
+		return false
+	return true
+
+# A partial stack can leave the original number of entries in a personal bag.
+# Break its recovery seal even in that case.
+static func _spend(source: Array, index: int, amount: int) -> void:
+	if source[index].count == amount:
+		source.remove_at(index)
+	else:
+		source[index].count -= amount
+		source[0].erase("size_before")
+
+# Indices are dense. -1 means an empty visual cell, positioned by the UI.
+func move_item(source: Array, index: int, target: Array, dest: int) -> bool:
+	message = "無法放到這一格"
+	if index < 0 or index >= source.size() or dest < -1 or dest >= target.size() or _capacity(target) < 0:
+		return false
+	var entry: Dictionary = source[index]
+	if not _accepts(target, entry):
+		return false
+	var same := is_same(source, target)
+	if same and (dest == index or dest == -1):
+		message = "已移動物品"
+		return true
+	var limit: int = DB.ITEMS[entry.id].get("stack", 1)
+	if dest == -1:
+		if target.size() >= _capacity(target):
+			message = "保險箱已滿" if is_same(target, safe) else "沒有空格"
+			return false
+		var part := _unpack(entry)
+		part.count = mini(limit, entry.count)
+		target.append(part)
+		_spend(source, index, part.count)
+	else:
+		var other: Dictionary = target[dest]
+		var room: int = limit - other.count
+		if entry.id == other.id and room > 0:
+			var amount := mini(room, entry.count)
+			other.count += amount
+			_spend(source, index, amount)
+		else:
+			# Only personal storage can receive the item displaced by a swap.
+			if _capacity(source) < 0 or not _accepts(source, other):
+				return false
+			source[index] = other
+			target[dest] = entry
+	message = "已存入保險箱" if is_same(target, safe) else "已移動物品"
+	return true
+
+func worn_item(slot: String) -> Dictionary:
+	match slot:
+		"primary", "secondary":
+			var gun: int = get(slot)
+			if gun >= 0:
+				return DB.weapon(gun, ammo[gun], reserve[gun])
+		"vest":
+			if vest:
+				return _worn_vest()
+		"helmet":
+			if helmet:
+				return DB.item(DB.HELMETS[helmet].id)
+		"rig":
+			return DB.item(rig)
+		_:
+			if stock.get(slot, 0) > 0:
+				return DB.item(slot, stock[slot])
+	return {}
+
+func stow_item(slot: String, target: Array, dest: int, discard := false) -> bool:
+	message = "無法收起裝備"
+	var item := worn_item(slot)
+	if item.is_empty() or (discard and (_capacity(target) >= 0 or not target.is_empty())):
+		return false
+	if not discard:
+		if _capacity(target) < 0 or not _accepts(target, item):
+			return false
+		if dest >= 0 and dest < target.size() and slot not in stock:
+			if DB.ITEMS[target[dest].id].kind == DB.ITEMS[item.id].kind:
+				return equip_item(target, dest, slot)
+			message = "請選擇空格或同類裝備"
+			return false
+	if slot == "rig" or (item.id == "weapon" and (primary < 0 or secondary < 0)):
+		message = "須保留模板及至少一把武器"
+		return false
+	var pending := [item]
+	if discard:
+		target.append(item)
+	elif not move_item(pending, 0, target, dest):
+		return false
+	match slot:
+		"primary", "secondary":
+			set(slot, -1)
+			if slot == "primary":
+				looted_primary = false
+			ammo[item.gun] = 0
+			reserve[item.gun] = 0
+			if weapon == item.gun:
+				weapon = maxi(primary, secondary)
+				weapon_revision += 1
+		"vest": set_vest(0)
+		"helmet": helmet = 0
+		_: stock[slot] = 0 if discard or pending.is_empty() else item.count
+	message = "已丟下裝備" if discard else "已收起裝備"
+	return true
+
 func use(source: Array, index: int) -> bool:
 	if not (is_same(source, pack) or is_same(source, ammo_slots)) or index < 0 or index >= source.size():
 		return false
+	return equip_item(source, index, _slot_for(source[index]))
+
+func _slot_for(item: Dictionary) -> String:
+	var kind: String = DB.ITEMS[item.id].kind
+	match kind:
+		"weapon": return "secondary" if DB.Guns.GUNS[item.gun].role == "pistol" else "primary"
+		"ammo": return "primary" if weapon == primary else "secondary"
+		"repair": return "vest"
+		"kit": return item.id
+	return kind
+
+func equip_item(source: Array, index: int, slot: String) -> bool:
+	message = "裝備位置不符"
+	if index < 0 or index >= source.size() or slot != _slot_for(source[index]):
+		return false
 	var entry: Dictionary = source[index]
 	var data: Dictionary = DB.ITEMS[entry.id]
-	var old := {}
-	message = "已裝備　" + data.name
 	match data.kind:
 		"repair":
 			var added := mini(2, DB.VESTS[vest].max_layers - layers)
@@ -149,36 +290,9 @@ func use(source: Array, index: int) -> bool:
 				message = "防彈衣無需修補" if vest else "未穿防彈衣"
 				return false
 			layers += added
+			source.remove_at(index)
 			message = "已修補防彈衣 +%d" % added
-		"vest":
-			if vest:
-				old = _worn_vest()
-			set_vest(data.tier, entry.layers)
-		"helmet":
-			if helmet:
-				old = DB.item(DB.HELMETS[helmet].id)
-			helmet = data.tier
-		"rig":
-			source[index] = DB.item(rig)
-			if change_rig(entry.id):
-				return true
-			source[index] = entry
-			return false
-		"weapon":
-			var pistol: bool = DB.Guns.GUNS[entry.gun].role == "pistol"
-			var previous := secondary if pistol else primary
-			if previous >= 0:
-				old = DB.weapon(previous, ammo[previous], reserve[previous])
-				ammo[previous] = 0
-				reserve[previous] = 0
-			if pistol:
-				secondary = entry.gun
-			else:
-				primary = entry.gun
-				looted_primary = true
-			weapon = entry.gun
-			ammo[weapon] = entry.ammo
-			reserve[weapon] = entry.reserve
+			return true
 		"kit", "ammo":
 			var rounds: bool = data.kind == "ammo"
 			var room: int = DB.Guns.GUNS[weapon].reserve - reserve[weapon] if rounds else data.stack - stock[entry.id]
@@ -190,17 +304,49 @@ func use(source: Array, index: int) -> bool:
 				reserve[weapon] += added
 			else:
 				stock[entry.id] += added
-			entry.count -= added
+			_spend(source, index, added)
 			message = "%s +%d" % [data.name, added]
-			if entry.count > 0:
-				return true
-		_:
+			return true
+		"loot", "deploy":
 			message = DB.label(entry)
 			return false
-	if old.is_empty():
+
+	# Keep replaced equipment in the player's pack, never in a loot container.
+	# A new rig may itself provide the extra space for the old one.
+	var old := worn_item(slot)
+	var from_pack := is_same(source, pack)
+	if not old.is_empty():
+		if from_pack:
+			pack[index] = old
+		elif slot == "rig" or pack.size() < DB.RIGS[rig].slots:
+			pack.append(old)
+		else:
+			message = "背囊已滿，無法收起原有裝備"
+			return false
+	match slot:
+		"vest": set_vest(data.tier, entry.layers)
+		"helmet": helmet = data.tier
+		"rig":
+			if not change_rig(entry.id):
+				if from_pack:
+					pack[index] = entry
+				else:
+					pack.pop_back()
+				return false
+		"primary", "secondary":
+			if not old.is_empty():
+				ammo[old.gun] = 0
+				reserve[old.gun] = 0
+			set(slot, entry.gun)
+			if slot == "primary":
+				looted_primary = true
+			weapon = entry.gun
+			weapon_revision += 1
+			ammo[weapon] = entry.ammo
+			reserve[weapon] = entry.reserve
+	if not from_pack or old.is_empty():
 		source.remove_at(index)
-	else:
-		source[index] = old
+	message = "已裝備　" + data.name
 	return true
 
 func _worn_vest() -> Dictionary:
@@ -248,6 +394,7 @@ func _clear_gear() -> void:
 	reserve.fill(0)
 	for id in stock:
 		stock[id] = 0
+	primary = -1
 	secondary = -1
 	looted_primary = false
 	set_vest(0)
@@ -270,6 +417,7 @@ func recover(items: Array) -> bool:
 	_clear_gear()
 	rig = items[0].id
 	weapon = items[0].active
+	weapon_revision += 1
 	for entry in items.slice(1):
 		match entry.get("slot", ""):
 			"primary", "secondary":

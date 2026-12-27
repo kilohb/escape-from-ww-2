@@ -29,12 +29,12 @@ static var ITEMS := {
 	"grenade": {"name": "破片彈", "kind": "kit", "stack": 2, "safe_pocket_allowed": true},
 	"flash": {"name": "閃光彈", "kind": "kit", "stack": 2, "safe_pocket_allowed": true},
 	"smoke": {"name": "煙霧彈", "kind": "kit", "stack": 2, "safe_pocket_allowed": true},
-	"armor_repair_kit": {"name": "防彈修補包", "kind": "repair", "safe_pocket_allowed": true},
-	"officer_watch": {"name": "軍官懷錶", "kind": "loot", "rp": 180, "safe_pocket_allowed": true},
-	"secret_files": {"name": "機密檔案", "kind": "loot", "rp": 250, "safe_pocket_allowed": true},
-	"codebook": {"name": "密碼本", "kind": "loot", "rp": 320, "safe_pocket_allowed": true},
-	"ruby_medal": {"name": "紅寶石勳章", "kind": "loot", "rp": 500, "safe_pocket_allowed": true},
-	"radio_parts": {"name": "電台零件", "kind": "loot", "rp": 140, "safe_pocket_allowed": true},
+	"armor_repair_kit": {"name": "防彈修補包", "kind": "repair", "valuable": true, "safe_pocket_allowed": true},
+	"officer_watch": {"name": "軍官懷錶", "kind": "loot", "rp": 180, "valuable": true, "safe_pocket_allowed": true},
+	"secret_files": {"name": "機密檔案", "kind": "loot", "rp": 250, "valuable": true, "safe_pocket_allowed": true},
+	"codebook": {"name": "密碼本", "kind": "loot", "rp": 320, "valuable": true, "safe_pocket_allowed": true},
+	"ruby_medal": {"name": "紅寶石勳章", "kind": "loot", "rp": 500, "valuable": true, "safe_pocket_allowed": true},
+	"radio_parts": {"name": "電台零件", "kind": "loot", "rp": 140, "valuable": true, "safe_pocket_allowed": true},
 }
 
 static func _static_init() -> void:
