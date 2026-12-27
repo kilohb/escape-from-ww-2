@@ -15,6 +15,9 @@ func run() -> void:
 	await frames(5)
 	f = game.field
 	# Keep gait timing independent of sentries (rendering a preview costs frames).
+	# Isolate gun weight so the P08 still walks above the dive threshold.
+	f.me.inventory.set_vest(0)
+	game.apply_loadout()
 	game.player.position = Vector3(-5,0,-38)
 	await frames(40)
 	aim_screen(root.get_visible_rect().size * Vector2(0.68,0.6))

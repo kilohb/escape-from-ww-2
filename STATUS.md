@@ -1,8 +1,8 @@
 # Escape from WW2｜STATUS（Goal · Todo · Done）
 
-**2026-12-27 更新　·　[v0.2-alpha](https://github.com/kilohb/escape-from-ww-2/releases/tag/v0.2-alpha) 已發佈（`cc2acb1`）。`main 4ce8594`，Alpha 03A-R 未提交，待 Neon 審計　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
+**2026-12-27 更新　·　[v0.2-alpha](https://github.com/kilohb/escape-from-ww-2/releases/tag/v0.2-alpha) 已發佈（`cc2acb1`）。`main` 已合併 Alpha 03A-R 三圖＋[潮門海關](campaign/Play%20Tidegate%205v5.cmd)＋Alpha 03B-1 裝備 UI　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
 
-[啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[操作與快速上手](README.md)　·　[長期玩法規則](design/Direction.md)　·　[武器研究與 TTFH](design/WeaponStudy.md)　·　[AI 研究](design/AiStudy.md)　·　[槍械對齊](design/WeaponAlignment.md)　·　[資源短名單](design/Assets.md)　·　[AI 接手規則](AGENTS.md)
+[啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[操作與快速上手](README.md)　·　[長期玩法規則](design/Direction.md)　·　[裝備與搜刮](design/LoadoutAndLoot.md)　·　[AI 研究](design/AiStudy.md)　·　[槍械對齊](design/WeaponAlignment.md)　·　[資源短名單](design/Assets.md)　·　[AI 接手規則](AGENTS.md)
 
 ## GOAL（大方向與當前階段）
 單機二戰斜俯視 3D 陸戰（Godot 4.7.2 / GDScript，參考版＋Tarkov＋Battlefield）：玩家由無甲新兵打起，歷經 1–3 小時村莊爭奪、搜刮撤離、買裝升級到指揮小隊與坦克。
@@ -12,12 +12,12 @@
 - **三大陣營**：Axis / Allies / Comintern（基礎槍陣營專屬，稀有槍靠 Loot Box 抽中解鎖，簡化 5 種通用彈藥）。
 
 ## TODO（優先順序）
-- [ ] **Neon 審計**　實走三圖，核對橋頭三路、灘頭壕溝、電車線、市場後巷、設施防線與切頂，另留意 Alpha 02 玩家近投同 AI 避投。今次冇重新發佈。
-- [ ] **人手試玩 15 分鐘**　攻守各落場，試 40–55 米反向微調同鎖鏡、沙包前投彈、近身閃光、M 靜音同配樂音量。
-- [ ] 友傷扣經驗／軍費留待 Alpha 03 設計。多據點同 50–100 人分批射線／碰撞更新、統一 Loadout、右鍵小隊陣型、對稱圖攻守平衡。
-- [ ] **背囊負重**（GLoot）→ **軍箱與屍體搜刮** → **共用倉庫、撤離、賣貨與 Loot Box** → 載具與設施。
+- [ ] **P0+P1 戰鬥與武器規則**：修外圈穿甲／霰彈單發結算、5 種通用彈藥、4 格重甲試用、新槍／火瓶／CS2 炸煙。
+- [ ] **大地圖 AI 班級＋可互動工事**：抽離 MG 巢／迫擊炮 `emplacements[]` 掛鉤與 AI 操控；波蘭兩據點 5 人班實戰。
+- [ ] **Alpha 03B 後續**：共用倉庫、商店、撤離結算、Loot Box 抽獎、Tactical/Recon/Mobility Augment 與載具。
 
 ## DONE（只留最近 2 個版本）
+- **Alpha 03B-1＋Step A 裝備與 UI**（[規格](design/LoadoutAndLoot.md)）純 GDScript 背囊（7 模板＋獨立防彈衣／頭盔＋安全口袋＋執屍復原）、40 張原創圖示、精簡戰鬥 HUD、村戰佔點條、6px 拖放、`[只拾值錢貨]`。無畫面 189/189、D3D12 211/211、`--demo` 81/81。
 - **[潮門海關 5v5](campaign/Play%20Tidegate%205v5.cmd)**　獨立開發圖 88 × 60 m。[實機路線](.godot/quay/routes.png)　G 查路，Z 叫 A 軍港，C 叫 B 水閘，任一圈連續佔優 15 秒勝。P 探圖試雙梯台及單層切頂暗渠。攻方指揮官出生至 A 長／短 80.9／70.7 m，B 長／短 74.1／70.4 m。守方兩點各兩人，中路一人機動。無畫面 131/131，D3D12 1366×768 目檢。兩場指定主攻由攻方勝出，仍待真人平衡試玩。單機，AI 行地面。
 ### [Alpha 03A-R 戰役預覽](campaign/Play%20Campaign%20Preview.cmd) · [規格 §6–7](design/CampaignMaps.md)
 - Tab 開關地圖桌，點地名、路段、下水點或橋頭飛覽。F 切換實走，右拖轉視角，Home 重設，C 顯示或隱藏每 2 m 坡紋。游標讀高差或湖水深度，地圖桌按角色現時高度量度。Ctrl 蹲低，E 爆破，R 接管，T 賣情報或突襲。

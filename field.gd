@@ -3,11 +3,17 @@ extends Node3D
 const Soldier := preload("res://field_unit.gd")
 const Climb := preload("res://field_climb.gd")
 const Throw := preload("res://field_throw.gd")
+const LootTable := preload("res://loadout/loot_table.gd")
+const Gear := preload("res://field_gear.gd")
 const KITS := ["medkit", "grenade", "flash", "smoke"]
 const HIT_MASK := Soldier.NPC | Soldier.PRONE
 const AID_RADIUS := 2.2
 const NEAR_SIGHT := 3.8
+const RACK := Vector3(2.5, 0, 8.6)
 var game
+var loot: Array[Dictionary] = []
+var loot_rng := RandomNumberGenerator.new()
+var spawn_point: Vector3
 var level := 1
 var difficulty := 1
 var me: Soldier
@@ -103,6 +109,145 @@ func _on_death(unit: Soldier) -> void:
 		exp += 100
 		say("擊殺   +100 EXP")
 
+func start_loadout() -> void:
+	spawn_point = game.player.position
+	me.equip_inventory(me.vest)
+	me.died.connect(_leave_bag)
+	for unit in units:
+		if unit.team == "enemy":
+			unit.died.connect(_enemy_bag.bind(unit, unit.vest), CONNECT_ONE_SHOT)
+	var inv := me.inventory
+	inv.ammo = game.ammo
+	inv.reserve = game.reserve
+	inv.stock = stock
+	inv.weapon = game.weapon
+	if game.weapon != inv.secondary:
+		inv.primary = game.weapon
+	if not game.village:
+		_equipment_rack()
+		for tier in [2, 3]:
+			var items := LootTable.crate(tier, loot_rng)
+			if tier == 2:
+				items.append(LootTable.DB.item("armor_repair_kit"))
+			_place_loot(game.SPAWN + Vector3(-1.45 if tier == 2 else 3.5, 0, 1.2),
+				"T%d 軍箱" % tier, items, true)
+
+func _equipment_rack() -> void:
+	var timber := Color("805533")
+	for side in [-1, 1]:
+		var foot: Vector3 = RACK + Vector3.RIGHT * side * 1.15
+		Gear._box(self, foot + Vector3.UP * 0.82, Vector3(0.12, 1.64, 0.13), timber)
+		Gear._box(self, foot + Vector3.UP * 0.07, Vector3(0.20, 0.14, 0.91), timber)
+	Gear._box(self, RACK + Vector3.UP * 1.55, Vector3(2.5, 0.13, 0.16), timber)
+	for i in 3:
+		var at := RACK + Vector3((i-1) * 0.73, 1.0, 0.08)
+		var tint := Color("36433a").lightened(i * 0.12)
+		Gear._box(self, at, Vector3(0.57, 0.70, 0.30), tint)
+		for side in [-1, 1]:
+			Gear._box(self, at + Vector3(side * 0.18, 0.46, 0), Vector3(0.12, 0.36, 0.22), tint)
+		Gear._box(self, at + Vector3(0, 0, 0.16), Vector3(0.31, 0.10, 0.03), Color("ffcb61"))
+
+func at_rack() -> bool:
+	return not game.village and game.player.position.distance_to(RACK) <= 2.25
+
+func _place_loot(at: Vector3, title: String, items: Array, crate := false, corpse := false) -> void:
+	var node := Node3D.new()
+	add_child(node)
+	node.position = at
+	loot.append({"node": node, "title": title, "items": items, "crate": crate, "corpse": corpse, "personal": corpse})
+	# Low-profile, non-colliding supplies never change a shot, a vault or an AI path.
+	var tint := Color("476044") if crate else Color("45473c")
+	var strap := Color("ffcb61") if corpse else Color("c5a677")
+	if crate:
+		Gear._box(node, Vector3(0, 0.26, 0), Vector3(1.22, 0.5, 0.77), tint)
+		Gear._box(node, Vector3(0, 0.55, 0), Vector3(1.29, 0.11, 0.82), tint.lightened(0.18))
+		Gear._box(node, Vector3(0, 0.45, 0.42), Vector3(0.18, 0.23, 0.04), Color("34392e"))
+		for side in [-1, 1]:
+			Gear._box(node, Vector3(0.45 * side, 0.32, 0), Vector3(0.09, 0.6, 0.84), strap)
+	else:
+		node.rotation.y = -0.32
+		Gear._box(node, Vector3(0, 0.17, 0), Vector3(1.06, 0.32, 0.58), tint)
+		Gear._box(node, Vector3(0, 0.34, 0), Vector3(0.99, 0.10, 0.48), tint.lightened(0.13))
+		for side in [-1, 1]:
+			Gear._box(node, Vector3(0.32 * side, 0.21, 0), Vector3(0.08, 0.40, 0.60), strap)
+		Gear._box(node, Vector3(0, 0.43, 0), Vector3(0.31, 0.10, 0.09), strap)
+
+func nearby_loot() -> Dictionary:
+	var nearest := {}
+	var reach := 2.25
+	for target in loot:
+		var point: Vector3 = target.node.global_position
+		var distance := point.distance_to(game.player.position)
+		if is_equal_approx(distance, reach) and nearest.get("corpse", false):
+			continue
+		if distance <= reach and absf(point.y - game.player.position.y) < 0.8 and _clear(
+				point + Vector3.UP * 0.65, game.player.position + Vector3.UP * 0.65):
+			nearest = target
+			reach = distance
+	return nearest
+
+func drop_item(item: Dictionary) -> void:
+	for target in loot:
+		if target.title == "地面物品" and game.player.position.distance_to(target.node.position) < 0.5:
+			target.items.append(item)
+			return
+	_place_loot(game.player.position, "地面物品", [item])
+
+func _enemy_bag(unit: Soldier, tier: int) -> void:
+	var inv := unit.inventory
+	if not inv:
+		# Fixed training targets retain the original drill's last-hit wound rule.
+		inv = Soldier.Inventory.new()
+		inv.set_vest(tier, unit.vest_hits_left)
+		inv.helmet = unit.helmet
+	var items := inv.enemy_loot(loot_rng)
+	if game.village:
+		items.append(LootTable.DB.weapon(unit.weapon, unit.ammo, unit.reserve))
+	_place_loot(unit.position, "敵軍裝備袋", items)
+	loot.back().node.reparent(unit) # Follow the same line-of-sight rules as the body.
+
+func _leave_bag() -> void:
+	game.loadout_ui.close()
+	game.loadout_ui.hide()
+	equip(false)
+	game._update_cursor()
+	var point: Vector3 = game.player.position
+	if climb:
+		point = climb.low
+	elif vaulting:
+		point = _takeoff if vault_phase < 0.5 else _landing
+	var items: Array = me.inventory.death_bag()
+	for target in loot:
+		if target.personal:
+			target.corpse = true
+			target.title = "陣亡裝備袋"
+			target.node.position = point
+			target.items = items
+			return
+	_place_loot(point, "陣亡裝備袋", items, false, true)
+
+func respawn() -> void:
+	me.inventory.recruit(loot_rng)
+	kit = ready_kit()
+	me._state("ready")
+	me.collision_layer = Soldier.PLAYER
+	me.grace = 0
+	me.player_credit = false
+	me.suppression = 0
+	me.suppressed_age = INF
+	me.position = spawn_point
+	me.velocity = Vector3.ZERO
+	vault_pending = false
+	melee_pending = false
+	toss_left = 0
+	swing_left = 0
+	vaulting = false
+	climb = null
+	medic_time = 0
+	game.player.position = spawn_point
+	game.player.velocity = Vector3.ZERO
+	game.player.reset_physics_interpolation()
+
 func say(text: String, duration := 1.65) -> void:
 	notice = text
 	notice_left = duration
@@ -123,17 +268,28 @@ func equip(value: bool) -> void:
 	game.trigger = false
 	game.tapped = false
 
+func ready_kit(cycle := false) -> String:
+	var start := KITS.find(kit) + int(cycle)
+	for i in KITS.size():
+		var id: String = KITS[(start + i) % KITS.size()]
+		if game.demo_mode or stock[id] > 0:
+			return id
+	return ""
+
 func key_pressed(key: Key) -> void:
 	if me.condition != "ready" or vaulting:
 		return
 	match key:
 		KEY_SPACE:
 			vault_pending = true
-		KEY_E:
-			equip(not equipped)
-		KEY_Q:
-			kit = KITS[(KITS.find(kit) + 1) % KITS.size()]
-			equip(true)
+		KEY_E, KEY_Q:
+			if key == KEY_E and equipped:
+				equip(false)
+				return
+			var next := ready_kit(key == KEY_Q)
+			if next:
+				kit = next
+				equip(true)
 		KEY_V:
 			melee_pending = true
 
@@ -301,6 +457,8 @@ func interact(dt: float) -> void:
 		stock[kit] -= 1
 		toss_left = 0.32
 		game.cooldown = 0.6
+	if stock[kit] == 0 and ready_kit() == "":
+		equip(false)
 
 func _ground_aim() -> Vector3:
 	var start: Vector3 = game.camera.project_ray_origin(game.mouse)

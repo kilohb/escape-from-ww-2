@@ -10,6 +10,7 @@ const VERSION := "ALPHA 0.2"
 const Battle := preload("res://ai/battle.gd")
 const PRESETS := [5, 6, 8, 10]
 const Props := preload("res://range_props.gd")
+const LoadoutUI := preload("res://loadout/loadout_ui.gd")
 const VIEW_WIDTH := 45.0
 const LOOK_RADIUS := 33.0
 const PAN_EDGE := 0.65
@@ -81,6 +82,8 @@ var start_in_field := true
 var field
 var armor_level := 1
 var difficulty := 1
+var loadout_ui: LoadoutUI
+var _weapon_revision := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -211,7 +214,8 @@ func sight_range() -> float:
 func _process(dt: float) -> void:
 	if paused or spectating or (village and field.winner >= 0):
 		return
-	_move_camera(dt, player.get_global_transform_interpolated().origin)
+	if not loadout_ui or not loadout_ui.opened:
+		_move_camera(dt, player.get_global_transform_interpolated().origin)
 	hud.queue_redraw()
 
 func _move_camera(dt: float, feet := player.position) -> void:
@@ -338,6 +342,9 @@ func _button_pressed(key: int) -> void:
 	sounds.click.play()
 
 func _input(e: InputEvent) -> void:
+	if loadout_ui and not paused and (not village or field.winner < 0) and _loadout_input(e):
+		get_viewport().set_input_as_handled()
+		return
 	if e is InputEventMouseMotion:
 		mouse = e.position
 		pointer_seen = true
@@ -458,10 +465,14 @@ func _notification(what: int) -> void:
 		observing = false
 
 func _update_cursor() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused or spectating or (village and field and field.winner >= 0) else Input.MOUSE_MODE_HIDDEN
+	var pointer: bool = paused or spectating or (village and field and field.winner >= 0) or (loadout_ui and loadout_ui.opened)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if pointer else Input.MOUSE_MODE_HIDDEN
 
 func _pause(value: bool) -> void:
 	paused = value
+	if loadout_ui:
+		loadout_ui.close()
+		loadout_ui.visible = not paused and field.me.condition != "dead" and (not village or field.winner < 0)
 	if not paused:
 		guide = false
 	hud.credits = false
@@ -477,10 +488,20 @@ func _pause(value: bool) -> void:
 	hud.queue_redraw()
 
 func select_weapon(slot: int) -> void:
+	var replaced := false
+	if loadout_ui:
+		var inv: Soldier.Inventory = field.me.inventory
+		if not inv.select_gun(slot):
+			field.say(inv.message)
+			return
+		replaced = _weapon_revision != inv.weapon_revision
+		_weapon_revision = inv.weapon_revision
+		if village:
+			field.me.weapon = slot
 	if field and field.equipped:
 		field.equip(false)
 		cooldown = maxf(cooldown, 0.18)
-	if slot == weapon:
+	if slot == weapon and not replaced:
 		return
 	observing = false
 	tapped = false
@@ -504,6 +525,9 @@ func reload() -> void:
 		sounds.load_rounds(gun.role)
 
 func switch_mode(active: bool) -> void:
+	if loadout_ui:
+		loadout_ui.queue_free()
+		loadout_ui = null
 	veil.visible = active
 	if field:
 		remove_child(field)
@@ -542,6 +566,8 @@ func switch_mode(active: bool) -> void:
 			if not mirrored:
 				camera.position += camera.basis.y * ((96.0 - bottom) * 0.5 * camera.size / screen.x)
 		else:
+			if not demo_mode:
+				_start_loadout()
 			player.reset_physics_interpolation()
 			_move_camera(1.0)
 		return
@@ -554,7 +580,74 @@ func switch_mode(active: bool) -> void:
 		field = preload("res://field.gd").new()
 		add_child(field)
 		field.setup(self, armor_level, difficulty)
+		_start_loadout()
 		_move_camera(1.0)
+
+func _start_loadout() -> void:
+	field.start_loadout()
+	_weapon_revision = field.me.inventory.weapon_revision
+	loadout_ui = LoadoutUI.new()
+	loadout_ui.game = self
+	loadout_ui.inv = field.me.inventory
+	hud.get_parent().add_child(loadout_ui)
+	loadout_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+func _loadout_input(event: InputEvent) -> bool:
+	var key := KEY_NONE
+	if event is InputEventKey and event.pressed and not event.echo:
+		key = event.keycode
+	if loadout_ui.opened:
+		if key in [KEY_ESCAPE, KEY_I, KEY_F]:
+			loadout_ui.close()
+			_update_cursor()
+		else:
+			loadout_ui.handle_input(event)
+		return true
+	if key == KEY_SPACE and field.me.condition == "dead":
+		_respawn()
+		return true
+	if key not in [KEY_I, KEY_F] or field.me.condition != "ready" or field.vaulting or avatar.dive_left > 0:
+		return false
+	var target: Dictionary = field.nearby_loot() if key == KEY_F else {}
+	if key == KEY_F and target.is_empty() and not field.at_rack():
+		field.say("行近軍箱或裝備袋再按 F")
+		return true
+	field.equip(false)
+	field.melee_pending = false
+	field.vault_pending = false
+	loadout_ui.open(target)
+	_update_cursor()
+	return true
+
+func _update_loadout() -> void:
+	var ended: bool = village and field.winner >= 0
+	if loadout_ui.opened and (field.me.condition != "ready" or ended):
+		loadout_ui.close()
+		_update_cursor()
+	loadout_ui.visible = field.me.condition != "dead" and not ended
+
+func apply_loadout() -> void:
+	select_weapon(field.me.inventory.weapon)
+	avatar.set_gear("player", field.me.helmet, field.me.vest)
+	for target in field.loot.duplicate():
+		if target.items.is_empty():
+			field.loot.erase(target)
+			target.node.queue_free()
+	_update_loadout()
+
+func _respawn() -> void:
+	field.respawn()
+	avatar.vault_phase = 0
+	avatar.climbing = false
+	avatar.crawling = false
+	pan = Vector3.ZERO
+	cooldown = 0
+	kick = 0
+	heat = 0
+	apply_loadout()
+	field.me.sync_pose()
+	_move_camera(0)
+	field.say("T0 免費新兵　·　行近陣亡裝備袋按 F")
 
 func restart(moving: bool) -> void:
 	sounds.reset()
@@ -612,6 +705,8 @@ func _physics_process(dt: float) -> void:
 	var direction := Vector3(
 		float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)), 0,
 		float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))).normalized()
+	if loadout_ui and loadout_ui.opened:
+		direction = Vector3.ZERO
 	if field:
 		field.advance(dt, direction != Vector3.ZERO)
 	if field and field.me.condition != "ready":
@@ -625,6 +720,8 @@ func _physics_process(dt: float) -> void:
 	var gun: Dictionary = WeaponData.GUNS[weapon]
 	if not field or not field.equipped:
 		speed *= gun.get("speed", 1.0)
+	if loadout_ui:
+		speed *= field.me.inventory.speed_mult()
 	if kick > 0:
 		speed *= 0.91 if gun.automatic else 0.64
 	if field and field.me.condition != "ready":
@@ -690,6 +787,8 @@ func _physics_process(dt: float) -> void:
 			fire()
 	if field:
 		field.act(dt)
+		if loadout_ui:
+			_update_loadout()
 		if village and field.winner >= 0:
 			_update_cursor()
 	_hold_pan = tapped

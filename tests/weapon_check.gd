@@ -14,6 +14,8 @@ func run() -> void:
 		var role: String = ["rifle", "semi", "smg", "shotgun", "sniper", "lmg", "pistol"][slot]
 		expect(game.weapon == slot and game.WeaponData.GUNS[game.weapon].role == role, "Select " + role)
 	# Measure actual physics ticks. This lane is outside guard fire.
+	game.field.me.inventory.set_vest(0) # Isolate the MG 34 weight.
+	game.apply_loadout()
 	game.player.position = Vector3(4.25, 0, 24)
 	tap(KEY_6)
 	key(KEY_D, true)

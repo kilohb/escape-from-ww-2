@@ -1,6 +1,7 @@
 extends Control
 
 const PANEL := Color("14241ff4")
+const STRIP := Color("10171e9e")
 const LIGHT := Color("fff9e9")
 const MUTED := Color("cad3c8")
 const GOLD := Color("ffd17d")
@@ -74,20 +75,23 @@ func _draw() -> void:
 	if game.paused or done:
 		_overlay()
 		return
+	if game.loadout_ui and game.loadout_ui.opened:
+		return
 	if f:
 		_identifiers(f)
-	# A continuous feathered strip preserves the world behind the single HUD row.
 	var y := size.y
-	var points := PackedVector2Array([Vector2(0,y-110), Vector2(size.x,y-110), Vector2(size.x,y), Vector2(0,y)])
-	var clear := Color(SHADOW, 0)
-	draw_polygon(points, PackedColorArray([clear, clear, Color("09140efc"), Color("09140efc")]))
+	if game.demo_mode or not f:
+		var points := PackedVector2Array([Vector2(0,y-110), Vector2(size.x,y-110), Vector2(size.x,y), Vector2(0,y)])
+		var clear := Color(SHADOW, 0)
+		draw_polygon(points, PackedColorArray([clear, clear, Color("09140efc"), Color("09140efc")]))
 	if game.village:
 		_battle(f)
 		if game.spectating or f.winner >= 0:
 			return
 	else:
 		_training(f)
-	_ammo(y-39, f and f.equipped)
+	if not game.loadout_ui:
+		_ammo(y-39, f and f.equipped)
 	if f:
 		_field_status(f)
 	else:
@@ -184,13 +188,49 @@ func _button(key: int, rect: Rect2, title: String, accent: Color) -> void:
 	else:
 		_label(pos.x, pos.y, title, pixels, accent, heavy, rect.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 
+func objective_status() -> Dictionary:
+	if not game.village or game.demo_mode or game.field.winner >= 0:
+		return {}
+	var f = game.field
+	var side: int = 0 if game.spectating else game.player_side
+	return {"name": "中央路口" if game.mirrored else "井邊路口",
+		"allies": f.inside[side], "enemies": f.inside[1-side],
+		"progress": clampf(f.held / f.HOLD, 0, 1)}
+
+func _objective(f, x: float) -> void:
+	var point := objective_status()
+	var defending: bool = not game.spectating and game.player_side == 1
+	var side := int(defending)
+	var ours := "攻方" if game.spectating else ("我守" if defending else "我攻")
+	var theirs := "守方" if game.spectating else ("敵攻" if defending else "敵守")
+	var attack_color := DANGER if defending else MINT
+	draw_rect(Rect2(x-174,14,348,68), STRIP)
+	_label(x-160,35,"%s  %d" % [ours, f.strength[side]],16,MINT,heavy)
+	_label(x-96,35,"%s   ·   %d s" % [point.name, ceili(f.remaining)],18,LIGHT,heavy,192,HORIZONTAL_ALIGNMENT_CENTER)
+	_label(x+96,35,"%d  %s" % [f.strength[1-side], theirs],16,DANGER,heavy,64,HORIZONTAL_ALIGNMENT_RIGHT)
+	# The split reflects headcount. Only an attacking majority advances the timer.
+	_label(x-160,55,"圈內  %d" % point.allies,14,MINT,heavy)
+	_label(x+96,55,"%d  圈內" % point.enemies,14,DANGER,heavy,64,HORIZONTAL_ALIGNMENT_RIGHT)
+	var total: int = point.allies + point.enemies
+	draw_rect(Rect2(x-94,46,188,5), DANGER if total else Color(MUTED, 0.32))
+	if point.allies:
+		draw_rect(Rect2(x-94,46,188.0 * point.allies / total,5), MINT)
+	draw_rect(Rect2(x-1,44,2,9), LIGHT)
+	_label(x-160,75,"奪點  %.1f / %d s" % [f.held, f.HOLD],14,attack_color,heavy)
+	draw_rect(Rect2(x-46,67,206,4), Color(MUTED, 0.32))
+	if point.progress > 0:
+		draw_rect(Rect2(x-46,67,206 * point.progress,4), attack_color)
+
 func _battle(f) -> void:
 	var x := size.x / 2
 	var defending: bool = not game.spectating and game.player_side == 1
 	# A downward look can put the soldier under the scorecard.
-	var score := Rect2(x-215, 20, 430, 46).grow(20)
+	var score := (Rect2(x-215, 20, 430, 46) if game.demo_mode else Rect2(x-174, 14, 348, 68)).grow(20)
 	var clear := not score.has_point(game.mouse) and not score.grow(28).has_point(game.camera.unproject_position(game.marker.position))
-	if game.spectating or f.winner >= 0 or not game.observing or clear:
+	if not game.demo_mode and f.winner < 0:
+		if game.spectating or not game.observing or clear:
+			_objective(f, x)
+	elif game.spectating or f.winner >= 0 or not game.observing or clear:
 		_card(x-215, 20, 430, 46)
 		var attack := "突破" if game.spectating or defending else "你攻"
 		_label(x-194,50,"%s    %d" % [attack, f.strength[0]],22,DANGER if defending else MINT,heavy)
@@ -205,7 +245,7 @@ func _battle(f) -> void:
 	_buttons()
 	if f.winner >= 0:
 		_label(0,size.y-83,"攻方突破" if f.winner == 0 else "守方守住據點",24,LIGHT,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
-	elif game.spectating:
+	elif game.demo_mode and game.spectating:
 		_label(0,size.y-32,"攻方喺據點圈內人數連續佔優 %d 秒即突破" % f.HOLD,22,LIGHT,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _training(f) -> void:
@@ -213,22 +253,22 @@ func _training(f) -> void:
 	if game.long_range:
 		title = "長距離    ·    " + title
 	var top := title+"     /     F1  操作     F2  "+("靶場" if f else "實戰訓練")+"     F9  波蘭大村"
-	var span := heavy.get_string_size(top, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	var span := heavy.get_string_size(top, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	# Leave a clear shot when the mouse reaches either top corner.
 	var cursor: Vector2 = game.reticle()
 	if not game.observing or cursor.y > 105 or cursor.x > span + 115:
-		_card(26, 22, span+38, 40)
-		draw_rect(Rect2(26,22,4,40), GOLD)
-		_label(46,49,top,18,LIGHT,heavy)
+		draw_rect(Rect2(22,16,span+26,32), STRIP)
+		draw_rect(Rect2(22,16,3,32), GOLD)
+		_label(36,38,top,16,LIGHT,heavy)
 	var tips := "狙擊槍貼邊望遠     F4  %s" % ("短靶" if game.long_range else "長靶")
 	if game.observing:
 		tips = _gun_name() + "    ·    視野 %d m" % game.sight_range()
 	elif f and f.show_hitboxes:
 		tips = "F6  命中範圍     金色  頭     青色  身"
-	var width := heavy.get_string_size(tips, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 36
+	var width := heavy.get_string_size(tips, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 24
 	if not game.observing or cursor.y > 105 or cursor.x < size.x-width-175:
-		_card(size.x-width-26,22,width,40)
-		_label(size.x-width-8,48,tips,17,GOLD if game.observing else LIGHT,heavy)
+		draw_rect(Rect2(size.x-width-22,16,width,32), STRIP)
+		_label(size.x-width-10,38,tips,16,GOLD if game.observing else LIGHT,heavy)
 
 func _key_hint(anchor: Vector2, text: String, at_feet := false) -> void:
 	var font := narrow if text in ["R", "Space"] else heavy
@@ -291,8 +331,7 @@ func _ammo(y: float, stowed: bool) -> void:
 		draw_rect(Rect2(38,y+25,250,4),Color("606e68"))
 		draw_rect(Rect2(38,y+25,250*(1-game.reload_time/gun.reload),4),GOLD)
 
-func _field_status(f) -> void:
-	var y := size.y-32
+func _demo_gear(f, y: float) -> void:
 	var x := size.x*0.273
 	var ink := GOLD if f.equipped else LIGHT
 	draw_rect(Rect2(x,y-22,29,27),ink,false,1.5)
@@ -309,19 +348,47 @@ func _field_status(f) -> void:
 	_label(x,y,"盔  %d     甲  %d" % [me.helmet,me.vest],21,LIGHT,heavy)
 	var status := "餘 %d 層" % (me.vest_hits_left + 1) if me.vest else "無甲"
 	_label(x+155,y,status,18,MINT if me.vest == 2 else GOLD,heavy)
+	_label(size.x-349,y,"EXP  %d      RP  %d" % [f.exp,f.rp],25,GOLD,narrow,309,HORIZONTAL_ALIGNMENT_RIGHT)
+
+func _loot_hint() -> String:
+	var nearest: Dictionary = game.field.nearby_loot()
+	for target in game.field.loot:
+		if not target.corpse or is_same(nearest, target):
+			continue
+		var point: Vector3 = target.node.global_position
+		var p: Vector2 = game.camera.unproject_position(point)
+		var delta: Vector3 = point - game.player.position
+		var compass := ["東", "東南", "南", "西南", "西", "西北", "北", "東北"]
+		var title := "%s  %s  %.0f m" % [target.title, compass[roundi(atan2(delta.z, delta.x) * 4 / PI)], delta.length()]
+		var w := ceilf(heavy.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x) + 24
+		var pos := (p + Vector2(-w/2, -63)).clamp(Vector2(8, 92), size - Vector2(w + 8, 166)).round()
+		draw_rect(Rect2(pos, Vector2(w, 30)), STRIP)
+		_label(pos.x, pos.y+21, title, 16, GOLD, heavy, w, HORIZONTAL_ALIGNMENT_CENTER)
+	if nearest:
+		return "F   搜刮  " + nearest.title
+	return "F   裝備架" if game.field.at_rack() else ""
+
+func _field_status(f) -> void:
+	var y := size.y-32
+	var progress_y := size.y - (84 if game.demo_mode else 23)
+	var me = f.me
+	var nearby := ""
+	if game.demo_mode:
+		_demo_gear(f, y)
+	elif me.condition == "ready":
+		nearby = _loot_hint()
 	if me.condition == "ready" and (me.braced if game.village else game.braced):
-		var p := Vector2(x + 230, y - 10)
+		var p := Vector2(size.x*0.54 + 230, y - 10) if game.demo_mode else Vector2(33, size.y - 128)
 		draw_polyline(PackedVector2Array([p+Vector2(-7,-7),p+Vector2(7,-7),p+Vector2(7,3),
 			p+Vector2(0,9),p+Vector2(-7,3),p+Vector2(-7,-7)]),MINT,2,true)
-		_label(p.x+15,y,"掩體",18,MINT,heavy)
-	_label(size.x-349,y,"EXP  %d      RP  %d" % [f.exp,f.rp],25,GOLD,narrow,309,HORIZONTAL_ALIGNMENT_RIGHT)
+		_label(p.x+15,p.y+10,"掩體",18,MINT,heavy)
 	match me.condition:
 		"dead":
-			_center_note("陣亡    ·    按 T 重試", DANGER)
+			_center_note("陣亡    ·    按 T 重試" if game.demo_mode else "陣亡    ·    Space  免費新兵重生     T  重開", DANGER)
 		"down":
 			_center_note(_wound_note(f), MINT if f.medic_time > 0 else DANGER)
 			if f.medic_time > 0:
-				draw_rect(Rect2(size.x/2-100,size.y-84,200*f.medic_time/(1.5 if game.village else 2.0),4),MINT)
+				draw_rect(Rect2(size.x/2-100,progress_y,200*f.medic_time/(1.5 if game.village else 2.0),4),MINT)
 		"stun":
 			_center_note("暈眩    %.1f s" % me.time_left, GOLD)
 		_:
@@ -333,9 +400,11 @@ func _field_status(f) -> void:
 					hint += "    ·    包括敵兵，會反擊"
 				_center_note(hint, DANGER if hostile else MINT)
 				if f.progress > 0:
-					draw_rect(Rect2(size.x/2-100,size.y-84,200*f.progress,4),MINT)
+					draw_rect(Rect2(size.x/2-100,progress_y,200*f.progress,4),MINT)
 			elif f.notice != "":
 				_center_note(f.notice, LIGHT)
+			elif nearby != "":
+				_center_note(nearby, GOLD)
 			elif not game.observing:
 				_nearby_hint(f)
 
@@ -370,6 +439,11 @@ func _nearby_hint(f) -> void:
 		_center_note(hint+"    ·    救援友軍 × %d" % f.patients.size(), MINT)
 
 func _center_note(s: String, ink: Color) -> void:
+	if not game.demo_mode:
+		var w := ceilf(heavy.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x) + 26
+		draw_rect(Rect2((size.x-w)/2, size.y-53, w, 30), STRIP)
+		_label(0,size.y-32,s,16,ink,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
+		return
 	var span := heavy.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 40
 	_card((size.x-span)/2, size.y-125, span, 43)
 	_label(0,size.y-96,s,19,ink,heavy,size.x,HORIZONTAL_ALIGNMENT_CENTER)
@@ -582,7 +656,7 @@ func _overlay() -> void:
 		for i in lines.size():
 			_label(x+33,y+130+i*32,lines[i][0],19,GOLD,heavy)
 			_label(x+226,y+130+i*32,lines[i][1],19,LIGHT,face)
-		var hint := "擊殺 EXP 只喺敵軍死亡時派發。救友軍可獲 EXP 同軍費。" if game.field else "蹲低可躲喺沙包後面。灰點代表子彈最先碰到嘅位置。"
+		var hint := "I  背囊　 F  搜軍箱或屍體　 陣亡後按 Space 免費重生" if game.field else "蹲低可躲喺沙包後面。灰點代表子彈最先碰到嘅位置。"
 		_label(x+32,y+495,hint,18,MUTED)
 		var music := "開配樂" if game.sounds.music_muted else "關配樂"
 		_label(x+32,y+544,"Esc  繼續     C  鳴謝     M  %s     F11  全螢幕     Alt + F4  離開" % music,18,GOLD,heavy)

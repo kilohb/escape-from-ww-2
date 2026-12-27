@@ -138,6 +138,8 @@ func follow(dt: float, target: Vector3, firing: bool) -> void:
 	crouched = phase != Peek.FIRE and (forced or stance == "crouch" or request or phase != Peek.COVER)
 	avatar.crawling = stance == "prone" and not crouched and phase == Peek.COVER
 	var speed := CRAWL_SPEED if avatar.crawling else (CROUCH_SPEED if crouched else RUN_SPEED)
+	if inventory:
+		speed *= inventory.speed_mult()
 	if condition == "down" and grace <= 0 and aid_pos.is_finite():
 		var stalls := nav.stalls
 		nav.steer(aid_pos, CRAWL_SPEED)
