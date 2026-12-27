@@ -11,15 +11,36 @@ const CRAWL_SPEED := 1.15
 const HEAD_RADIUS := 0.3036
 const PRONE_HEAD_RADIUS := 0.22
 const BODY_RADIUS := 0.3162
+const Inventory := preload("res://loadout/inventory.gd")
 signal died
 signal threatened(origin: Vector3)
 var avatar
 var team: String
 var condition := "ready"
-var vest_hits_left := 0
+var inventory: Inventory
+var vest_hits_left := 0:
+	get: return inventory.layers if inventory else vest_hits_left
+	set(value):
+		if inventory:
+			inventory.layers = value
+		else:
+			vest_hits_left = value
 var rng: RandomNumberGenerator
-var vest := 0
-var helmet := 0
+# Combat sees zero protection on a broken vest. The item keeps its original tier.
+var vest := 0:
+	get: return (inventory.vest if inventory.layers else 0) if inventory else vest
+	set(value):
+		if inventory:
+			inventory.set_vest(value)
+		else:
+			vest = value
+var helmet := 0:
+	get: return inventory.helmet if inventory else helmet
+	set(value):
+		if inventory:
+			inventory.helmet = value
+		else:
+			helmet = value
 var time_left := 0.0
 var grace := 0.0
 var alert := false
@@ -34,7 +55,7 @@ var _body := CollisionShape3D.new()
 
 func setup(side: String, tier: int, model = null, random := RandomNumberGenerator.new()) -> void:
 	team = side
-	helmet = tier
+	helmet = mini(tier, 2)
 	vest = tier
 	rng = random
 	vest_hits_left = 3 if tier == 2 else 0
@@ -55,6 +76,13 @@ func setup(side: String, tier: int, model = null, random := RandomNumberGenerato
 	torso.height = 1.30
 	_body.shape = torso
 	add_child(_body)
+
+func equip_inventory(tier: int) -> void:
+	var gear := Inventory.new()
+	gear.helmet = helmet
+	gear.set_vest(tier)
+	inventory = gear
+	avatar.set_gear(team, helmet, vest)
 
 func sync_pose() -> void:
 	_head.position = to_local(avatar.head_center())
@@ -176,6 +204,19 @@ func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, hea
 			return "頭盔受損　暈眩"
 		down(credit)
 		return "爆頭　重傷"
+	if not head and inventory and vest:
+		var power := ceili(armor_power)
+		var light := inventory.vest == 1
+		inventory.absorb(power)
+		avatar.set_gear(team, helmet, vest)
+		if light and power > 1:
+			_die()
+			return "擊殺"
+		# A light vest trades a lethal Kar 98k torso hit for a wound.
+		if light and heavy:
+			down(credit)
+			return "重傷"
+		return "護甲抵擋"
 	if head or vest == 0:
 		var wound_chance := 0.50 if team == "player" else (0.55 if ai_shot else 0.30)
 		if not head and not heavy and rng.randf() < wound_chance:
@@ -183,7 +224,7 @@ func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, hea
 			return "重傷"
 		_die()
 		return "爆頭擊殺" if head else "擊殺"
-	# The last layer trades a lethal hit for a down. Excess power penetrates.
+	# Original demo and fixed drill targets. The last layer trades a lethal hit for a down. Excess power penetrates.
 	var layers := ceili(armor_power)
 	if layers <= vest_hits_left:
 		vest_hits_left -= layers

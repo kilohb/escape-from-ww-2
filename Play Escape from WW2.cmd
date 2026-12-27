@@ -10,9 +10,10 @@ pushd "%~dp0"
 if not exist ".godot\imported\soldier.glb-*.scn" goto import
 if not exist ".godot\imported\tank.glb-*.scn" goto import
 for %%F in (assets\sfx\*.wav assets\music\*.wav) do if not exist ".godot\imported\%%~nxF-*.sample" goto import
+for %%F in (assets\ui\icons\*.png) do if not exist ".godot\imported\%%~nxF-*.ctex" goto import
 goto play
 :import
-echo Importing models and sound effects...
+echo Importing models, icons and sound effects...
 start "" /wait "%GODOT%" --headless --path . --import
 if errorlevel 1 (
   echo Asset import failed. Open project.godot in the Godot editor.

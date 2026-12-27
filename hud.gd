@@ -74,6 +74,8 @@ func _draw() -> void:
 	if game.paused or done:
 		_overlay()
 		return
+	if game.loadout_ui and game.loadout_ui.opened:
+		return
 	if f:
 		_identifiers(f)
 	# A continuous feathered strip preserves the world behind the single HUD row.
@@ -87,7 +89,8 @@ func _draw() -> void:
 			return
 	else:
 		_training(f)
-	_ammo(y-39, f and f.equipped)
+	if not game.loadout_ui:
+		_ammo(y-39, f and f.equipped)
 	if f:
 		_field_status(f)
 	else:
@@ -291,8 +294,7 @@ func _ammo(y: float, stowed: bool) -> void:
 		draw_rect(Rect2(38,y+25,250,4),Color("606e68"))
 		draw_rect(Rect2(38,y+25,250*(1-game.reload_time/gun.reload),4),GOLD)
 
-func _field_status(f) -> void:
-	var y := size.y-32
+func _demo_gear(f, y: float) -> void:
 	var x := size.x*0.273
 	var ink := GOLD if f.equipped else LIGHT
 	draw_rect(Rect2(x,y-22,29,27),ink,false,1.5)
@@ -309,15 +311,47 @@ func _field_status(f) -> void:
 	_label(x,y,"盔  %d     甲  %d" % [me.helmet,me.vest],21,LIGHT,heavy)
 	var status := "餘 %d 層" % (me.vest_hits_left + 1) if me.vest else "無甲"
 	_label(x+155,y,status,18,MINT if me.vest == 2 else GOLD,heavy)
+	_label(size.x-349,y,"EXP  %d      RP  %d" % [f.exp,f.rp],25,GOLD,narrow,309,HORIZONTAL_ALIGNMENT_RIGHT)
+
+func _loot_hint() -> void:
+	var nearest: Dictionary = game.field.nearby_loot()
+	if nearest.is_empty() and game.field.at_rack():
+		_key_hint(game.camera.unproject_position(game.field.RACK), "F  裝備架", true)
+	for target in game.field.loot:
+		var close := is_same(nearest, target)
+		if not close and not target.corpse:
+			continue
+		var point: Vector3 = target.node.global_position
+		var p: Vector2 = game.camera.unproject_position(point)
+		var title: String = "F  搜刮  " + target.title
+		if not close:
+			var delta: Vector3 = point - game.player.position
+			var compass := ["東", "東南", "南", "西南", "西", "西北", "北", "東北"]
+			title = "%s  %s  %.0f m" % [target.title, compass[roundi(atan2(delta.z, delta.x) * 4 / PI)], delta.length()]
+		var w := ceilf(heavy.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x) + 24
+		var pos := (p + Vector2(-w/2, 21 if close else -63)).clamp(Vector2(8, 74), size - Vector2(w + 8, 166)).round()
+		_card(pos.x, pos.y, w, 30)
+		draw_rect(Rect2(pos.x, pos.y, 3, 30), GOLD)
+		_label(pos.x, pos.y+21, title, 16, GOLD, heavy, w, HORIZONTAL_ALIGNMENT_CENTER)
+
+func _field_status(f) -> void:
+	var y := size.y-32
+	var x := size.x*0.54
+	var me = f.me
+	if game.demo_mode:
+		_demo_gear(f, y)
+	else:
+		if me.condition == "ready":
+			_loot_hint()
+		x = size.x / 2 - 258
 	if me.condition == "ready" and (me.braced if game.village else game.braced):
 		var p := Vector2(x + 230, y - 10)
 		draw_polyline(PackedVector2Array([p+Vector2(-7,-7),p+Vector2(7,-7),p+Vector2(7,3),
 			p+Vector2(0,9),p+Vector2(-7,3),p+Vector2(-7,-7)]),MINT,2,true)
 		_label(p.x+15,y,"掩體",18,MINT,heavy)
-	_label(size.x-349,y,"EXP  %d      RP  %d" % [f.exp,f.rp],25,GOLD,narrow,309,HORIZONTAL_ALIGNMENT_RIGHT)
 	match me.condition:
 		"dead":
-			_center_note("陣亡    ·    按 T 重試", DANGER)
+			_center_note("陣亡    ·    按 T 重試" if game.demo_mode else "陣亡    ·    Space  免費新兵重生     T  重開", DANGER)
 		"down":
 			_center_note(_wound_note(f), MINT if f.medic_time > 0 else DANGER)
 			if f.medic_time > 0:
@@ -582,7 +616,7 @@ func _overlay() -> void:
 		for i in lines.size():
 			_label(x+33,y+130+i*32,lines[i][0],19,GOLD,heavy)
 			_label(x+226,y+130+i*32,lines[i][1],19,LIGHT,face)
-		var hint := "擊殺 EXP 只喺敵軍死亡時派發。救友軍可獲 EXP 同軍費。" if game.field else "蹲低可躲喺沙包後面。灰點代表子彈最先碰到嘅位置。"
+		var hint := "I  背囊　 F  搜軍箱或屍體　 陣亡後按 Space 免費重生" if game.field else "蹲低可躲喺沙包後面。灰點代表子彈最先碰到嘅位置。"
 		_label(x+32,y+495,hint,18,MUTED)
 		var music := "開配樂" if game.sounds.music_muted else "關配樂"
 		_label(x+32,y+544,"Esc  繼續     C  鳴謝     M  %s     F11  全螢幕     Alt + F4  離開" % music,18,GOLD,heavy)

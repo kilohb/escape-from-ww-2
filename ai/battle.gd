@@ -106,6 +106,10 @@ func start(terrain: Village, match_seed: int, controller = null, options := FORM
 			else:
 				units.append(u)
 				u.deploy(command_gun, random, null, friendly_side)
+				if not game or not game.demo_mode:
+					# Keep the starting five's kit. Larger squads add one standard and one heavy vest.
+					var tier := 2 if slot == 5 else (3 if slot == 8 else u.vest)
+					u.equip_inventory(tier)
 				if game:
 					u.died.connect(_on_death.bind(u))
 			u.nav.terrain = map
