@@ -1,8 +1,8 @@
 # Escape from WW2｜STATUS（Goal · Todo · Done）
 
-**2026-12-28 更新　·　[v0.2-alpha](https://github.com/kilohb/escape-from-ww-2/releases/tag/v0.2-alpha) 已發佈（`cc2acb1`）。Alpha 03C 預備 Track B 待審計　·　[四圖地圖桌](campaign/Play%20Campaign%20Preview.cmd)　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
+**2026-12-28 更新　·　[v0.2-alpha](https://github.com/kilohb/escape-from-ww-2/releases/tag/v0.2-alpha) 已發佈（`cc2acb1`）。`main` 已合併 Track A（P0+P1 武器／4 格甲／5 Augment／火瓶／CS2 炸煙）＋Track B（四圖入口／134 工事）　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
 
-[啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[操作與快速上手](README.md)　·　[長期玩法規則](design/Direction.md)　·　[裝備與搜刮](design/LoadoutAndLoot.md)　·　[AI 研究](design/AiStudy.md)　·　[槍械對齊](design/WeaponAlignment.md)　·　[資源短名單](design/Assets.md)　·　[AI 接手規則](AGENTS.md)
+[啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[操作與快速上手](README.md)　·　[武器階級](design/WeaponTiers.md)　·　[裝備與搜刮](design/LoadoutAndLoot.md)　·　[戰役地圖](design/CampaignMaps.md)　·　[AI 研究](design/AiStudy.md)　·　[資源短名單](design/Assets.md)　·　[AI 接手規則](AGENTS.md)
 
 ## GOAL（大方向與當前階段）
 單機二戰斜俯視 3D 陸戰（Godot 4.7.2 / GDScript，參考版＋Tarkov＋Battlefield）：玩家由無甲新兵打起，歷經 1–3 小時村莊爭奪、搜刮撤離、買裝升級到指揮小隊與坦克。
@@ -12,13 +12,13 @@
 - **三大陣營**：Axis / Allies / Comintern（基礎槍陣營專屬，稀有槍靠 Loot Box 抽中解鎖，簡化 5 種通用彈藥）。
 
 ## TODO（優先順序）
-- [ ] **P0+P1 戰鬥與武器規則**：修外圈穿甲／霰彈單發結算、5 種通用彈藥、4 格重甲試用、新槍／火瓶／CS2 炸煙。
-- [ ] **大地圖 AI 班級＋可互動工事**：Track A 合併後接上開火、90 分佔點規則同 AI 操控，先驗證波蘭兩據點 5 人班實戰。
-- [ ] **Alpha 03B 後續**：共用倉庫、商店、撤離結算、Loot Box 抽獎、Tactical/Recon/Mobility Augment 與載具。
+- [ ] **UI 改版＋現代甲調整**：重排 Arc Raiders 三欄裝備介面（彈藥專格／快捷格／保險箱移右欄），現代甲改扣通用背囊格。
+- [ ] **大地圖 AI 班級＋可互動工事**：接上開火、90 分佔點規則同 AI 操機槍／迫擊炮，先驗證波蘭兩據點 5 人班實戰。
+- [ ] **Alpha 03B 後續**：共用倉庫、商店、撤離結算、Loot Box 抽獎與載具。
 
 ## DONE
+- **[Alpha 03B-2 P0+P1](design/WeaponTiers.md)**　雙主槍（1s 切槍）、一次性反坦（`faust`/`at3_disp`）、4 格重甲 H＋現代甲 X、5 路線 16 Augment＋Tactical T3 背囊補格、P1 新槍與圖示、火瓶、CS2 破片炸煙＋修 >8 煙。無畫面 `loadout 272/272`、`p1 83/83`、`weapon 175/175`、`throw 78/78`、`battle 118/118`、`village 140/140 ×3`、`demo 82/82`。
 - **[03C 預備 Track B](design/CampaignMaps.md) §8**　四圖共用地圖桌，潮門 F8 返回。三圖 `emplacements` 共 134 座，66 重機槍＋22 迫擊炮可按 E 試瞄，40 碉堡槍口＋6 設施炮供串接。`zone_combat_data` 有 21 區、27 佔點、63 入口、30 條雙向陸路。改地形後用 `campaign_zone_check.gd -- --bake` 重建 `maps/routes/`。密封碉堡用後方操作位（`remote`），火箭炮共用 `howitzer` 類別，另標 `variant=rockets`。
-- **Alpha 03B-1＋Step A 裝備與 UI**（[規格](design/LoadoutAndLoot.md)）純 GDScript 背囊（7 模板＋獨立防彈衣／頭盔＋安全口袋＋執屍復原）、40 張原創圖示、精簡戰鬥 HUD、村戰佔點條、6px 拖放、`[只拾值錢貨]`。無畫面 189/189、D3D12 211/211、`--demo` 81/81。
 - **潮門海關 5v5**　第四格開發圖 88 × 60 m。[實機路線](.godot/quay/routes.png)　G 查路，Z 叫 A 軍港，C 叫 B 水閘，任一圈連續佔優 15 秒勝。P 探圖試雙梯台及單層切頂暗渠。攻方指揮官出生至 A 長／短 80.9／70.7 m，B 長／短 74.1／70.4 m。守方兩點各兩人，中路一人機動。無畫面 131/131，D3D12 1366×768 目檢。兩場指定主攻由攻方勝出，仍待真人平衡試玩。單機，AI 行地面。
 ### [戰役預覽](campaign/Play%20Campaign%20Preview.cmd) · [規格 §6–8](design/CampaignMaps.md)
 - Tab 開關地圖桌，點地名、路段、下水點或橋頭飛覽。F 切換實走，右拖轉視角，Home 重設，C 顯示或隱藏每 2 m 坡紋。游標讀高差或湖水深度，地圖桌按角色現時高度量度。Ctrl 蹲低，E 爆破，R 接管，T 賣情報或突襲。

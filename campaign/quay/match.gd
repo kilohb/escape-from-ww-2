@@ -100,7 +100,6 @@ func _view_setup() -> void:
 	veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	veil.position.z = -1
 	shade.shader = preload("res://sight.gdshader")
-	_smoke_mask.resize(8)
 	shade.set_shader_parameter("houses", scenery.houses)
 	shade.set_shader_parameter("half_size", Vector2.ONE)
 	veil.material_override = shade
