@@ -35,8 +35,8 @@ func vertical_lead() -> float:
 	var metres := 45.0 / size.x / sin(deg_to_rad(52.0))
 	return minf(33.0 - size.y * 0.5 * metres, (size.y * 0.5 - 64.0) * metres)
 
-func scope_limit() -> float:
-	return 80.0 - 0.5 * minf(22.5, 22.5 / root.get_visible_rect().size.aspect() / sin(deg_to_rad(52.0)))
+func scope_limit(reach: float) -> float:
+	return reach - 0.5 * minf(22.5, 22.5 / root.get_visible_rect().size.aspect() / sin(deg_to_rad(52.0)))
 
 func run() -> void:
 	game = preload("res://range.tscn").instantiate()
@@ -92,11 +92,11 @@ func run() -> void:
 	tap(KEY_F5)
 	await frames(2)
 	expect(game.weapon == 4 and game.scoped and not game.extended, "Independent sniper needs time to settle")
-	await frames(36)
+	await frames(39)
 	var lead: float = game.pan.length()
-	expect(game.camera.size == width and absf(lead - 0.98 * vertical_lead()) < 0.02 and not distant.visible, "Ordinary lead without sniper reach at tick 38")
+	expect(not game.extended and game.camera.size == width and absf(lead - 0.98 * vertical_lead()) < 0.02 and not distant.visible, "Ordinary lead without sniper reach at tick 41")
 	await frames(1)
-	expect(game.extended and game.camera.size == width and game.camera.position.z < home.z, "Scope starts panning at fixed width on tick 39")
+	expect(game.extended and game.sight_range() == 60 and game.camera.size == width and game.camera.position.z < home.z, "4× starts panning at fixed width on tick 42")
 	await frames(4)
 	expect(game.extended and game.sight_angle() == 60 and distant.visible, "Still sniper narrows view and sees through grass")
 	var speed := 22.0 * smoothstep(0.65, 1.0, 0.98)
@@ -110,8 +110,8 @@ func run() -> void:
 	await frames(310)
 	focus = game.camera.position
 	await frames(24)
-	expect(game.camera.position.distance_to(focus) < 0.01 and absf(game.pan.length() - scope_limit()) < 0.01,
-		"Sniper view stops with 80 m inside the parked zone")
+	expect(game.camera.position.distance_to(focus) < 0.01 and absf(game.pan.length() - scope_limit(60)) < 0.01,
+		"4× stops with 60 m inside the parked zone")
 	await track(distant.avatar.head_center())
 	expect(distant.visible and game.shot_trace(0).collider == distant, "Grass target visible and reachable from spawn")
 	await picture("scope_ads")

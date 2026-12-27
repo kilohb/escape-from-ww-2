@@ -216,6 +216,18 @@ static func hand_item(arms: Node3D, id: String) -> Node3D:
 			_box(held, Vector3.ZERO, Vector3(0.42, 0.212, 0.33), Color("1a7561"))
 			_box(held, Vector3(0, 0.068, 0), Vector3(0.427, 0.029, 0.34), Color("3fab85"))
 			_cross(held, Vector3(0, 0.115, 0), Color("ffefd3"))
+		"faust", "at3_disp":
+			for i in (3 if id == "at3_disp" else 1):
+				var offset := Vector3((i%2)*0.13, (i/2)*0.13, 0)
+				_box(held, offset, Vector3(.12,.12,1.04), Color("626438"))
+				_box(held, offset + Vector3(0,0,-.53), Vector3(.13,.13,.13), Color("c8a14a"))
+		"armor_repair_kit":
+			_box(held, Vector3.ZERO, Vector3(.34,.16,.29), Color("627688"))
+			_box(held, Vector3(0,.08,0), Vector3(.1,.02,.30), Color("d6a751"))
+		"molotov":
+			_box(held, Vector3.ZERO, Vector3(.14,.27,.14), Color("7e5224"))
+			_box(held, Vector3(0,.18,0), Vector3(.06,.12,.06), Color("4c351e"))
+			_box(held, Vector3(0,.27,0), Vector3(.06,.07,.07), Color("ff9b41"))
 		"grenade", "flash", "smoke":
 			var shell := MeshInstance3D.new()
 			var can := CylinderMesh.new()

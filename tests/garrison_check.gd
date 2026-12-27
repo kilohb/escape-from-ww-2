@@ -18,7 +18,12 @@ func run() -> void:
 	game.start(map, 1939, null, full)
 	expect(game.snapshot(0).squad.map(func(u): return u.weapon) == [6, 2, 3, 5, 4, 0, 2, 1, 3, 0, 5, 4],
 		"Twelve distinct slots follow the loadout with a custom P08 commander")
-	expect(Battle.formation_options(["--defend_commander=7"]).is_empty(), "Reject unknown commander gun")
+	for index in range(7, 12):
+		var config := Battle.formation_options(["--defend_commander=%d" % index])
+		expect(config.get("defend_commander") == index and Battle.Guns.GUNS[index].id == ["lee", "mosin", "scout", "sten", "stg"][index-7],
+			"Accept playable commander gun %d" % index)
+	expect(Battle.formation_options(["--defend_commander=12"]).is_empty(), "Reserve the rare precision G43 for later")
+	expect(Battle.formation_options(["--defend_commander=13"]).is_empty(), "Reject unknown commander gun")
 	game.free()
 	deploy(map, "random")
 	var lane := map.approach
@@ -82,6 +87,25 @@ func run() -> void:
 	watch.crouched = true
 	watch._pose(0.4)
 	expect(not game._sees(watch, a), "Hiding removes lookout range")
+	# Isolate first detection from village geometry on a clear 36 m lane.
+	game.me = a
+	a.inventory.rig = "rig_recon_t3"
+	place(a, 136)
+	place(patrol, 100)
+	patrol.avatar.rotation.y = -PI / 2
+	patrol.heard_age = INF
+	patrol.suppressed_age = INF
+	game.alarm = false
+	await frames(2)
+	expect(not game._sees(patrol, a), "Quiet recon stays outside the 34.2 m patrol threshold")
+	a.inventory.recon_time = 6.0
+	expect(game._sees(patrol, a), "Exposed recon visible at 36 m")
+	a.inventory.tick(6.0)
+	game.alarm = true
+	expect(game._sees(patrol, a), "Alarm cancels the initial sight reduction")
+	game.alarm = false
+	place(a, 134)
+	expect(game._sees(patrol, a), "Quiet recon remains detectable at 34 m")
 	game.free()
 	deploy(map, "west")
 	game._decide(0)

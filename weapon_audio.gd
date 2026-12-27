@@ -83,10 +83,13 @@ func _delay(seconds: float, voice: AudioStreamPlayer) -> Timer:
 	add_child(timer)
 	return timer
 
-func fired(role: String, hit_steel: bool) -> void:
+func fired(role: String, hit_steel: bool, suppressed := false) -> void:
 	if not can_process():
 		return
 	var report: AudioStreamPlayer = guns.get(role, guns.rifle)
+	if not report.has_meta("level"):
+		report.set_meta("level", report.volume_db)
+	report.volume_db = report.get_meta("level") - (14.0 if suppressed else 0.0)
 	report.pitch_scale = _pitch.randf_range(0.95, 1.05)
 	report.play()
 	if role in ["rifle", "sniper", "shotgun"]:

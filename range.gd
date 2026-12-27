@@ -20,7 +20,7 @@ var player := CharacterBody3D.new()
 var marker := Node3D.new()
 var avatar := preload("res://art_motion.gd").new()
 @export var village := false
-var demo_mode := OS.has_feature("release_demo") or "--demo" in OS.get_cmdline_user_args() or "--demo" in OS.get_cmdline_args()
+var demo_mode := WeaponData.DEMO
 var guide := false
 static var selected_gun := 0
 static var mirrored := false
@@ -34,7 +34,6 @@ var camera := Camera3D.new()
 var listener := AudioListener3D.new()
 var veil := MeshInstance3D.new()
 var shade := ShaderMaterial.new()
-var _smoke_mask := PackedVector4Array()
 var extended := false
 var pan := Vector3.ZERO
 var pause_on_focus_loss := true
@@ -44,6 +43,7 @@ var braced := false
 var _auto_prone := 0.0 # Release grace. Zero leaves crawling under manual control.
 var ammo: Array[int] = []
 var reserve: Array[int] = []
+var drill_supply: Soldier.Inventory
 var crouching := false
 var moving_targets := false
 var motion_time := 0.0
@@ -61,6 +61,7 @@ var cooldown := 0.0
 var heat := 0.0
 var kick := 0.0
 var reload_time := 0.0
+var switch_time := 0.0
 var hit_time := 0.0
 var flash_time := 0.0
 var trigger := false
@@ -159,7 +160,6 @@ func _ready() -> void:
 	veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	veil.position.z = -1
 	shade.shader = preload("res://sight.gdshader")
-	_smoke_mask.resize(8)
 	shade.set_shader_parameter("houses", scenery.houses)
 	shade.set_shader_parameter("half_size", Vector2(scenery.BARN_SIZE.x, scenery.BARN_SIZE.z) * 0.5)
 	veil.material_override = shade
@@ -233,7 +233,14 @@ func _move_camera(dt: float, feet := player.position) -> void:
 	# Use raw mouse displacement, never reticle recoil or the moving player pixel.
 	observing = pointer_seen and armed and (extent > 0.50 or extended)
 	var ground := Vector3(offset.x, 0, offset.y / sin(deg_to_rad(PITCH))) * camera.size / size.x
-	if glide and not tapped and not _hold_pan:
+	if field and field.equipped and field.kit in field.ROCKETS and pointer_seen:
+		# Leave the centre steady. Pushing to any edge reaches the rated range.
+		var reach: float = field.DB.ITEMS[field.kit].max_range + 0.5
+		var lead := maxf(0, reach - ground.length() / maxf(0.00001, extent))
+		var ground_bias := Vector3.FORWARD * avatar.STANDING_BORE / tan(deg_to_rad(PITCH))
+		if not tapped and not _hold_pan:
+			pan = pan.lerp((ground.normalized() * lead - ground_bias) * smoothstep(0.55, 1.0, extent), 1.0 - exp(-11.0 * dt))
+	elif glide and not tapped and not _hold_pan:
 		# Translate the current view, so small corrections never pull it across the map.
 		var speed := SCOPE_SPEED * smoothstep(PAN_EDGE, 1.0, extent)
 		var half_depth := camera.size * 0.5 * minf(1.0, size.y / size.x / sin(deg_to_rad(PITCH)))
@@ -278,12 +285,7 @@ func _shade_terrain() -> void:
 	shade.set_shader_parameter("sight_range", sight_range())
 	shade.set_shader_parameter("facing", Vector2(direction.x, direction.z))
 	shade.set_shader_parameter("edge", cos(deg_to_rad(sight_angle() * 0.5)))
-	var clouds: Array = field.thrower.smokes
-	_smoke_mask.fill(Vector4.ZERO)
-	for i in mini(clouds.size(), _smoke_mask.size()):
-		var p: Vector3 = clouds[i].position
-		_smoke_mask[i] = Vector4(p.x, p.z, clouds[i].radius, 1.0)
-	shade.set_shader_parameter("smokes", _smoke_mask)
+	field.thrower.upload_smokes(shade, player.position)
 
 func _battle_action(key: int) -> bool:
 	if key == KEY_F9:
@@ -429,8 +431,24 @@ func _input(e: InputEvent) -> void:
 			KEY_CTRL:
 				avatar.crawling = false
 				_auto_prone = 0
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7: select_weapon(e.keycode - KEY_1)
-			KEY_F5: select_weapon(4)
+			KEY_1, KEY_2:
+				if loadout_ui:
+					var inv: Soldier.Inventory = field.me.inventory
+					if inv.select_slot("primary" if e.keycode == KEY_1 else "secondary"):
+						apply_loadout()
+					else:
+						field.say(inv.message)
+				else:
+					select_weapon(e.keycode - KEY_1)
+			KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_F5:
+				var gun_index: int = 4 if e.keycode == KEY_F5 else e.keycode - KEY_1
+				if not field:
+					select_weapon(gun_index)
+				elif not village and field.me.inventory.rig != "rig_recruit":
+					if field.me.inventory.trial_gun("primary", gun_index):
+						apply_loadout()
+					else:
+						field.say(field.me.inventory.message)
 			KEY_R:
 				if not field or not field.equipped:
 					reload()
@@ -491,9 +509,9 @@ func select_weapon(slot: int) -> void:
 	var replaced := false
 	if loadout_ui:
 		var inv: Soldier.Inventory = field.me.inventory
-		if not inv.select_gun(slot):
-			field.say(inv.message)
-			return
+		if slot != inv.weapon:
+			if village or not inv.trial_gun("primary", slot):
+				return
 		replaced = _weapon_revision != inv.weapon_revision
 		_weapon_revision = inv.weapon_revision
 		if village:
@@ -514,13 +532,19 @@ func select_weapon(slot: int) -> void:
 	extended = false
 	sounds.cancel_handling()
 	reload_time = 0
+	switch_time = 1.0 if loadout_ui else 0.0
 	heat = 0
 	kick = 0
 	cooldown = maxf(cooldown, 0.18)
 
+func spare_rounds() -> int:
+	if demo_mode:
+		return reserve[weapon]
+	return field.me.inventory.reserve_count(weapon) if loadout_ui else drill_supply.reserve_count(weapon)
+
 func reload() -> void:
 	var gun: Dictionary = WeaponData.GUNS[weapon]
-	if reload_time <= 0 and ammo[weapon] < gun.mag and reserve[weapon] > 0:
+	if switch_time <= 0 and reload_time <= 0 and ammo[weapon] < gun.mag and spare_rounds() > 0:
 		reload_time = gun.reload
 		sounds.load_rounds(gun.role)
 
@@ -585,6 +609,9 @@ func switch_mode(active: bool) -> void:
 
 func _start_loadout() -> void:
 	field.start_loadout()
+	ammo = field.me.inventory.ammo
+	drill_supply = null
+	switch_time = 0
 	_weapon_revision = field.me.inventory.weapon_revision
 	loadout_ui = LoadoutUI.new()
 	loadout_ui.game = self
@@ -628,6 +655,7 @@ func _update_loadout() -> void:
 
 func apply_loadout() -> void:
 	select_weapon(field.me.inventory.weapon)
+	field.sync_quick()
 	avatar.set_gear("player", field.me.helmet, field.me.vest)
 	for target in field.loot.duplicate():
 		if target.items.is_empty():
@@ -645,6 +673,7 @@ func _respawn() -> void:
 	kick = 0
 	heat = 0
 	apply_loadout()
+	switch_time = 0
 	field.me.sync_pose()
 	_move_camera(0)
 	field.say("T0 免費新兵　·　行近陣亡裝備袋按 F")
@@ -671,17 +700,24 @@ func restart(moving: bool) -> void:
 	player.position = SPAWN
 	player.reset_physics_interpolation()
 	player.velocity = Vector3.ZERO
-	ammo.clear()
+	ammo = []
 	reserve.clear()
-	for gun in WeaponData.GUNS:
-		ammo.append(gun.mag)
-		reserve.append(gun.reserve)
+	if not demo_mode:
+		drill_supply = Soldier.Inventory.new()
+	for i in WeaponData.GUNS.size():
+		ammo.append(WeaponData.GUNS[i].mag)
+		if demo_mode:
+			reserve.append(WeaponData.GUNS[i].reserve)
+		elif drill_supply.reserve_count(i) == 0:
+			var id := Soldier.Inventory.DB.ammo_id(i)
+			drill_supply.pack.append(Soldier.Inventory.DB.item(id, Soldier.Inventory.DB.ITEMS[id].stack))
 	elapsed = 0
 	shots = 0
 	automatic_shots = 0
 	hits = 0
 	cooldown = 0
 	reload_time = 0
+	switch_time = 0
 	kick = 0
 	heat = 0
 	hit_time = 0
@@ -718,10 +754,12 @@ func _physics_process(dt: float) -> void:
 	elif avatar.crawling and _auto_prone == 0:
 		speed = Soldier.CRAWL_SPEED
 	var gun: Dictionary = WeaponData.GUNS[weapon]
-	if not field or not field.equipped:
+	var running := speed == Soldier.RUN_SPEED and direction != Vector3.ZERO and not avatar.crawling and avatar.dive_left <= 0
+	if not field or not field.equipped or loadout_ui:
 		speed *= gun.get("speed", 1.0)
 	if loadout_ui:
-		speed *= field.me.inventory.speed_mult()
+		running = running and not WeaponData.braced(player)
+		speed *= field.me.inventory.speed_mult(running)
 	if kick > 0:
 		speed *= 0.91 if gun.automatic else 0.64
 	if field and field.me.condition != "ready":
@@ -736,6 +774,10 @@ func _physics_process(dt: float) -> void:
 			player.position.y = 0
 	var armed: bool = not diving and (not field or (field.me.condition == "ready" and not field.equipped and not field.vaulting))
 	braced = armed and WeaponData.braced(player)
+	if loadout_ui:
+		field.me.normal_run = running and not braced and not field.vaulting and not diving and not field.me.avatar.low_profile()
+		if Vector2(player.velocity.x, player.velocity.z).length() > 3.5 or diving or extended:
+			field.me.inventory.recon_time = 6.0
 	if not avatar.crawling or _auto_prone > 0:
 		if not armed or braced or direction != Vector3.ZERO or not gun.get("needs_support", false):
 			_auto_prone = 0
@@ -763,24 +805,30 @@ func _physics_process(dt: float) -> void:
 			props.set_swing(motion_time, true)
 	heat = move_toward(heat, 0, dt * WeaponData.COOLING)
 	cooldown = WeaponData.cooldown_step(cooldown, dt)
+	switch_time = maxf(0, WeaponData.cooldown_step(switch_time, dt))
 	hit_time = maxf(0, hit_time - dt)
 	flash_time = maxf(0, flash_time - dt)
 	if reload_time > 0:
 		reload_time = maxf(0, reload_time - dt)
 		if reload_time < 0.00001:
 			reload_time = 0
-			var added := mini(gun.mag - ammo[weapon], reserve[weapon])
-			ammo[weapon] += added
-			reserve[weapon] -= added
+			if loadout_ui:
+				field.me.inventory.reload_weapon()
+			elif drill_supply:
+				ammo[weapon] += drill_supply.draw_ammo(weapon, gun.mag - ammo[weapon])
+			else:
+				var added := mini(gun.mag - ammo[weapon], reserve[weapon])
+				ammo[weapon] += added
+				reserve[weapon] -= added
 	if not pointer_seen:
 		mouse = camera.unproject_position(Vector3(0, 1.29, -3.6))
 	if field:
-		field.update_sight()
 		_shade_terrain()
+		field.update_sight()
 	_aim_at_cursor(dt)
 	if field:
 		field.interact(dt)
-	if armed and not finished and reload_time <= 0:
+	if armed and not finished and reload_time <= 0 and switch_time <= 0 and (not loadout_ui or not loadout_ui.opened):
 		if tapped and ammo[weapon] == 0:
 			sounds.dry.play()
 		elif (tapped or (trigger and gun.automatic)) and ammo[weapon] > 0 and cooldown <= 0:
@@ -868,14 +916,17 @@ func shot_trace(angle: float, elevation := 0.0, preview := false) -> Dictionary:
 	return {"position": end, "collider": null} if result.is_empty() else result
 
 func fire() -> void:
-	if not _supported():
+	if not _supported() or switch_time > 0:
 		return
+	if loadout_ui:
+		field.me.inventory.recon_time = 6.0
 	ammo[weapon] -= 1
 	shots += 1
 	var gun: Dictionary = WeaponData.GUNS[weapon]
 	cooldown = gun.rate + (minf(cooldown, 0.0) if gun.automatic and trigger else 0.0)
 	var ends := PackedVector3Array()
-	var struck = [] if gun.has("pellets") else null
+	var struck = [] if demo_mode and gun.has("pellets") else null
+	var volley := {}
 	var steel := false
 	var scatter := Vector2.ZERO if field else Vector2(rng.randf_range(-spread, spread), rng.randf_range(-spread, spread))
 	for i in gun.get("pellets", 1):
@@ -899,11 +950,15 @@ func fire() -> void:
 		if field:
 			if struck != null and actual.collider is Soldier:
 				actual.collider.pellet_contact(struck)
+			if not demo_mode and gun.has("pellets"):
+				actual.volley = volley
 			field.gunshot(actual)
+	if field and not demo_mode and gun.has("pellets"):
+		field.resolve_volley(volley, gun, true, origin)
 	kick = 1
 	flash_time = 0.045
 	heat = minf(1.0, heat + gun.heat)
-	sounds.fired(gun.role, steel)
+	sounds.fired(gun.role, steel, gun.get("suppressed", false))
 	if gun.automatic:
 		automatic_shots += 1
 	_tracer(avatar.muzzle_position(), ends, gun.automatic and automatic_shots % 4 == 0)

@@ -8,7 +8,10 @@ uniform float edge;
 uniform float nearby;
 uniform float sight_range;
 uniform vec4 houses[8]; // Ground centre and local X direction of each training house.
-uniform vec4 smokes[8]; // Ground centre, active radius, enabled.
+uniform vec4 smokes[8]; // Ground centre, radius, height.
+uniform vec4 cuts[8]; // Horizontal normal, projection of impact, current half-width.
+uniform float eye_y;
+uniform bool legacy_smoke;
 uniform vec2 half_size;
 
 void vertex() {
@@ -47,8 +50,32 @@ void fragment() {
 	}
 	for (int i = 0; i < smokes.length(); i++) {
 		vec4 smoke = smokes[i];
-		if (smoke.w == 0.0) {
+		if (smoke.z == 0.0) {
 			break;
+		}
+		if (!legacy_smoke) {
+			// Same finite ray/sphere chord and slot clipping as FieldThrow.blocks.
+			vec3 eye = vec3(feet, eye_y);
+			vec3 ray = world.xzy / world.w - eye;
+			float reach = length(ray);
+			vec3 dir = ray / max(reach, 0.0001);
+			vec3 delta = eye - vec3(smoke.xy, smoke.w);
+			float mid = -dot(delta, dir);
+			vec3 perpendicular = delta + dir * mid;
+			float chord = smoke.z * smoke.z - dot(perpendicular, perpendicular);
+			if (chord < 0.0) { continue; }
+			float half_chord = sqrt(chord);
+			float entry = max(mid - half_chord, 0.0);
+			float exit_dist = min(mid + half_chord, reach);
+			if (entry > exit_dist) { continue; }
+			vec4 cut = cuts[i];
+			float edge_in = abs(dot(feet + dir.xy * entry, cut.xy) - cut.z);
+			float edge_out = abs(dot(feet + dir.xy * exit_dist, cut.xy) - cut.z);
+			if (cut.w <= 0.0 || max(edge_in, edge_out) > cut.w) {
+				light = 0.0;
+				break;
+			}
+			continue;
 		}
 		// A ray leaving the cloud casts a shadow beyond its far rim.
 		vec2 center = smoke.xy - feet;

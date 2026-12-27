@@ -7,10 +7,10 @@ class FiringLane extends "res://ai/battle.gd":
 	var paths: Array[Vector3] = []
 	var impact: Vector3
 
-	func _suppress(side: int, start: Vector3, end: Vector3, weapon := 0) -> void:
+	func _suppress(side: int, start: Vector3, end: Vector3, weapon := 0, suppressed := {}) -> void:
 		impact = end
 		paths.append(start.direction_to(end))
-		super._suppress(side, start, end, weapon)
+		super._suppress(side, start, end, weapon, suppressed)
 
 class Guess extends "res://ai/brain_base.gd":
 	var decisions := 0
@@ -219,7 +219,13 @@ func run() -> void:
 	expect(game._profile(b, true) == 0.45 and game._profile(b, false) == 0.45, "Brace and head-only count once")
 	b.velocity.x = 3.51
 	expect(is_equal_approx(game._profile(b, true), 0.45 * 0.72), "Running and cover penalties stack")
+	b.inventory.rig = "rig_mobility_t3"
+	b.normal_run = true
+	expect(is_equal_approx(game._profile(b, false), 0.45 * 0.72), "Bracing excludes the mobility bonus")
 	b.braced = false
+	expect(is_equal_approx(game._profile(b, true), 0.45 * 0.72 * 0.94), "Running without a brace earns T3 mobility")
+	b.inventory.rig = "rig_combat_t3"
+	b.normal_run = false
 	b.velocity.x = 3.1
 	expect(game._profile(b, false) == 1.0, "Full-speed quiet walk earns no evasion")
 	b.velocity.x = 5.4 * Battle.Guns.GUNS[5].speed
@@ -237,6 +243,11 @@ func run() -> void:
 	expect(game.paths.size() == 7 and game.paths.all(func(dir): return game.paths.count(dir) == 1),
 		"One AI shotgun shell produces seven distinct pellet paths")
 	expect(b.condition == "ready" and b.grace == 2, "Pellets respect pre-existing protection")
+	expect(is_equal_approx(b.suppression, 0.34 * 0.7), "Seven pellets trigger just one near-shot suppression")
+	pump.ammo = 0
+	pump.reload_left = 0.01
+	pump.follow(0.02, pump.position, false)
+	expect(pump.ammo == 7 and pump.reserve == 3 and pump.inventory.pack[0].count == 3, "AI reload leaves the three real shotgun rounds it can drop")
 	place(pump, -20)
 	for slot in [1, 3]:
 		var shooter: Battle.Fighter = game.fighters[slot]
@@ -279,7 +290,16 @@ func run() -> void:
 	game.random.seed = 1939
 	expect(b.vest == 1, "Target still has its light vest")
 	game._shoot(pump, b)
-	expect(b.condition == "dead" and pump.shots == 2, "One AI blast defeats a light vest")
+	expect(b.condition == "ready" and b.vest_hits_left == 0 and pump.shots == 2, "One AI blast spends the light vest without extra pellet damage")
+	b.vest = 3
+	pump.tick(1.0)
+	game.random.seed = 1939
+	game._shoot(pump, b)
+	expect(b.condition == "ready" and b.vest_hits_left == 2, "One AI pump volley removes at most two heavy layers")
+	b.velocity.x = 3.51
+	b.avatar.crawling = true
+	b._pose(0.4)
+	expect(is_equal_approx(game._profile(b, true), 0.30), "Posture, speed and cover combined cannot slip below 0.30")
 	game.queue_free()
 	await frames(2)
 	game = Battle.new()
@@ -295,10 +315,57 @@ func run() -> void:
 	expect(b.condition == "dead" and b.player_credit and not game.alarm, "Silent takedown keeps kill credit without alerting the garrison")
 	game.fighters[6]._die()
 	expect(game.alarm, "Ordinary casualty still alerts the garrison")
+	await check_hazards(map)
 	await check_warning(map)
 	await check_dive(map)
 	print("BATTLE CHECK  %d/%d" % [count - problems.size(), count])
 	quit(int(not problems.is_empty()))
+
+func check_hazards(map: Battle.Village) -> void:
+	game.free()
+	game = Battle.new()
+	root.add_child(game)
+	game.start(map, 1939, null, Battle.formation_options(["--attack=1", "--defend=2"]))
+	game.set_physics_process(false)
+	var a: Battle.Fighter = game.commanders[0]
+	var b: Battle.Fighter = game.commanders[1]
+	var medic: Battle.Fighter = game.fighters[2]
+	place(a, -7)
+	place(b, 7)
+	place(medic, 8)
+	a.avatar.rotation.y = -PI / 2
+	await frames(2)
+	game._suppress(0, a.position + Vector3.UP, b.position + Vector3.UP, 10)
+	expect(b.heard_age == INF and b.suppression > 0, "Suppressed Sten keeps near-shot pressure without sound contact")
+	game._share(a, b)
+	game.thrower._smoke(Vector3.ZERO)
+	await frames(62)
+	var s: Dictionary = game.snapshot(0)
+	var order: Dictionary = Battle.Brain.new().decide(s)[a.id]
+	expect(not game._sees(a, b) and order.throw_target == Vector3.ZERO, "AI targets smoke on the line to recent contact")
+	a.grenades = 0
+	order = Battle.Brain.new().decide(game.snapshot(0))[a.id]
+	expect(order.get("suppress_id") == b.id and order.fire_target == -1, "Fallback suppresses the saved position without a live ID lock")
+	game._decide(0)
+	game._next_decision = 0.2
+	b.grace = 2.0
+	game.act(1.0 / 60.0)
+	expect(a.shots == 1 and game.last_seen_age[0][b.id] == 0 and not game._sees(a, b), "Blind order fires through smoke without a visible target")
+	b.grace = 0.0
+	game.last_seen_age[0][b.id] = 3.0
+	order = Battle.Brain.new().decide(game.snapshot(0))[a.id]
+	expect(not order.has("suppress_id"), "Three-second-old sightings cannot trigger blind suppression")
+	game.thrower.cut_smoke(Vector3.ZERO, Vector3.RIGHT)
+	expect(game._sees(a, b) and game._sees(b, a), "AI can see through the same opening in both directions")
+	b.down(false)
+	medic.avatar.treating = true
+	medic.treatment = 1.0
+	medic.braced = true
+	game.thrower._ignite(b.position, false)
+	game.act(1.0 / 60)
+	expect(medic.intent.has("evacuate") and medic.intent.move_target.distance_to(b.position) >= 3.1
+		and not medic.braced and not medic.avatar.treating and medic.treatment == 0, "AI leaves fire immediately and cancels treatment")
+	expect(game.snapshot(1).squad[0].aid_pos == null, "AI never sends a medic into fire")
 
 func check_warning(map: Battle.Village) -> void:
 	game.free()

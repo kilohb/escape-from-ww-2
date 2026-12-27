@@ -105,7 +105,7 @@ func run() -> void:
 	expect(game.extended and game.reticle().y < game.mouse.y - 12, "Sniper kick")
 	expect(game.ammo[4] == 0 and game.ammo[0] == 5, "Independent sniper magazine")
 	await picture("scope_dry")
-	game.reserve[4] = 0
+	game.drill_supply.pack.clear()
 	await frames(18)
 	aim_screen(root.get_visible_rect().size - Vector2(8,8))
 	await frames(2)

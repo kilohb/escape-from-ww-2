@@ -27,7 +27,8 @@ var phase := Peek.COVER
 var exposure := 1.0
 var weapon: int
 var ammo: int
-var reserve: int
+var reserve: int:
+	get: return inventory.reserve_count(weapon) if inventory else reserve
 var nav := preload("res://ai/navigation.gd").new()
 var intent := {}
 var treatment := 0.0
@@ -53,7 +54,8 @@ func deploy(commander_gun: int, random: RandomNumberGenerator, model = null, fri
 	peek_in = random.randf_range(0.23, 0.27)
 	peek_out = random.randf_range(0.20, 0.24)
 	ammo = Guns.GUNS[weapon].mag
-	reserve = Guns.GUNS[weapon].reserve
+	if Guns.DEMO:
+		reserve = Guns.GUNS[weapon].reserve
 	setup("player" if model else ("ally" if side == friendly_side else "enemy"), int(slot < 2), model, random)
 	add_child(nav)
 	avatar.rotation.y = -PI / 2 if side == 0 else PI / 2
@@ -125,7 +127,7 @@ func follow(dt: float, target: Vector3, firing: bool) -> void:
 	var request: bool = active and braced and intent.get("peek", false)
 	var goal: Vector3 = intent.get("move_target", position)
 	# Pack for 0.6 s, move low, then rise into the new firing position.
-	if active and gun.role == "lmg" and position.y > 0 and goal.y == position.y:
+	if active and gun.role == "lmg" and position.y > 0 and goal.y == position.y and not intent.has("evacuate"):
 		if braced and fire_delay <= peek_in and position.distance_to(goal) > nav.target_desired_distance:
 			fire_delay = 2.9
 		if fire_delay > 2.3:
@@ -162,8 +164,11 @@ func follow(dt: float, target: Vector3, firing: bool) -> void:
 		if reload_left > 0:
 			reload_left = maxf(0, reload_left - dt)
 			if reload_left <= 0:
-				ammo = mini(gun.mag, reserve)
-				reserve -= ammo
+				if inventory:
+					ammo = inventory.draw_ammo(weapon, gun.mag)
+				else:
+					ammo = mini(gun.mag, reserve)
+					reserve -= ammo
 		elif ammo == 0 and reserve > 0:
 			reload_left = gun.reload
 	_pose(dt)

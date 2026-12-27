@@ -18,6 +18,7 @@ var avatar
 var team: String
 var condition := "ready"
 var inventory: Inventory
+var normal_run := false
 var vest_hits_left := 0:
 	get: return inventory.layers if inventory else vest_hits_left
 	set(value):
@@ -79,6 +80,7 @@ func setup(side: String, tier: int, model = null, random := RandomNumberGenerato
 
 func equip_inventory(tier: int) -> void:
 	var gear := Inventory.new()
+	gear.rig = "rig_combat_t3"
 	gear.helmet = helmet
 	gear.set_vest(tier)
 	inventory = gear
@@ -124,6 +126,8 @@ func suppress(origin: Vector3, amount: float) -> void:
 	threatened.emit(origin)
 
 func tick(dt: float) -> void:
+	if inventory:
+		inventory.tick(dt)
 	suppressed_age += dt
 	suppression = maxf(0, suppression - dt * 0.24)
 	grace = maxf(0, grace - dt)
@@ -178,7 +182,27 @@ func revive() -> bool:
 	_state("ready")
 	return true
 
-# Pellets arrive together. Only this shell can finish a casualty it just downed.
+func cover_factor(cover: float, permit_mobility := true) -> float:
+	var moving_fast := Vector2(velocity.x, velocity.z).length() > 3.5
+	var mobility := 1.0
+	if moving_fast and permit_mobility and normal_run and inventory and not avatar.low_profile() and avatar.dive_left <= 0:
+		mobility = Inventory.DB.RIGS[inventory.rig].hit_mult
+	return maxf(0.30, cover * (0.72 if moving_fast else 1.0) * mobility)
+
+func recon_factor() -> float:
+	if not inventory or inventory.recon_time > 0 or Vector2(velocity.x, velocity.z).length() > 3.5:
+		return 1.0
+	return Inventory.DB.RIGS[inventory.rig].detect_mult
+
+func collect_pellet(volley: Dictionary, head: bool) -> void:
+	var targets: Dictionary = volley.get_or_add("targets", {})
+	var result: Dictionary = targets.get_or_add(self, {"head": false, "body": 0})
+	if head:
+		result.head = true
+	else:
+		result.body += 1
+
+# Original demo only. One shell can finish a casualty it just downed.
 func pellet_contact(struck: Array) -> void:
 	if self in struck:
 		grace = 0.0
@@ -190,6 +214,8 @@ func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, hea
 		ai_shot := false, origin: Vector3 = position) -> String:
 	if condition == "dead" or grace > 0:
 		return ""
+	if inventory:
+		inventory.on_hit()
 	if not silent_kill:
 		threatened.emit(origin)
 	player_credit = credit
@@ -205,17 +231,8 @@ func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, hea
 		down(credit)
 		return "爆頭　重傷"
 	if not head and inventory and vest:
-		var power := ceili(armor_power)
-		var light := inventory.vest == 1
-		inventory.absorb(power)
+		inventory.absorb(ceili(armor_power))
 		avatar.set_gear(team, helmet, vest)
-		if light and power > 1:
-			_die()
-			return "擊殺"
-		# A light vest trades a lethal Kar 98k torso hit for a wound.
-		if light and heavy:
-			down(credit)
-			return "重傷"
 		return "護甲抵擋"
 	if head or vest == 0:
 		var wound_chance := 0.50 if team == "player" else (0.55 if ai_shot else 0.30)

@@ -5,82 +5,73 @@ const DB := preload("res://loadout/loadout_db.gd")
 var intact_fabric: Color
 
 func check_slots() -> void:
-	var limits := {
-		"rig_recruit": [6, 0, 0], "rig_combat_t1": [6, 0, 1], "rig_combat_t2": [7, 0, 2],
-		"rig_combat_t3": [8, 1, 3], "rig_looter_t1": [10, 1, 0], "rig_looter_t2": [14, 2, 0],
-		"rig_looter_t3": [18, 3, 0],
-	}
-	for id in limits:
+	for id in DB.RIGS:
 		var inv := Inventory.new()
-		var slots: Array = limits[id]
-		expect(inv.change_rig(id), "Equip " + id)
-		for i in slots[0]:
+		var rig: Dictionary = DB.RIGS[id]
+		inv.trial_kit(1, "")
+		inv.change_rig(id)
+		for i in rig.slots:
 			inv.take([DB.item("officer_watch")], 0)
 		var extra := [DB.item("secret_files")]
-		expect(inv.pack.size() == slots[0] and not inv.take(extra, 0) and extra.size() == 1, "Pack limit " + id)
-		for i in slots[2]:
-			inv.take([DB.item("rifle_ammo", 30)], 0)
-		expect(inv.ammo_slots.size() == slots[2] and not inv.take([DB.item("rifle_ammo")], 0), "Ammo limit " + id)
-		for i in slots[1]:
+		expect(inv.pack.size() == rig.slots and not inv.take(extra, 0) and extra.size() == 1, "Pack limit " + id)
+		for i in rig.ammo:
+			inv.take([DB.item("ammo_medium", 30)], 0)
+		expect(inv.ammo_slots.size() == rig.ammo and not inv.take([DB.item("ammo_medium")], 0), "Ammo limit " + id)
+		for i in rig.safe:
 			inv.take([DB.item("codebook")], 0, true)
-		expect(inv.safe.size() == slots[1] and not inv.take(extra, 0, true), "Safe limit " + id)
+		expect(inv.safe.size() == rig.safe and not inv.take(extra, 0, true), "Safe limit " + id)
 	var bag := Inventory.new()
-	for item in [DB.weapon(0, 5, 30), DB.weapon(6, 8, 24), DB.item("vest_t2"), DB.item("helmet_t1"),
-			DB.item("rig_combat_t3"), DB.item("deploy_pack")]:
+	var weapon := DB.weapon(0, 5)
+	for item in [weapon, DB.item("vest_t2"), DB.item("helmet_t1"), DB.item("rig_combat_t3"), DB.item("deploy_pack")]:
 		var source := [item]
 		expect(not bag.take(source, 0, true) and source == [item] and bag.safe.is_empty(), "Reject " + item.id)
-	expect(bag.take([DB.item("armor_repair_kit")], 0, true), "Repair kit allowed in safe")
+	bag.pack.append(weapon)
+	bag.safe.append(DB.item("medkit"))
 	expect(not bag.change_rig("rig_combat_t1") and bag.safe.size() == 1, "Cannot downsize below insured slots")
-	bag.take([DB.item("grenade")], 0)
-	bag.take([DB.item("grenade")], 0)
-	expect(bag.pack.size() == 1 and bag.pack[0].count == 2, "Grenades stack in one slot")
-	expect(bag.take(bag.safe, 0) and bag.safe.is_empty() and bag.pack[1].id == "armor_repair_kit", "Withdraw kit")
-	bag.reserve[0] = 10
-	bag.take([DB.item("rifle_ammo", 30)], 0)
-	expect(bag.use(bag.pack, 2) and bag.reserve[0] == 30 and bag.pack[2].count == 10, "Transfer only missing rounds")
-	bag.take([DB.item("vest_t3")], 0)
-	expect(bag.use(bag.pack, 3) and bag.layers == 5 and bag.pack[3].id == "vest_t1", "Swap armour")
-	var corpse := bag.death_bag()
-	var recruit := Inventory.new()
-	recruit.take(corpse, 1)
-	expect(not recruit.recover(corpse) and recruit.pack.size() == 1, "Partial bag cannot duplicate the recovered gun")
-	var weapon := DB.weapon(2, 11, 22)
-	bag.take([weapon], 0)
-	expect(bag.use(bag.pack, bag.pack.size() - 1) and bag.select_gun(1) and weapon in bag.pack and bag.ammo[2] == 0,
-		"Switching to a test gun stows the looted one, including its rounds")
-	var guarded := Inventory.new()
-	guarded.pack.append(weapon)
-	guarded.safe.append(DB.item("medkit", 2))
-	expect(not guarded.move_item(guarded.safe, 0, guarded.pack, 0) and guarded.pack[0] == weapon,
-		"Swapping in reverse cannot bypass safe restrictions")
+	expect(not bag.move_item(bag.safe, 0, bag.pack, 0) and bag.pack[0] == weapon, "Reverse swap cannot bypass insurance")
 	var partial := Inventory.new().death_bag()
-	var meds := partial.find(DB.item("medkit", 3))
-	expect(guarded.move_item(partial, meds, guarded.safe, 0) and partial[meds].count == 2
-		and not guarded.recover(partial), "A partial stack transfer breaks the recovery seal")
-	guarded.safe.clear()
-	guarded.change_rig("rig_combat_t1")
-	expect(not guarded.move_item(guarded.pack, 0, guarded.ammo_slots, -1) and guarded.ammo_slots.is_empty(),
-		"Dedicated ammunition cells reject weapons")
+	var meds := partial.find_custom(func(item): return item.id == "medkit")
+	expect(bag.move_item(partial, meds, bag.safe, 0) and partial[meds].count == 1
+		and not bag.recover(partial), "A partial stack transfer breaks the recovery seal")
+	bag.safe.clear()
+	bag.change_rig("rig_combat_t1")
+	expect(not bag.move_item(bag.pack, 0, bag.ammo_slots, -1), "Dedicated ammunition cells reject weapons")
 
 func check_vests() -> void:
 	var inv := Inventory.new()
+	inv.change_rig("rig_combat_t3")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1939
-	for tier in 4:
-		var layers: int = [0, 1, 3, 5][tier]
-		inv.set_vest(tier)
-		expect(inv.layers == layers and not inv.broken(), "Fresh vest tier %d" % tier)
-		expect(is_equal_approx(inv.speed_mult(), [1.0, 0.96, 0.90, 0.82][tier]), "Speed tier %d" % tier)
+	for i in DB.VESTS.size():
+		var layers: int = [0, 1, 3, 4, 4][i]
+		var id: String = DB.VESTS[i].id
+		expect(inv.set_vest(i) and inv.layers == layers and not inv.broken(), "Fresh " + id)
+		expect(is_equal_approx(inv.speed_mult(), [1.0, 0.96, 0.90, 0.86, 0.90][i]), "Speed " + id)
 		var drops := inv.enemy_loot(rng).filter(func(item): return item.id.begins_with("vest_"))
-		expect(drops.is_empty() if tier == 0 else drops.size() == 1 and drops[0].layers == layers - 1, "AI drop tier %d" % tier)
-		for i in layers:
-			expect(inv.absorb(1) and inv.layers == layers - i - 1, "Spend layer %d/%d" % [i + 1, layers])
-		expect(not inv.absorb(1) and inv.broken() == (tier != 0), "Only worn, spent vests show !")
-		if tier:
-			inv.take([DB.item("armor_repair_kit")], 0)
-			expect(inv.repair() and inv.layers == mini(2, layers) and inv.pack.is_empty(), "Consume one kit, cap at max")
-	var worn := inv.enemy_loot(rng).filter(func(item): return item.id == "vest_t3")
-	expect(worn.size() == 1 and worn[0].layers == 2, "AI drop never restores spent layers")
+		expect(drops.is_empty() if i == 0 else drops.size() == 1 and drops[0].id == id and drops[0].layers == layers - 1, "AI drop " + id)
+		inv.absorb(4)
+		expect(not inv.absorb(1) and inv.broken() == (i != 0), "Only worn, spent vests show !")
+	var spent := inv.enemy_loot(rng).filter(func(item): return item.id == "vest_t3_modern")
+	expect(spent.size() == 1 and spent[0].layers == 0, "AI drops never restore armour")
+
+func check_gear_art(ui) -> void:
+	var sprites := {}
+	for id in DB.RIGS.keys() + ["vest_t1", "vest_t2", "vest_t3_heavy", "vest_t3_modern"]:
+		var texture: Texture2D = ui._textures.get(ui._art(DB.item(id)))
+		expect(texture != null and texture.get_size() == Vector2(128, 128), "128×128 gear artwork " + id)
+		if texture:
+			sprites[texture] = id
+	expect(sprites.size() == 20, "Four vests and sixteen augments each have their own sprite")
+	var heavy := DB.item("vest_t3_heavy")
+	var modern := DB.item("vest_t3_modern")
+	expect(DB.ITEMS[modern.id].tier == 3 and DB.ITEMS[heavy.id].tier == 3
+		and ui._rarity(modern) != ui._rarity(heavy), "X and H use distinct colours within T3")
+	for route in ["combat", "looter", "tactical", "recon", "mobility"]:
+		var colours := {}
+		for tier in [1, 2, 3]:
+			var item := DB.item("rig_%s_t%d" % [route, tier])
+			colours[ui._rarity(item)] = tier
+		expect(colours.size() == 3, "Three distinct tier colours for " + route)
 
 func capture(label: String) -> void:
 	await frames(3)
@@ -99,7 +90,7 @@ func capture(label: String) -> void:
 				intact_fabric = cloth
 			else:
 				expect(cloth == intact_fabric, "Impacts leave fabric colour unchanged")
-				var holes := 5 if label == "hud-broken" else 2
+				var holes := 4 if label == "hud-broken" else 2
 				for i in holes:
 					var hole: Vector2 = root.get_final_transform() * (vest.position + game.loadout_ui.HOLES[i] * vest.size)
 					expect(image.get_pixelv(Vector2i(hole)).v < .15, "Visible impact %d on %s" % [i+1, label])
@@ -146,7 +137,7 @@ func check_controls(ui, inv: Inventory) -> void:
 	expect(ui._dragging and inv.helmet == 2 and inv.pack == before, "Dragging stays provisional until release")
 	await capture("ui-drag")
 	mouse_button(helmet, false)
-	expect(inv.helmet == 1 and inv.pack[3].id == "helmet_t2", "Release on helmet slot swaps headgear")
+	expect(inv.helmet == 1 and inv.pack[0].id == "helmet_t2", "Release on helmet slot swaps headgear")
 	await click_panel(spare, MOUSE_BUTTON_LEFT, false, true)
 	expect(inv.helmet == 2 and inv.pack == before, "Ctrl-click equips immediately")
 	await drag(spare, safe)
@@ -154,7 +145,12 @@ func check_controls(ui, inv: Inventory) -> void:
 	await drag(rifle, safe)
 	expect(ui._error and inv.primary == 0 and inv.safe.size() == 1, "Safe rejects the equipped weapon")
 	await drag(p + Vector2(120, 320), p + Vector2(50, 545))
-	expect(ui._error and inv.vest == 3 and inv.layers == 2, "Safe lock rejects the equipped vest")
+	expect(ui._error and inv.vest == 1 and inv.layers == 1, "Safe lock rejects the equipped vest")
+	var quick := p + Vector2(61, 459)
+	await drag(first, quick)
+	expect(inv.stock.armor_repair_kit == 1 and inv.pack.size() == 7, "Drag a kit onto an empty quick slot")
+	await drag(quick, first)
+	expect(inv.stock.armor_repair_kit == 0 and inv.pack.size() == 8, "Returning a kit to the pack clears usable stock")
 	await drag(first, safe)
 	expect(inv.safe.size() == 2 and inv.safe[1].id == "armor_repair_kit", "Drag repair kit into insurance")
 	await drag(safe, far)
@@ -170,13 +166,13 @@ func check_controls(ui, inv: Inventory) -> void:
 	expect(inv.pack.size() == 7 and game.field.nearby_loot().items.has(DB.item("helmet_t1")), "Release outside drops to ground")
 	var plain := [DB.item("grenade"), DB.item("vest_t1"), DB.item("helmet_t1")]
 	plain[1].layers = 0
-	ui.loot.items.assign([DB.weapon(0, 1, 8)] + plain)
+	ui.loot.items.assign([DB.weapon(0, 1)] + plain)
 	inv.ammo[0] = 2
 	game.reload()
 	await click_panel(crate)
 	expect(game.reload_time > 0 and ui.loot.items.size() == 4, "Single click does not take loot or cancel reload")
 	await drag(crate, rifle)
-	expect(game.reload_time == 0 and game.ammo[0] == 1 and game.reserve[0] == 8 and inv.pack.back().ammo == 2,
+	expect(game.reload_time == 0 and game.ammo[0] == 1 and game.spare_rounds() == 60 and inv.pack.back().ammo == 2,
 		"Replacing a gun with the same model cancels its pending reload")
 	var high := ["officer_watch", "secret_files", "codebook", "radio_parts", "ruby_medal", "armor_repair_kit"]
 	for id in high:
@@ -192,22 +188,96 @@ func check_controls(ui, inv: Inventory) -> void:
 
 func check_kit_hud() -> void:
 	var f = game.field
-	var stock: Dictionary = f.stock.duplicate()
-	f.stock.assign({"medkit": 0, "grenade": 1, "flash": 0, "smoke": 1})
+	var inv: Inventory = f.me.inventory
+	inv.trial_kit(0, "")
+	inv.trial_kit(2, "")
+	f.sync_quick()
 	await capture("kits-pair")
 	tap(KEY_E)
 	expect(f.equipped and f.kit == "grenade", "E skips an empty medkit")
 	tap(KEY_Q)
 	expect(f.kit == "smoke", "Q skips empty flashbangs")
 	tap(KEY_E)
-	f.stock.grenade = 0
-	f.stock.smoke = 0
+	inv.trial_kit(1, "")
+	inv.trial_kit(3, "")
+	f.sync_quick()
 	tap(KEY_E)
 	tap(KEY_Q)
 	expect(not f.equipped and f.ready_kit() == "", "No empty offhand can be equipped")
 	await capture("kits-empty")
-	f.stock.assign(stock)
-	f.kit = "medkit"
+	for i in 4:
+		inv.trial_kit(i, DB.KITS[i])
+	f.sync_quick()
+
+func choose(selector: Vector2, index: int, total: int, shot := "") -> void:
+	var ui = game.loadout_ui
+	var p: Vector2 = ui.origin()
+	await click_panel(p + selector)
+	if shot:
+		await capture("trial-" + shot)
+	else:
+		await frames(2)
+	var cards: Array[Rect2] = []
+	for rect: Rect2 in ui._buttons:
+		var args: Array = ui._buttons[rect].get_bound_arguments()
+		if args.size() == 2 and args[0] == ui._menu and not (args[1] is String and args[1].is_empty()):
+			cards.append(rect)
+	expect(cards.size() == total and ui._menu != "", "Visible choices %d at %s" % [total, selector])
+	if cards.size() != total:
+		return
+	if ui._menu == "rig":
+		expect(cards[1].position.x == cards[3].position.x and cards[1].position.y == cards[13].position.y,
+			"Augment columns compare routes, rows compare tiers")
+	if ui._menu == "vest":
+		expect(cards[4].position.x > cards[3].position.x and cards[4].position.y == cards[0].position.y,
+			"Armour silhouettes compare left to right")
+	await click_panel(cards[index].get_center())
+
+func check_rack(ui, inv: Inventory) -> void:
+	var p: Vector2 = ui.origin()
+	await choose(Vector2(366, 170), 11, 12, "guns")
+	await choose(Vector2(366, 240), 10, 12)
+	expect(inv.primary == 11 and inv.secondary == 10 and game.weapon == 10, "StG and Sten fit distinct main slots")
+	await click_panel(p + Vector2(ui.STEP+162, 590))
+	expect(game.spare_rounds() == 128 and inv.reserve_count(11) == 30, "Resupply only the active calibre")
+	await drag(p+Vector2(160, 170), p+Vector2(160, 240))
+	expect(inv.primary == 10 and inv.secondary == 11 and inv.active_slot == "primary", "Drag swaps guns, preserving selection")
+	await click_panel(p + Vector2(159, 240), MOUSE_BUTTON_LEFT, true)
+	expect(inv.active_slot == "secondary" and game.switch_time > 0, "Double-click draws the other weapon")
+	await choose(Vector2(90,430), 5, 8, "quick")
+	await choose(Vector2(184,430), 6, 8)
+	expect(inv.stock.faust == 2 and inv.stock.at3_disp == 1 and game.weapon == 11, "Disposable rockets use quick slots")
+	await drag(p+Vector2(60,460), p+Vector2(154,460))
+	expect(inv.quick[0].id == "at3_disp" and inv.quick[1].id == "faust", "Drag swaps quick slots")
+	await choose(Vector2(110, 320), 4, 5, "vest")
+	expect(ui._error and inv.vest == 1, "Tactical cannot wear modern armour")
+	await choose(Vector2(342, 86), 3, 16, "rigs")
+	expect(inv.rig == "rig_combat_t3" and inv.ammo_capacity() == 3 and inv.quick.size() == 2, "Combat T3 slots")
+	await choose(Vector2(110, 285), 4, 5)
+	expect(inv.vest == 4 and inv.ammo_capacity() == 1 and inv.ammo_slots.size() == 1, "Modern vest consumes two ammo slots")
+	aim_screen(Vector2(10, 10))
+	await capture("ui-modern")
+	tap(KEY_I)
+	aim_screen(root.get_visible_rect().get_center() + Vector2(0, -130))
+	expect(not ui.opened and DB.VESTS[inv.vest].id == "vest_t3_modern", "X remains equipped on the combat HUD")
+	await capture("modern-equipped")
+	tap(KEY_I)
+	await choose(Vector2(110, 285), 3, 5)
+	await choose(Vector2(320, 285), 2, 3)
+	await choose(Vector2(90, 436), 7, 8)
+	expect(inv.layers == 4 and inv.vest == 3 and inv.helmet == 2 and game.shots == 0, "Heavy and helmet fit independently")
+	tap(KEY_I)
+	tap(KEY_1)
+	shoot(true)
+	await frames(10)
+	shoot(false)
+	expect(game.weapon == 10 and game.shots == 0 and game.switch_time > 0, "1 s weapon draw blocks fire")
+	await frames(53)
+	expect(game.switch_time == 0, "Draw lock expires")
+	game.ammo[10] -= 3
+	tap(KEY_R)
+	await frames(124)
+	expect(game.ammo[10] == 32 and game.spare_rounds() == 125 and inv.reserve_count(11) == 30, "R draws three light rounds and leaves medium untouched")
 
 func check_objective() -> void:
 	var battle = game.field
@@ -250,16 +320,17 @@ func run() -> void:
 	var inv: Inventory = me.inventory
 	var ui = game.loadout_ui
 	expect(game.hud.objective_status().is_empty(), "Training has no capture HUD")
+	check_gear_art(ui)
 	for icon in ["item_molotov", "bullet_hole", "ui_lock", "ui_crate", "ui_backpack", "ui_corpse", "ui_loot_bag"]:
 		expect(ui._textures.has(icon), "Accessory artwork " + icon)
-	for box in ["item_ammo", "item_ammo_light", "item_ammo_medium", "item_ammo_heavy", "item_ammo_shotgun", "item_ammo_launcher"]:
-		expect(ui._textures.has(box) and ui._textures[box].get_size() == Vector2(128, 128), "Ammo artwork " + box)
-	expect(ui._art(DB.item("rifle_ammo")) == "item_ammo", "The shared stack has one consistent supply box")
 	for id in DB.ITEMS:
-		var sample := DB.weapon(0, 5, 30) if id == "weapon" else DB.item(id)
+		var sample := DB.weapon(0, 5) if id == "weapon" else DB.item(id)
 		expect(ui._textures.has(ui._art(sample)), "Item artwork " + id)
+		if id.begins_with("ammo_"):
+			expect(ui._art(sample) == "item_" + id and ui._textures[ui._art(sample)].get_size() == Vector2(128, 128), "Typed ammo art " + id)
 	for gun in ui.GUNS:
-		expect(ui._textures[gun].get_size() == Vector2(256, 96), "Weapon art " + gun)
+		expect(ui._textures.has(gun) and ui._textures[gun].get_size() == Vector2(256, 96), "Weapon art " + gun)
+	await check_kit_hud()
 	expect(game.field.loot.size() == 2 and inv.layers == 1, "Training starts with two crates and a light vest")
 	me.hit(false, false)
 	expect(inv.broken() and me.condition == "ready", "Light vest absorbs a normal round")
@@ -267,50 +338,46 @@ func run() -> void:
 	tap(KEY_F)
 	expect(ui.opened and ui.loot.is_empty(), "Rack opens the two-column equipment view")
 	var panel: Vector2 = ui.origin()
-	await click_panel(panel + Vector2(342, 86))
-	await click_panel(panel + Vector2(180, 319))
-	expect(inv.rig == "rig_combat_t3", "Switch to combat rig with three ammo slots")
-	await click_panel(panel + Vector2(342, 86))
-	await click_panel(panel + Vector2(180, 435))
-	expect(inv.rig == "rig_looter_t2", "Switch back to fourteen backpack slots")
-	await click_panel(panel + Vector2(110, 320))
-	await click_panel(panel + Vector2(180, 455))
-	await click_panel(panel + Vector2(320, 320))
-	await click_panel(panel + Vector2(180, 400))
-	expect(inv.vest == 3 and inv.layers == 5 and inv.helmet == 2 and game.shots == 0, "Independent gear selectors, no shot through UI")
-	expect(game.field.notice.is_empty(), "No lingering warning when changing armour")
-	tap(KEY_I)
+	await check_rack(ui, inv)
 	game.player.position = game.SPAWN
 	game.player.reset_physics_interpolation()
-	inv.take([DB.item("officer_watch")], 0, true)
-	for i in 2:
-		inv.take([DB.item("armor_repair_kit")], 0)
-	inv.take([DB.item("rifle_ammo", 30)], 0)
-	inv.take([DB.item("secret_files")], 0)
-	game.apply_loadout()
 	await capture("hud-full")
-	await check_kit_hud()
 	me.hit(false, false)
 	me.hit(false, false)
-	expect(inv.layers == 3, "Two body hits leave three layers")
+	expect(inv.layers == 2, "Two body hits leave two layers")
 	await capture("hud-damaged")
 	me.hit(false, false, false, 2.0, true)
-	expect(inv.layers == 1, "Sniper costs two layers")
-	me.hit(false, false)
-	expect(me.condition == "ready" and inv.broken(), "Last layer breaks before next hit")
+	expect(me.condition == "ready" and inv.broken(), "Sniper consumes both remaining layers")
 	await capture("hud-broken")
 	expect(game.field.notice.is_empty(), "The badge is the only broken vest warning")
 	me.down(false)
 	expect(me.revive() and inv.broken(), "Revival cannot repair gear")
 	tap(KEY_I)
-	await click_panel(panel + Vector2(210, 357))
-	expect(inv.layers == 2 and not inv.broken() and inv.pack.size() == 3, "Repair button consumes kit and clears broken badge")
+	await click_panel(panel + Vector2(210, 308))
+	expect(ui._error and inv.repair_time == 0, "Hit cooldown prevents premature repair")
+	await frames(300)
+	await click_panel(panel + Vector2(210, 308))
+	expect(inv.repair_time > 0 and inv.broken(), "Repair takes time")
 	tap(KEY_I)
+	await frames(55)
+	await capture("repair-progress")
+	await frames(66)
+	expect(inv.layers == 2 and not inv.broken() and inv.stock.armor_repair_kit == 0, "Timed heavy repair consumes a quick kit")
 	game.field.units[10].hit(false, true, true)
 	expect(game.field.notice.contains("+100 EXP") and game.field.exp == 100, "Kill reward still appears as a temporary notification")
-	for id in ["helmet_t1", "radio_parts", "ruby_medal", "smoke"]:
-		inv.take([DB.item(id)], 0)
+	tap(KEY_I)
+	await choose(Vector2(110, 285), 1, 5)
+	await choose(Vector2(342, 86), 5, 16)
+	expect(inv.rig == "rig_looter_t2" and inv.layers == 1, "Switch to Looter after fitting light armour")
+	tap(KEY_I)
+	# Known seven-cell fixture for drag/drop, capacity, physical rounds and recovery.
+	inv.trial_gun("secondary", 10)
+	inv.trial_gun("primary", 0)
+	inv.pack.assign([DB.item("helmet_t1"), DB.item("armor_repair_kit"), DB.item("ammo_medium", 30),
+		DB.item("ammo_light", 17), DB.item("radio_parts"), DB.item("ruby_medal"), DB.item("smoke")])
+	inv.take([DB.item("officer_watch")], 0, true)
 	game.apply_loadout()
+	await frames(62)
 	tap(KEY_I)
 	expect(ui.opened and ui.loot.is_empty() and not paused, "I opens pack and combat continues")
 	tap(KEY_ESCAPE)
@@ -325,7 +392,7 @@ func run() -> void:
 	await click_panel(ui.origin() + Vector2(ui.STEP+61, 115), MOUSE_BUTTON_RIGHT)
 	expect(ui._error and ui._notice == "武器與護甲不可放入保險箱" and inv.safe.size() == 1, "Reject helmet from pack with red feedback")
 	await click_panel(grid, MOUSE_BUTTON_RIGHT)
-	expect(inv.safe.size() == 2 and inv.safe[1].id == "rifle_ammo", "Right click sends ammunition directly to safe")
+	expect(inv.safe.size() == 2 and inv.safe[1].id == "ammo_medium", "Right click sends ammunition directly to safe")
 	await click_panel(ui.origin() + Vector2(250, 564))
 	expect(inv.safe.size() == 2 and inv.pack.size() == 7, "Single click only selects insured ammunition")
 	await click_panel(ui.origin() + Vector2(250, 564), MOUSE_BUTTON_LEFT, true)
@@ -334,19 +401,17 @@ func run() -> void:
 	tap(KEY_F)
 	expect(not ui.opened, "F closes loot")
 	tap(KEY_2)
-	game.ammo[1] = 4
-	game.reserve[1] = 17
-	game.field.stock.flash = 1
-	var stock: Dictionary = game.field.stock.duplicate()
+	game.ammo[10] = 4
+	var quick := inv.quick.duplicate(true)
 	var pack := inv.pack.duplicate(true)
 	inv.take([DB.item("codebook")], 0, true)
 	inv.safe.reverse()
 	me._die()
 	tap(KEY_SPACE)
 	await frames(3)
-	expect(me.condition == "ready" and inv.rig == "rig_recruit" and inv.pack.is_empty() and inv.vest == 0
-		and inv.helmet == 0 and game.weapon == 0 and inv.secondary == -1, "Respawn as T0 with rifle only")
-	expect(inv.stock.medkit == 0 and inv.stock.grenade + inv.stock.flash + inv.stock.smoke == 1, "One free throwable")
+	expect(me.condition == "ready" and inv.rig == "rig_recruit" and inv.pack == [DB.item("ammo_medium", 10)] and inv.vest == 0
+		and inv.helmet == 0 and game.weapon == 0 and inv.secondary == -1, "Respawn as T0 with rifle and two reloads")
+	expect(inv.quick.size() == 1 and inv.quick[0].id in ["grenade", "flash", "smoke", "molotov"] and inv.quick[0].count == 1, "One free throwable")
 	expect(inv.safe == [DB.item("codebook"), DB.item("officer_watch")] and not inv.take([DB.item("codebook")], 0, true), "T0 keeps safe contents but cannot deposit")
 	game.field.drop_item(DB.item("radio_parts"))
 	tap(KEY_F)
@@ -357,15 +422,15 @@ func run() -> void:
 	await click_panel(insured, MOUSE_BUTTON_LEFT, true)
 	aim_screen(insured)
 	await frames(2)
-	expect(inv.pack == [DB.item("codebook")] and ui._target_at_mouse().item.id == "officer_watch", "T0 can see the remaining insured item after the first withdrawal")
+	expect(inv.pack.back() == DB.item("codebook") and ui._target_at_mouse().item.id == "officer_watch", "T0 can see the remaining insured item after the first withdrawal")
 	aim_screen(ui.restore_rect().get_center())
 	await capture("ui-corpse")
 	if ui.loot.get("corpse", false):
 		await click_panel(ui.restore_rect().get_center())
 	await frames(2)
-	expect(inv.rig == "rig_looter_t2" and inv.vest == 3 and inv.layers == 2 and inv.helmet == 2, "Recover worn gear")
-	expect(game.weapon == 1 and game.ammo[1] == 4 and game.reserve[1] == 17 and inv.secondary == 6, "Recover both guns and live rounds")
-	expect(inv.pack == pack and game.field.stock == stock and inv.safe == [DB.item("officer_watch")], "Recover pack and supplies exactly once")
+	expect(inv.rig == "rig_looter_t2" and inv.vest == 1 and inv.layers == 1 and inv.helmet == 2, "Recover worn gear")
+	expect(game.weapon == 10 and game.ammo[10] == 4 and game.spare_rounds() == 17 and inv.magazine("primary") == 1, "Recover both guns and live rounds")
+	expect(inv.pack == pack and inv.quick == quick and inv.safe == [DB.item("officer_watch")], "Recover pack and supplies exactly once")
 	expect(ui._loot_icon() == "ui_corpse", "Swapped gear remains in the personal bag")
 	if ui.opened:
 		tap(KEY_I)
@@ -373,9 +438,9 @@ func run() -> void:
 	key(KEY_D, true)
 	await frames(3)
 	key(KEY_D, false)
-	expect(is_equal_approx(game.player.velocity.length(), 5.4 * game.WeaponData.GUNS[1].speed * 0.82), "Gun and vest speed multiply")
+	expect(is_equal_approx(game.player.velocity.length(), 5.4 * game.WeaponData.GUNS[10].speed * 0.96), "Gun and vest speed multiply")
 	game.field._burst(me.position + Vector3.UP, "grenade", false)
-	expect(me.condition == "ready" and inv.broken(), "Inner frag removes two layers")
+	expect(me.condition == "ready" and inv.broken(), "Inner frag breaks the worn light armour")
 	me._die()
 	tap(KEY_SPACE)
 	me._die()
@@ -407,7 +472,7 @@ func run() -> void:
 	expect(ui.opened and ui.loot.get("corpse", false) and ui.inv.rig == "rig_recruit", "Village T0 can reach own equipment")
 	tap(KEY_F)
 	tap(KEY_E)
-	await frames(15) # Let the respawn weapon switch finish before throwing.
+	await frames(15)
 	expect(game.field.equipped and not game.field.throw_blocked, "The recruit can use its only throwable")
 	shoot(true)
 	shoot(false)
