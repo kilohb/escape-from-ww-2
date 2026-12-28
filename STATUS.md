@@ -1,6 +1,6 @@
 # Escape from WW2｜STATUS（Goal · Todo · Done）
 
-**2026-12-28 更新　·　[v0.2-alpha](https://github.com/kilohb/escape-from-ww-2/releases/tag/v0.2-alpha) 已發佈（`cc2acb1`）。`main` 已合併 Track A（P0+P1 武器／4 格甲／5 Augment／火瓶／CS2 炸煙）＋Track B（四圖入口／134 工事）　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
+**2026-12-28 更新　·　[v0.2-alpha](https://github.com/kilohb/escape-from-ww-2/releases/tag/v0.2-alpha) 已發佈（`cc2acb1`）。`main` 已合併 Alpha 03B-5（頭盔耐久＋7 首 CC-BY 試聽 BGM）＋Alpha 03C.2（波蘭 10v10 工事／報點／避炮／安全後方增援），收束為單一 `main` 開發　·　硬上限 150 行（[舊版本](archive/DONE_HISTORY.md)）**
 
 [啟動遊戲](Play%20Escape%20from%20WW2.cmd)　·　[操作與快速上手](README.md)　·　[武器階級](design/WeaponTiers.md)　·　[裝備與搜刮](design/LoadoutAndLoot.md)　·　[戰役地圖](design/CampaignMaps.md)　·　[AI 研究](design/AiStudy.md)　·　[資源短名單](design/Assets.md)　·　[AI 接手規則](AGENTS.md)
 
@@ -11,11 +11,11 @@
 - **開發版**　正常啟動實戰訓練，F2 靶場，F9 村戰，F10 換圖，1–7 換槍。兩版都可用 Tab 接手指揮官，預設攻方，再落場沿用上次選擇。兩隊共用同一套 AI，預設 5v5，每隊支援 1–12 人。
 - **三大陣營**：Axis / Allies / Comintern（基礎槍陣營專屬，稀有槍靠 Loot Box 抽中解鎖，簡化 5 種通用彈藥）。
 ## TODO（優先順序 · 詳見 [CampaignSkirmish §6](design/CampaignSkirmish.md)）
-- [ ] **03B-5 進行中**　頭盔耐久彈孔及 8 首 CC-BY 試聽 BGM 由 Track 1 處理。
+- [ ] **Alpha 03D 單一主版本整合**：大地圖實戰接入主遊戲視野陰影（`sight.gdshader`）、裝備背囊 HUD、雙主槍與共用 `/root/WeaponAudio` BGM；試聽完 7 首 BGM 後只留 1 選單＋1 戰鬥曲。
 - [ ] **全圖大戰役擴展**：挪威／史太林格勒 50–100 人跨區調度、戰略設施（防空／干擾／榴彈炮／工廠）實戰聯動、右鍵小隊陣型指揮。
 - [ ] **經濟與載具**：共用基地倉庫（Stash）、商店買賣、撤離結算、Loot Box 抽獎、實戰載具（裝甲車／坦克／海軍艦艇）與 AI 游泳。
 ## DONE
-- **[03C.2 Track 2](design/CampaignSkirmish.md)**　[波蘭 10v10](.godot/skirmish-table.png)　Z 攻、C 守、Tab 觀戰、F8 返回。觀戰 1 [石橋](.godot/skirmish-zone-bridge.png) 65×42 m，2 [古鎮](.godot/skirmish-zone-town.png) 94×116 m。45 分換旗，90 鎖定。E 接手[MG](.godot/skirmish-mg_nest.png)（玩家 45 m、AI 36 m）或迫擊炮。貼邊推鏡 22–75 m，逐發裝填 3.5 秒。友軍報點 2 秒內瞄近 3 m [已校射](.godot/skirmish-mortar-calibrated.png)，5 秒後移除。38 m 外冇新鮮報點[盲射散佈加倍](.godot/skirmish-mortar-blind.png)，開炮暴露方向 4 秒。完整屋頂擋炮。[落彈前 1.6 秒預警](.godot/skirmish-mortar_pit.png)，每兵每彈快／慢／不及反應 25／40／35%。增援由安全後方或總部出發，敵佔、進度變動、交火後 10 秒封點。
+- **[03B-5＋03C.2 單一 main](design/CampaignSkirmish.md)**　頭盔改獨立耐久 `helmet_layers`（彈孔＋紅 `!`、唔降級、`--demo` 保留原邏輯）＋7 首 Kevin MacLeod CC-BY 4.0 試聽 BGM（暫停選歌／`[` `]` 切換／鳴謝）；波蘭 10v10（[石橋](.godot/skirmish-zone-bridge.png) 65×42 m、[古鎮](.godot/skirmish-zone-town.png) 94×116 m、45/90 換旗）、MG 45/36 m、迫擊炮 22–75 m 逐發 3.5 s 貼邊推鏡＋友軍 2 s 報點[校射](.godot/skirmish-mortar-calibrated.png)／[盲射](.godot/skirmish-mortar-blind.png)＋1.6 s 預警 25/40/35% 避炮＋安全後方增援。
 - **[Alpha 03B-2 P0+P1](design/WeaponTiers.md)**　雙主槍（1s 切槍）、一次性反坦（`faust`/`at3_disp`）、4 格重甲 H＋現代甲 X、5 路線 16 Augment＋Tactical T3 背囊補格、P1 新槍與圖示、火瓶、CS2 破片炸煙＋修 >8 煙。無畫面 `loadout 272/272`、`p1 83/83`、`weapon 175/175`、`throw 78/78`、`battle 118/118`、`village 140/140 ×3`、`demo 82/82`。
 - **[03C 預備 Track B](design/CampaignMaps.md) §8**　四圖共用地圖桌，潮門 F8 返回。三圖 `emplacements` 共 134 座，66 重機槍＋22 迫擊炮可按 E 試瞄，40 碉堡槍口＋6 設施炮供串接。`zone_combat_data` 有 21 區、27 佔點、63 入口、30 條雙向陸路。改地形後用 `campaign_zone_check.gd -- --bake` 重建 `maps/routes/`。密封碉堡用後方操作位（`remote`），火箭炮共用 `howitzer` 類別，另標 `variant=rockets`。
 - **潮門海關 5v5**　第四格開發圖 88 × 60 m。[實機路線](.godot/quay/routes.png)　G 查路，Z 叫 A 軍港，C 叫 B 水閘，任一圈連續佔優 15 秒勝。P 探圖試雙梯台及單層切頂暗渠。攻方指揮官出生至 A 長／短 80.9／70.7 m，B 長／短 74.1／70.4 m。守方兩點各兩人，中路一人機動。無畫面 131/131，D3D12 1366×768 目檢。兩場指定主攻由攻方勝出，仍待真人平衡試玩。單機，AI 行地面。
