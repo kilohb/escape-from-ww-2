@@ -14,6 +14,7 @@ func check(ok: bool, what: String) -> void:
 func _initialize() -> void:
 	check_guns()
 	check_rigs()
+	check_augmented()
 	check_modern_vest()
 	check_quick()
 	check_launcher()
@@ -60,6 +61,59 @@ func check_rigs() -> void:
 	bag.change_rig("rig_mobility_t3")
 	check(is_equal_approx(bag.speed_mult(), .96) and is_equal_approx(bag.speed_mult(true), .96 * 1.16), "Mobility only buffs running")
 
+func check_augmented() -> void:
+	for i in 3:
+		var bag := Inventory.new()
+		bag.change_rig("rig_looter_t%d" % (i+1))
+		check(bag.pack_capacity() == [8,11,14][i] and bag.augmented_capacity() == i+2 and bag.ammo_capacity() == 0,
+			"Looter capacity T%d" % (i+1))
+		check(bag.take([DB.item("officer_watch", i+3)], 0) and bag.augmented_slots.size() == i+2
+			and bag.pack == [DB.item("officer_watch")], "Looter fills special slots first, overflow goes to pack")
+		check(bag.take([DB.item("armor_repair_kit")], 0) and bag.pack.back().id == "armor_repair_kit"
+			and not bag.move_item(bag.augmented_slots, 0, bag.pack, 1), "Reverse swap cannot put a valuable repair kit in loot storage")
+		check(bag.take(bag.augmented_slots, 0, true) and bag.take(bag.safe, 0) and bag.augmented_slots.size() == i+2,
+			"Withdrawing insured loot fills an available special slot")
+		var body := bag.death_bag()
+		bag.recruit(RandomNumberGenerator.new())
+		check(bag.augmented_slots.is_empty() and bag.recover(body) and bag.augmented_slots.size() == i+2
+			and bag.pack.size() == 2, "Loot pockets survive death and recovery")
+		bag.change_rig("rig_tactical_t%d" % (i+1))
+		var slots: int = [1,2,4][i]
+		check(bag.pack_capacity() == i+6 and bag.augmented_capacity() == slots and bag.augmented_slots == [DB.item("armor_repair_kit")]
+			and bag.pack.size() == i+3, "Changing rig repacks only compatible items")
+		bag.augmented_slots.clear()
+		bag.pack.clear()
+		bag.trial_kit(0, "molotov")
+		bag.take([DB.item("molotov", slots*2+1)], 0)
+		bag.consume_kit("molotov")
+		check(bag.stock.molotov == 1 and bag.augmented_slots.size() == slots, "Refill waits for empty quick slot")
+		for j in slots:
+			bag.consume_kit("molotov")
+			check(bag.stock.molotov == 2 and bag.augmented_slots.size() == slots-j-1 and bag.pack == [DB.item("molotov")],
+				"Tactical T%d uses a real special stack before ordinary stock" % (i+1))
+			bag.consume_kit("molotov")
+		bag.consume_kit("molotov")
+		check(bag.stock.molotov == 1 and bag.pack.is_empty(), "Ordinary stock supplies the next refill")
+		bag.consume_kit("molotov")
+		check(bag.stock.molotov == 0 and not bag.consume_kit("molotov"), "No free throw after exhausting both stores")
+	var inv := Inventory.new()
+	inv.change_rig("rig_tactical_t1")
+	inv.take([DB.item("officer_watch", 6)], 0)
+	inv.take([DB.item("flash", 2)], 0)
+	var full := inv.death_bag()
+	check(not inv.change_rig("rig_recon_t1") and inv.death_bag() == full, "Failed repack leaves all pockets intact")
+	check(not inv.move_item(inv.pack, 0, inv.augmented_slots, 0) and inv.death_bag() == full,
+		"Tactical storage rejects valuables even on a direct swap")
+	var invalid := full.duplicate(true)
+	invalid[0].id = "rig_looter_t1"
+	check(not inv.recover(invalid) and inv.death_bag() == full, "An incompatible pocket cannot corrupt recovery")
+	check(inv.equip_item(inv.augmented_slots, 0, "quick0") and inv.augmented_slots == [DB.item("medkit", 2)]
+		and inv.stock.flash == 2 and inv.stock.medkit == 0, "Swap directly into a tactical pocket with a full pack")
+	check(inv.stow_item("quick0", inv.augmented_slots, 0) and inv.stock.medkit == 2, "Reverse quick swap returns to the same pocket")
+	check(inv.change_rig("rig_recon_t2") and inv.augmented_slots.is_empty() and inv.pack.size() == 7,
+		"Passive rig moves reserved stock into the pack")
+	check(inv.recover(full) and inv.augmented_slots == [DB.item("flash", 2)], "Tactical corpse preserves special stacks")
+
 func check_modern_vest() -> void:
 	var bag := Inventory.new()
 	bag.change_rig("rig_combat_t3")
@@ -95,13 +149,15 @@ func check_quick() -> void:
 	var inv := Inventory.new()
 	inv.setup()
 	inv.take([DB.item("molotov", 2)], 0)
-	check(not inv.consume_kit("molotov") and inv.stock.molotov == 0, "Pack-only kit cannot fire")
-	inv.change_rig("rig_tactical_t3")
-	inv.trial_kit(2, "molotov")
-	inv.consume_kit("molotov")
-	check(inv.stock.molotov == 1 and inv.pack.back().count == 2, "Refill waits for empty slot")
-	inv.consume_kit("molotov")
-	check(inv.stock.molotov == 2 and inv.pack.size() == 2, "Tactical T3 consumes real refill stack")
+	check(not inv.consume_kit("molotov") and inv.stock.molotov == 0, "Reserved kit cannot fire until placed in quick use")
+	inv.trial_kit(2, "")
+	check(inv.use(inv.augmented_slots, 0) and inv.stock.molotov == 2 and inv.augmented_slots.is_empty(), "Use a pocket kit in an empty quick slot")
+	inv.trial_kit(2, "armor_repair_kit")
+	inv.set_vest(1, 0)
+	inv.take([DB.item("armor_repair_kit")], 0)
+	inv.repair()
+	inv.tick(2)
+	check(inv.layers == 1 and inv.stock.armor_repair_kit == 1 and inv.augmented_slots.is_empty(), "Repair also refills from tactical pockets")
 	inv.change_rig("rig_combat_t3")
 	inv.trial_kit(0, "armor_repair_kit")
 	for tier in [1, 2, 3, 4]:
@@ -122,6 +178,13 @@ func check_quick() -> void:
 
 func check_launcher() -> void:
 	var inv := Inventory.new()
+	inv.change_rig("rig_tactical_t2")
+	inv.take([DB.item("faust", 4)], 0)
+	check(inv.augmented_slots.size() == 2 and inv.launcher_total() == 4 and not inv.take([DB.item("at3_disp")], 0),
+		"Tactical reserves count towards the four-round limit")
+	check(inv.equip_item(inv.augmented_slots, 0, "quick0") and inv.move_item(inv.augmented_slots, 1, inv.pack, -1)
+		and inv.launcher_total() == 4, "Moving held rockets between pockets never counts them twice")
+	inv = Inventory.new()
 	inv.change_rig("rig_combat_t3")
 	for id in ["ammo_launcher", "faust", "at3_disp"]:
 		check(not inv.take([DB.item(id)], 0, true) and not inv.move_item([DB.item(id)], 0, inv.ammo_slots, -1), "No safe or pocket " + id)
