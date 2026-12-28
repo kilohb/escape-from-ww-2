@@ -47,7 +47,7 @@ var _here: Vector2
 var _beach := false
 
 
-func build(data: Dictionary, ground, landmarks, reserved: Array[Rect2]) -> void:
+func build(data: Dictionary, ground, landmarks, reserved: Array[Rect2], skirmish := false) -> void:
 	_ground = ground
 	_snow = data.weather == "snow"
 	_ash = data.weather == "ash"
@@ -125,7 +125,8 @@ func build(data: Dictionary, ground, landmarks, reserved: Array[Rect2]) -> void:
 			"stone_bridge":
 				# The abutment bunker protects the north. Cover the road
 				# bend beyond it, with a second route round the orchard.
-				if _anchor(Vector2(59.5,36.5),Vector2(18,24),3.0,3.0):
+				var bank := Vector2(40,42) if skirmish else Vector2(59.5,36.5)
+				if _anchor(bank,Vector2(18,42 if skirmish else 24),3.0,3.0):
 					_mg_nest()
 				if _anchor(Vector2(73,6),Vector2(39,24),5.1,1.5):
 					_obstacles()
@@ -172,6 +173,13 @@ func build(data: Dictionary, ground, landmarks, reserved: Array[Rect2]) -> void:
 			_collect(false)
 			posts[_site].street = []
 			_inner_defences(kind)
+			if skirmish and _site in ["z_bridge","z_town"]:
+				# Temporary support sections on the reverse slope and in
+				# the north orchard. Keep preview and strategic routes intact.
+				var bridge := _site=="z_bridge"
+				var anchor := Vector2(60,45) if bridge else Vector2(178,-42)
+				if _anchor(anchor,Vector2(18,45) if bridge else _base,3.5,3.5):
+					_mortar_pit()
 		_flush()
 	_approaches()
 	_paving = []

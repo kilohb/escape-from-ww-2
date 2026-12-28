@@ -32,7 +32,7 @@ var _cells := {}
 var _vaults := {}
 
 
-func build(data: Dictionary) -> void:
+func build(data: Dictionary, skirmish := false) -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	ground.name = "Terrain"
 	landscape.name = "Landscape"
@@ -49,7 +49,7 @@ func build(data: Dictionary) -> void:
 	ground.piers = landmarks.piers
 	city = DISTRICTS[data.id].new()
 	add_child(city)
-	forts.build(data,ground,landmarks,city.footprints)
+	forts.build(data,ground,landmarks,city.footprints,skirmish)
 	ground.disturb(forts.footprints)
 	naval.build(data,ground,landmarks)
 	add_child(tramway)

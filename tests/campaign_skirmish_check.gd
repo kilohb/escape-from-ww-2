@@ -1,0 +1,295 @@
+extends "res://tests/campaign_preview_check.gd"
+
+const Fighter := preload("res://ai/fighter.gd")
+const MATCH := "poland_skirmish"
+var captures := false
+
+
+func run() -> void:
+	if "--demo" in OS.get_cmdline_user_args():
+		var blocked := preload("res://campaign/skirmish/match.gd").new()
+		blocked.data = {"id":"poland_1939"}
+		root.add_child(blocked)
+		expect(not blocked._started and not blocked.level and blocked.get_child_count()==0,"Demo blocks direct combat entry")
+		blocked.queue_free()
+		await super.run()
+		return
+	captures = "--capture" in OS.get_cmdline_user_args() and DisplayServer.get_name()!="headless"
+	root.size = Vector2i(1366,768)
+	game = Scene.instantiate()
+	root.add_child(game)
+	current_scene = game
+	await frames(4)
+	var survey = game.world
+	var saved = game.state
+	expect(game.table.buttons.has(MATCH),"Poland action available")
+	await _capture("table")
+	var baseline := get_node_count()
+	await button(MATCH)
+	var battle = game.quay
+	if not battle:
+		push_error("Match not created")
+		quit(1)
+		return
+	battle.set_physics_process(false)
+	await frames(3)
+	expect(battle.fighters.size()==20 and not battle.player and battle.strength==[10,10],"Spectating 10 v 10")
+	expect(not survey.is_inside_tree() and root.get_camera_3d()==battle.camera,"Single active battlefield")
+	expect(battle.sites[0].points.size()==1 and battle.sites[1].points.size()==2,"Real bridge and two town flags")
+	preload("res://tests/campaign_orders_check.gd").verify(battle,expect)
+	_local(battle)
+	_terrain(battle)
+	_score(battle)
+	battle.orders = preload("res://campaign/skirmish/orders.gd").new()
+	battle.orders.setup(battle)
+	await preload("res://tests/campaign_guns_check.gd").verify(battle,expect)
+	await _controls(battle)
+	_victory(battle)
+	await _back(baseline,survey,saved)
+	for id in ["norway_1940","stalingrad_1942"]:
+		await button(id)
+		expect(not game.table.buttons.has(MATCH),id+" no combat action")
+	await button("poland_1939")
+	survey = game.world
+	saved = game.state
+	await frames(3)
+	baseline = get_node_count()
+	await button(MATCH)
+	await _simulate(game.quay)
+	await _back(baseline,survey,saved)
+	print("CAMPAIGN SKIRMISH  %d/%d"%[count-problems.size(),count])
+	game.queue_free()
+	await process_frame
+	quit(int(not problems.is_empty()))
+
+
+func _capture(label: String) -> void:
+	if not captures: return
+	await RenderingServer.frame_post_draw
+	var image := root.get_texture().get_image()
+	expect(image.get_size()==Vector2i(1366,768) and image.save_png("res://.godot/skirmish-"+label+".png")==OK,"Capture "+label)
+
+
+func _back(baseline: int, survey, saved) -> void:
+	var battle = game.quay
+	var level = battle.level
+	var unit = battle.fighters[0]
+	await tap(KEY_F8)
+	await frames(5)
+	expect(not is_instance_valid(battle) and not is_instance_valid(level) and not is_instance_valid(unit),"Release match and all fighters")
+	expect(game.world==survey and game.state==saved and game.table.visible and root.get_camera_3d()==game.camera,"Restore survey")
+	expect(get_node_count()==baseline,"No orphaned map children, before %d now %d"%[baseline,get_node_count()])
+
+
+func _local(battle) -> void:
+	# Run sight and sound clocks independently of the gun trials. Feeding
+	# this fire mission to the mortar crew would give them a second valid target.
+	var orders := preload("res://campaign/skirmish/orders.gd").new()
+	orders.setup(battle)
+	var local: Fighter = battle.fighters[10]
+	var far: Fighter = battle.fighters[15]
+	var shooter: Fighter = battle.fighters[1]
+	var origin := shooter.position
+	shooter.position = Vector3(25,0.55,24)
+	local.position = Vector3(35,0.55,24)
+	orders._index()
+	orders.gunshot(shooter)
+	orders.report(local,shooter)
+	expect(local.heard_age==0 and orders.squad(local).seen.has(shooter.id),"Bridge hears and sees local attacker")
+	expect(far.heard_from==Vector3.ZERO and far.heard_age==INF and orders.squad(far).seen.is_empty() and orders.sightings(far).is_empty(),"No cross-town coordinates")
+	shooter.position = origin
+	battle.elapsed += 3.01
+	orders.tick(3.01)
+	expect(not orders.squad(local).seen.has(shooter.id) and local.heard_age==INF and local.heard_from==Vector3.ZERO,"Clear stale sight and sound")
+	expect(orders.sightings(local).size()==1,"Separate artillery channel")
+	battle.elapsed += 2
+	orders.tick(2)
+	expect(orders.sightings(local).is_empty(),"Expire mortar spot")
+	orders = preload("res://campaign/skirmish/orders.gd").new()
+	orders.setup(battle)
+	var counts := [0,0,0,0]
+	for i in 60:
+		var before: int = orders._batch
+		battle.elapsed += 1.0/60
+		orders.tick(1.0/60)
+		if before!=orders._batch: counts[before]+=1
+	expect(counts==[5,5,5,5],"Decisions staggered at 5 Hz "+str(counts))
+	expect(far.intent.get("stance","stand")!="prone" and far.heard_age==INF,"Distant reserve not pinned by bridge fire")
+
+
+func _terrain(battle) -> void:
+	var terrain = battle.terrain
+	var a: Vector3 = terrain.floor_at(Vector3(-21.5,0,57))
+	var b: Vector3 = terrain.floor_at(a+Vector3(-0.847998,0,0.529999)*7)+Vector3.UP*1.33
+	expect(terrain.clear(a+Vector3.UP*1.35,b) and not terrain.clear(a+Vector3.UP*0.78,b),"Standing eye and crouched bore at trench lip")
+	var u: Fighter = battle.fighters[0]
+	var pos := u.position
+	u.position = Vector3(16,0.55,24)
+	for i in 160:
+		terrain.steer(u,Vector3.FORWARD,5.4,1.0/60)
+	expect(u.position.z>17 and terrain.valid(u.position),"Bridge edge excludes deep water")
+	u.position = pos
+
+
+func _score(battle) -> void:
+	var a: Fighter = battle.fighters[0]
+	var d: Fighter = battle.fighters[10]
+	var bridge: Dictionary = battle.sites[0]
+	var town: Dictionary = battle.sites[1]
+	var saved: float = battle.remaining
+	a.position = bridge.points[0]
+	d.position = a.position+Vector3.UP*3
+	battle._score(4)
+	expect(bridge.score==4 and bridge.inside==[1,0] and town.score==0,"Same-level advantage +1/sec")
+	d.position = a.position
+	battle._score(4)
+	expect(bridge.score==4,"Tie holds")
+	a.position = town.points[1]
+	battle._score(4)
+	expect(bridge.score==3 and town.score==4,"Defender -0.25/sec, simultaneous east-town capture")
+	bridge.score = 89
+	town.score = 0
+	d.position = Vector3(33,0.55,24)
+	a.position = bridge.points[0]
+	battle._score(1)
+	expect(bridge.owner==0 and town.owner==1 and battle.winner==-1,"Exactly one point changes hands at 90")
+	bridge.owner = 1
+	bridge.score = 0
+	battle.remaining = saved
+
+
+func _controls(battle) -> void:
+	await tap(KEY_Z)
+	expect(battle.player and battle.player.side==0 and battle.fighters.has(battle.player) and battle.player.grace==0,"Take existing attack slot")
+	expect(not battle.fighters[15].visible,"Joining an active slot hides distant enemies")
+	await tap(KEY_TAB)
+	expect(not battle.player and battle.fighters[15].visible,"Back to spectator")
+	await tap(KEY_C)
+	expect(battle.player and battle.player.side==1 and battle.fighters.size()==20,"Take existing defence slot")
+	var u: Fighter = battle.player
+	u._state("ready")
+	battle.trigger = false
+	battle.tracers.clear()
+	battle._score(0)
+	battle.guns.leave(u)
+	battle._grenades.clear()
+	battle.player_move = Vector2.ZERO
+	for g in battle.guns.items:
+		if g.site_id!="z_bridge": continue
+		if g.crew: battle.guns.leave(g.crew)
+		u.position = g.seat_pos
+		u.toss_left = 0
+		await tap(KEY_E)
+		expect(g.gunner==u,g.id+" physical E")
+		if g.gunner!=u: continue
+		battle._view(0.2)
+		battle.tracers.clear()
+		var target := Vector3(25,0.55,29)
+		if g.kind=="mortar_pit": target = Vector3(14,0.55,24)
+		var move := InputEventMouseMotion.new()
+		move.position = battle.camera.unproject_position(target)
+		root.push_input(move,true)
+		battle.aim = battle._cursor_point()
+		g.cooldown = 0
+		g.reload = 0
+		var before: int = g.shots
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = move.position
+		click.pressed = true
+		root.push_input(click,true)
+		battle.guns.tick(1.0/60)
+		expect(g.shots>before,g.id+" left click fires")
+		click.pressed = false
+		root.push_input(click,true)
+		battle._single = false
+		u._pose(0.2)
+		u.avatar.operate(g)
+		battle._view(0.1)
+		await frames(3)
+		if g.kind=="mortar_pit" and battle.guns.shells:
+			battle.guns.tick(battle.guns.shells[0].left-1.8)
+			battle.hud.queue_redraw()
+		await _capture(g.kind)
+		await tap(KEY_E)
+		expect(not battle.guns.mounted(u),g.id+" E to leave")
+
+
+func _victory(battle) -> void:
+	var u: Fighter = battle.fighters[0]
+	battle.join(-1)
+	u._die()
+	battle._physics_process(1.0/60)
+	expect(battle.reserves[0]==30 and u.condition=="dead","No instant replacement")
+	battle.elapsed += battle.REPLACE
+	battle._physics_process(1.0/60)
+	expect(battle.reserves[0]==29 and u.condition=="ready" and u.grace==0 and battle.fighters.size()==20,"One reserve rejoins the vacated slot")
+	battle.remaining = 0.5
+	battle._score(1)
+	expect(battle.winner==1 and battle.remaining==0,"Defence wins on timeout")
+	battle.winner = -1
+	battle.remaining = 2
+	for site in battle.sites:
+		site.score = 89
+		battle.fighters[battle.sites.find(site)].position = site.points[0]
+	for v in battle.fighters:
+		if v.side==1: v.position = Vector3(33,0.55,24)
+		else: v._state("ready")
+	battle._score(1)
+	expect(battle.winner==0 and battle.sites[1].owner==0 and battle.sites[0].owner==0,"Both flags decide the match")
+	battle.sites[1].owner = 1
+	battle.sites[1].score = 0
+	for side in 2:
+		battle.winner = -1
+		battle.reserves = [1,1]
+		battle.reserves[side] = 0
+		for v in battle.fighters:
+			v._state("dead" if v.side==side else "ready")
+		battle._score(0)
+		expect(battle.winner==1-side,"Exhausted pool side "+str(side))
+
+
+func _simulate(battle) -> void:
+	var samples := [[],[],[],[]]
+	var origins := {}
+	var stalled := {}
+	var invalid := {}
+	var stuck := {}
+	var orders := {}
+	for i in 3600:
+		await physics_frame
+		samples[0].append(battle.ai_usec)
+		samples[1].append(battle.decision_usec)
+		samples[2].append(battle.action_usec)
+		samples[3].append(battle.tick_usec)
+		if i==240 or i==2100:
+			await _capture("bridge" if i==240 else "reinforcements")
+		if i%6: continue
+		for u: Fighter in battle.fighters:
+			if u.condition=="dead": continue
+			var p := u.position
+			if not battle.terrain.valid(p) or absf(p.y-battle.terrain.floor_at(p).y)>0.02 or battle.level.swim_depth(Vector2(p.x,p.z))>0.6:
+				invalid[u.id] = p
+			var goal: Vector3 = u.intent.get("move_target",p)
+			if u.condition!="ready" or u.avatar.treating or battle.guns.mounted(u) or goal.distance_to(p)<1.5 or p.distance_to(origins.get(u.id,Vector3.INF))>0.45:
+				origins[u.id] = p
+				stalled[u.id] = i
+			elif i-stalled.get(u.id,i)>480:
+				stuck[u.id] = [p,goal]
+		for q in battle.orders.squads:
+			orders[q.order] = true
+	expect(invalid.is_empty(),"No clipping / deep water "+str(invalid))
+	expect(stuck.is_empty(),"No 8s stationary march "+str(stuck))
+	expect(battle.first_fire.min()>=0 and battle.first_fire.max()<60 and battle.hits.min()>0,"Both teams engage within one minute")
+	expect(battle.elapsed>=60 and battle.fighters.size()==20,"60 seconds, 20 slots")
+	var report := FileAccess.open("res://.godot/skirmish-"+DisplayServer.get_name()+"-perf.txt",FileAccess.WRITE)
+	var summary := "60s · 20 slots · first shot %s hits %s score %.2f · commands %s"%[battle.first_fire,battle.hits,battle.sites[0].score,orders.keys()]
+	print(summary)
+	report.store_line(summary)
+	for index in 4:
+		var values: Array = samples[index]
+		values.sort()
+		var result := "%s P95 %.3f ms P99 %.3f ms"%[["AI","orders","action","simulation"][index],values[3419]/1000.0,values[3563]/1000.0]
+		print(result)
+		report.store_line(result)
+	report.close()

@@ -87,12 +87,16 @@ func _ready() -> void:
 func _select_map(id: String) -> void:
 	if quay:
 		return
-	if id != MapTable.QUAY_ID:
+	if id == MapTable.SKIRMISH and data.id == "poland_1939":
+		quay = preload("res://campaign/skirmish/match.gd").new()
+		quay.data = data
+	elif id == MapTable.QUAY_ID:
+		quay = preload("res://campaign/quay/tidegate.tscn").instantiate()
+	else:
 		switch_map(id)
 		return
 	# Keep the survey in memory, outside the active physics and lighting world.
-	# Only Tidegate processes input and time until the player returns.
-	quay = preload("res://campaign/quay/tidegate.tscn").instantiate()
+	# Only the selected match processes input and time until the player returns.
 	quay.return_requested.connect(_return_to_table, CONNECT_DEFERRED | CONNECT_ONE_SHOT)
 	table.hide()
 	process_mode = Node.PROCESS_MODE_DISABLED

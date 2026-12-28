@@ -10,13 +10,12 @@
 - **試玩版**　兩個匯出包帶 `release_demo`，本機用 `-- --demo`。直接進入波蘭大村觀戰。每次啟動先顯示指南，撳「進入戰場設定」、Space 或 Esc 關閉。左上揀地圖、人數同路線，底部揀主槍，右上揀攻方或守方。落場鎖定一把槍，返回觀戰可再揀，重開同換圖保留選擇。`?`／F1 重開指南，Esc 暫停、重開、返回設定、開關音樂或離開。
 - **開發版**　正常啟動實戰訓練，F2 靶場，F9 村戰，F10 換圖，1–7 換槍。兩版都可用 Tab 接手指揮官，預設攻方，再落場沿用上次選擇。兩隊共用同一套 AI，預設 5v5，每隊支援 1–12 人。
 - **三大陣營**：Axis / Allies / Comintern（基礎槍陣營專屬，稀有槍靠 Loot Box 抽中解鎖，簡化 5 種通用彈藥）。
-
 ## TODO（優先順序）
 - [ ] **UI 改版＋現代甲調整**：重排 Arc Raiders 三欄裝備介面（彈藥專格／快捷格／保險箱移右欄），現代甲改扣通用背囊格。
-- [ ] **大地圖 AI 班級＋可互動工事**：接上開火、90 分佔點規則同 AI 操機槍／迫擊炮，先驗證波蘭兩據點 5 人班實戰。
+- [ ] **波蘭平衡驗證**　覆核整局勝率、長局彈藥與增援節奏，50–100 人未實測。
 - [ ] **Alpha 03B 後續**：共用倉庫、商店、撤離結算、Loot Box 抽獎與載具。
-
 ## DONE
+- **[Alpha 03C Track 2](design/CampaignSkirmish.md)**　[波蘭地圖桌](.godot/skirmish-table.png) → [石橋 ⇄ 十字古鎮 10v10](.godot/skirmish-bridge.png)。Z 攻、C 守、Tab 觀戰、F8 還原預覽。四班共享預烘路線，局部記憶 3 秒，僵持 30 秒轉側翼。兩區各 90 分，10 分鐘、每方 30 名預備兵、陣亡 10 秒補位。實戰區 5 座工事（移設橋頭槍巢、加兩個炮坑），E 接手[重機槍](.godot/skirmish-mg_nest.png)／[迫擊炮](.godot/skirmish-mortar_pit.png)。地面射線按真實網格，部分建築及低牆用近似高度。
 - **[Alpha 03B-2 P0+P1](design/WeaponTiers.md)**　雙主槍（1s 切槍）、一次性反坦（`faust`/`at3_disp`）、4 格重甲 H＋現代甲 X、5 路線 16 Augment＋Tactical T3 背囊補格、P1 新槍與圖示、火瓶、CS2 破片炸煙＋修 >8 煙。無畫面 `loadout 272/272`、`p1 83/83`、`weapon 175/175`、`throw 78/78`、`battle 118/118`、`village 140/140 ×3`、`demo 82/82`。
 - **[03C 預備 Track B](design/CampaignMaps.md) §8**　四圖共用地圖桌，潮門 F8 返回。三圖 `emplacements` 共 134 座，66 重機槍＋22 迫擊炮可按 E 試瞄，40 碉堡槍口＋6 設施炮供串接。`zone_combat_data` 有 21 區、27 佔點、63 入口、30 條雙向陸路。改地形後用 `campaign_zone_check.gd -- --bake` 重建 `maps/routes/`。密封碉堡用後方操作位（`remote`），火箭炮共用 `howitzer` 類別，另標 `variant=rockets`。
 - **潮門海關 5v5**　第四格開發圖 88 × 60 m。[實機路線](.godot/quay/routes.png)　G 查路，Z 叫 A 軍港，C 叫 B 水閘，任一圈連續佔優 15 秒勝。P 探圖試雙梯台及單層切頂暗渠。攻方指揮官出生至 A 長／短 80.9／70.7 m，B 長／短 74.1／70.4 m。守方兩點各兩人，中路一人機動。無畫面 131/131，D3D12 1366×768 目檢。兩場指定主攻由攻方勝出，仍待真人平衡試玩。單機，AI 行地面。
@@ -26,9 +25,9 @@
 - **波蘭**　6 座，[穀斗農舍](.godot/lofts/po1.jpg)、[西站信號樓](.godot/lofts/po2-angle.jpg)、木場、觀測堡、宿舍及變電房。白樺塔同信號樓距離約 38 m，信號樓改守東、南。最高 34.3 m，最近淨距 62.13 m。車站至白樺前哨實走 80.91 m／14.98 秒。
 - **挪威**　6 座，[林場木倉](.godot/lofts/no1-angle.jpg)、[鹽倉吊機](.godot/lofts/no3.jpg)、濱海觀測堡及卸礦房。調車場南面留空畀車頂反制。湖心島可行東橋或[泅渡](.godot/lake/crossing.mp4)，水深 1.05 m 自動游水，速度 2 m/s。最高 101.2 m，最近淨距 58.65 m。漁村至淺灣 67.23 m／12.45 秒。
 - **史太林格勒**　11 座，[斷磚窯](.godot/lofts/lookout.jpg)、電報站、[配電架](.godot/lofts/st10-angle.jpg)、吊貨倉等。南環糧站及百貨後巷堡將主要掩體轉離北側，降低同附近高樓一齊守住內街嘅優勢。[蘇軍旗幟](.godot/depots/flag-front.jpg)。最高 58.8 m，最近淨距 59.07 m。噴泉至防空台 66.51 m／12.32 秒。
-- 647 幢沿街建築及殘樓、73 組街廓、92 個凹入門廊、125 段戰壕、71 個彈坑、199 個首級平台另加 23 個上層平台。18 間單層室內只留正門，[主廳同側廳一齊切頂](.godot/lines/melt-2.jpg)。218 段主路中央 6.4 m 及轉角已驗淨空。深河海面禁行，艦艇靜態。未接實戰 AI、游泳 AI、駕駛、炸橋或存檔。
+- 647 幢沿街建築及殘樓、73 組街廓、92 個凹入門廊、125 段戰壕、71 個彈坑、199 個首級平台另加 23 個上層平台。18 間單層室內只留正門，[主廳同側廳一齊切頂](.godot/lines/melt-2.jpg)。218 段主路中央 6.4 m 及轉角已驗淨空。深河海面禁行，艦艇靜態。戰役實戰只開放波蘭兩點，未接游泳 AI、駕駛、炸橋或存檔。
 - [上落車近鏡](.godot/campaign-tram.mp4)　電車頂高 3.2 m，貨卡頂高 3.4 m。Space 扣頂撐上，冇欄可直接行落車或按 Space 攀住邊沿落地。磚牆、管道同吊架遮住嘅天台邊要移開先可以跳。外梯按 Space 扶梯，W 上 S 落，放手停住。高台邊按 Space 跳落，先揀下層，有空位亦可落街，落差逾 2.5 m 最多倒地 3.5 秒。
-- Track B 四圖[入口](.godot/trackb-hub.png)／[潮門](.godot/trackb-quay.png)／[機槍](.godot/trackb-mg.png)／[迫擊炮](.godot/trackb-mortar.png) 1366×768。戰役無畫面 10 組 13451/13451，D3D12 8 組 6408/6408（實走及導航只跑無畫面），挪威 Home 已計入山高。試玩隔離連兩個場景直開，無畫面 85/85、D3D12 88/88。
+- 03C 驗收　20 人自戰 60 秒（3600 幀），AI 決策＋行動 P95／P99 毫秒　[無畫面](.godot/skirmish-headless-perf.txt) 1.169／1.533（99/99），[D3D12](.godot/skirmish-Windows-perf.txt) 2.117／2.985（104/104，1366×768）。雙方首槍 1.85／2.35 秒，冇穿地、深水或 8 秒行軍停滯。另驗正面與側翼轉點。兩模式皆過四圖 51、潮門 131、直接開實戰試玩隔離 3，demo_check 各 82、85。無畫面預覽 663、工事 1114、班令 13。
 
 | 03A-R 舊版地圖 | JSON＋驗證 / 建圖 ms | 世界節點 / MultiMesh 實例 | Draw Calls 中位 高空 / 地面 | FPS 高空 / 地面 | 烘焙 ms 全圖 / 128 m |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -121,15 +120,16 @@ $gpu = '--path','.','--windowed','--resolution','1366x768','--position','10000,1
 & $godot --headless --path . --script res://tests/campaign_nav_check.gd; if ($LASTEXITCODE) { throw "campaign nav" }
 & $godot @gpu --script res://tests/campaign_capture.gd --quit-after 3000; if ($LASTEXITCODE) { throw "capture" }
 foreach ($map in "poland_1939","norway_1940","stalingrad_1942") { & $godot @gpu --script res://tests/campaign_capture.gd --quit-after 4000 '--' --walk --one $map; if ($LASTEXITCODE) { throw "patrol $map" } }
+& $godot @gpu --disable-vsync --script res://tests/campaign_skirmish_check.gd '--' --capture; if ($LASTEXITCODE) { throw "skirmish" }
 $render = $gpu[0..10]; & $godot @render --disable-vsync --script res://tests/campaign_perf.gd; if ($LASTEXITCODE) { throw "performance" }
 foreach ($t in 'verticality_check','village_check','weapon_check','garrison_check','pose_check','battle_check','movement_check','throw_check','cone_check','view_check','observation_check','vault_check','tactics_check','field_check','brain_check','range_check','no_hp_check','trial_check','ttfh_check','navigation_check') {
     & $godot @gpu --script "res://tests/$t.gd" --quit-after 6000
     if ($LASTEXITCODE -ne 0) { throw "$t failed" }
 }
-foreach ($t in "map","facility","road","walk","preview","quay","hub","emplacement","zone") { & $godot --headless --path . --fixed-fps 60 --script "res://tests/campaign_${t}_check.gd" --quit-after 60000; if ($LASTEXITCODE) { throw "campaign $t" } }
+foreach ($t in "map","facility","road","walk","preview","quay","hub","emplacement","zone","skirmish") { & $godot --headless --path . --fixed-fps 60 --script "res://tests/campaign_${t}_check.gd" --quit-after 60000; if ($LASTEXITCODE) { throw "campaign $t" } }
 foreach ($mode in 'headless','gpu') {
     $options = if ($mode -eq 'gpu') { $gpu } else { '--headless','--path','.','--fixed-fps','60' }
-    foreach ($t in 'hub','quay') { & $godot @options --script "res://tests/campaign_${t}_check.gd" '--' --demo; if ($LASTEXITCODE) { throw "$mode $t demo" } }
+    foreach ($t in 'hub','quay','skirmish') { & $godot @options --script "res://tests/campaign_${t}_check.gd" '--' --demo; if ($LASTEXITCODE) { throw "$mode $t demo" } }
     & $godot @options --script res://tests/demo_check.gd --quit-after 6000 '--' --demo
     if ($LASTEXITCODE -ne 0) { throw "$mode demo failed" }
 }

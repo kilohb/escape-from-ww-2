@@ -9,6 +9,7 @@ signal changed
 
 const DB = preload("res://campaign/map_db.gd")
 const QUAY_ID := "tidegate"
+const SKIRMISH := "poland_skirmish"
 const Chart = preload("res://campaign/map_chart.gd")
 const State = preload("res://campaign/facility_state.gd")
 const DESIGN := Vector2(1440, 810) # project.godot uses canvas_items + expand
@@ -63,7 +64,9 @@ func _ready() -> void:
 
 func _layout() -> void:
 	_offset = ((size - DESIGN) * 0.5).round()
-	chart.position = _offset + Vector2(22, 84)
+	var strip := 54 if data.get("id") == "poland_1939" else 0
+	chart.position = _offset + Vector2(22,84+strip)
+	chart.size = Vector2(806,664-strip)
 	queue_redraw()
 
 func _show_hint(item: Dictionary) -> void:
@@ -73,6 +76,7 @@ func _show_hint(item: Dictionary) -> void:
 func setup(map: Dictionary, simulation: State) -> void:
 	data = map
 	state = simulation
+	_layout()
 	if _tabs.is_empty():
 		for id in DB.IDS:
 			var entry := data if data.id == id else DB.load_map(id)
@@ -122,7 +126,7 @@ func _gui_input(event: InputEvent) -> void:
 		_action(key)
 
 func _action(key: String) -> void:
-	if key in _tabs:
+	if key in _tabs or key == SKIRMISH:
 		if key != data.id:
 			map_requested.emit(key)
 		return
@@ -182,6 +186,8 @@ func _draw() -> void:
 	draw_set_transform(_offset)
 	draw_rect(Rect2(27, 89, 806, 664), Color("0f1717"))
 	_header()
+	if data.id == "poland_1939":
+		_button(SKIRMISH,Rect2(22,84,806,46),"啟動兩據點實戰（石橋 ⇄ 十字古鎮 · 10v10）",GOLD)
 	_button("briefing", Rect2(848,84,283,46), "軍官作戰簡報", PALE if briefing else PANEL)
 	var cy := 103 if briefing else 111
 	draw_polyline([Vector2(1081,214-cy),Vector2(1089,cy),Vector2(1097,214-cy)], DESK if briefing else PALE, 2.2, true)
