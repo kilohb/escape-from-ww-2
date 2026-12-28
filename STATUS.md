@@ -10,10 +10,10 @@
 - **試玩版**　兩個匯出包帶 `release_demo`，本機用 `-- --demo`。直接進入波蘭大村觀戰。每次啟動先顯示指南，撳「進入戰場設定」、Space 或 Esc 關閉。左上揀地圖、人數同路線，底部揀主槍，右上揀攻方或守方。落場鎖定一把槍，返回觀戰可再揀，重開同換圖保留選擇。`?`／F1 重開指南，Esc 暫停、重開、返回設定、開關音樂或離開。
 - **開發版**　正常啟動實戰訓練，F2 靶場，F9 村戰，F10 換圖，1–7 換槍。兩版都可用 Tab 接手指揮官，預設攻方，再落場沿用上次選擇。兩隊共用同一套 AI，預設 5v5，每隊支援 1–12 人。
 - **三大陣營**：Axis / Allies / Comintern（基礎槍陣營專屬，稀有槍靠 Loot Box 抽中解鎖，簡化 5 種通用彈藥）。
-## TODO（優先順序）
-- [ ] **UI 改版＋現代甲調整**：重排 Arc Raiders 三欄裝備介面（彈藥專格／快捷格／保險箱移右欄），現代甲改扣通用背囊格。
-- [ ] **波蘭平衡驗證**　覆核整局勝率、長局彈藥與增援節奏，50–100 人未實測。
-- [ ] **Alpha 03B 後續**：共用倉庫、商店、撤離結算、Loot Box 抽獎與載具。
+## TODO（優先順序 · 詳見 [CampaignSkirmish §6](design/CampaignSkirmish.md)）
+- [ ] **03B-5 ＋ 03C.2 進行中**：頭盔耐久彈孔＋8 首 CC-BY 試聽 BGM｜迫擊炮 22–75m 狙擊推鏡＋前線友軍報點閉環＋AI 1.6s 避炮＋後方安全復活。
+- [ ] **全圖大戰役擴展**：挪威／史太林格勒 50–100 人跨區調度、戰略設施（防空／干擾／榴彈炮／工廠）實戰聯動、右鍵小隊陣型指揮。
+- [ ] **經濟與載具**：共用基地倉庫（Stash）、商店買賣、撤離結算、Loot Box 抽獎、實戰載具（裝甲車／坦克／海軍艦艇）與 AI 游泳。
 ## DONE
 - **[03C.1 Track 2](design/CampaignSkirmish.md)**　[波蘭地圖桌](.godot/skirmish-table.png) → [10v10](.godot/skirmish-bridge.png)。Z 攻、C 守、Tab 觀戰、F8 返回。觀戰按 1 睇[石橋](.godot/skirmish-zone-bridge.png) 65×42 m（橋面、兩端掩體、碉堡及 MG，沿河壕、後排炮坑同深水唔計），2 睇[古鎮](.godot/skirmish-zone-town.png) 94×116 m。人同 AI 共用虛線內同層判定，攻優 +1/s、平手停、守優 −0.25/s。[45 分換旗](.godot/skirmish-flag-2.png)，反推可逆，[90 鎖定](.godot/skirmish-flag-4.png)。10 分鐘、每方 30 名預備兵、10 秒補位。E 接手[固定 MG](.godot/skirmish-mg_nest.png)（按實際中彈者計一次掩體）或[迫擊炮](.godot/skirmish-mortar_pit.png)。
 - **[Alpha 03B-2 P0+P1](design/WeaponTiers.md)**　雙主槍（1s 切槍）、一次性反坦（`faust`/`at3_disp`）、4 格重甲 H＋現代甲 X、5 路線 16 Augment＋Tactical T3 背囊補格、P1 新槍與圖示、火瓶、CS2 破片炸煙＋修 >8 煙。無畫面 `loadout 272/272`、`p1 83/83`、`weapon 175/175`、`throw 78/78`、`battle 118/118`、`village 140/140 ×3`、`demo 82/82`。

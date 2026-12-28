@@ -4,8 +4,11 @@ Alpha 02G.5 新增嘅音效由本作自行合成，22,050 Hz、16-bit 單聲道�
 槍聲　shotgun、sniper、lmg、pistol
 投擲　frag_boom、flash_bang、flash_ring、smoke_hiss
 動作同介面　footstep、ui_click、ui_alert
-Alpha 02G.6 原創器樂配樂由 OpenAI Sound 生成，再剪接循環同調校音量。22,050 Hz、16-bit 單聲道。
-assets/music/menu_bgm.wav、assets/music/combat_bgm.wav
+
+背景配樂試聽池（assets/music/*.mp3）採用 Kevin MacLeod (incompetech.com) 作品，以 Creative Commons: By Attribution 4.0 License 授權：
+https://creativecommons.org/licenses/by/4.0/
+選單／簡報候選：The Descent、Aftermath、Hero Down
+戰鬥候選：Five Armies、Prelude and Action、Volatile Reaction、Strength of the Titans
 
 多謝以下 Freesound 創作者分享音效。每項來源頁均標明 CC0 1.0 Universal。
 https://creativecommons.org/publicdomain/zero/1.0/
