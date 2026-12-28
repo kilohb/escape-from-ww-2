@@ -7,11 +7,13 @@ const Weapons := preload("res://weapon_data.gd")
 const MG := 5
 const NEAR := 22.0
 const FAR := 75.0
-const WARNING := 2.0
-const SAFE := 5.0
+const WARNING := 1.6
+const RELOAD := 3.5
+const FRESH := 2.0
 var game
 var items: Array[Dictionary] = []
 var shells: Array[Dictionary] = []
+var _shell_id := 0
 var _assign_in := 0.0
 var _pressed := false
 
@@ -23,7 +25,8 @@ func setup(host) -> void:
 			continue
 		item.merge({"crew":null,"gunner":null,"ammo":Weapons.GUNS[MG].mag,"heat":0.0,
 			"cooldown":0.0,"reload":0.0,"shots":0,"burst":0.0,"check":0.0,
-			"target":Vector3.INF,"site":int(item.site_id=="z_town")},true)
+			"target":Vector3.INF,"site":int(item.site_id=="z_town"),
+			"revealed_until":0.0,"fired_by":-1},true)
 		items.append(item)
 
 
@@ -121,6 +124,10 @@ func _seat(g: Dictionary, u: Fighter) -> void:
 	u.avatar.crawling = false
 	u.braced = true
 	u.reset_physics_interpolation()
+	if g.kind=="mg_nest" and u!=game.player:
+		# The new gunner must settle before picking a target. Reload and
+		# barrel timers continue while the crew changes.
+		g.check = game.rng.randf_range(0.25,0.40)
 
 
 func reload_box(u: Fighter) -> void:
@@ -145,7 +152,7 @@ func status(u: Fighter) -> String:
 		var belt := "換箱 %.1f s"%g.reload if g.reload>0 else "%d / 50　R 換箱"%g.ammo
 		return "MG 34　±55°　%s　E 離座"%belt
 	var distance := _flat(game.aim-g.pos).length()
-	var ready := "左鍵發射" if g.cooldown<=0 else "冷卻 %.1f s"%g.cooldown
+	var ready := "左鍵發射" if g.cooldown<=0 else "裝填 %.1f s"%g.cooldown
 	return "迫擊炮　%.1f m　%s　E 離座"%[distance,ready if distance>=NEAR and distance<=FAR else "射程 22–75 m"]
 
 
@@ -155,7 +162,7 @@ func _defending(u: Fighter, g: Dictionary) -> bool:
 
 
 func _assign(g: Dictionary) -> void:
-	if game.danger_at(g.seat_pos):
+	if game.danger_at(g.seat_pos,true):
 		return
 	for other in items:
 		if other.site==g.site and other.kind==g.kind and other.crew:
@@ -178,7 +185,6 @@ func _assign(g: Dictionary) -> void:
 
 func tick(dt: float, pulse := false) -> void:
 	_pressed = game.trigger or pulse
-	_flights(dt)
 	_assign_in -= dt
 	for g in items:
 		g.cooldown = Weapons.cooldown_step(g.cooldown,dt)
@@ -196,14 +202,20 @@ func tick(dt: float, pulse := false) -> void:
 		var abandon := not _defending(u,g)
 		if u==game.player:
 			abandon = game.player_move!=Vector2.ZERO or not g.gunner
-		if abandon or u.condition!="ready" or game.danger(u) or game.danger_at(g.seat_pos):
+		if abandon or u.condition!="ready":
+			leave(u)
+			continue
+		if g.gunner and game.dismounting(u):
+			continue
+		if game.danger(u) or game.danger_at(g.seat_pos,not g.gunner):
 			leave(u)
 			continue
 		if not g.gunner:
 			if not _can_reach(u,g) or u.avatar.dive_left>0 or u.toss_left>0:
 				continue
 			_seat(g,u)
-		g.check -= dt
+		else:
+			g.check -= dt
 		if g.kind=="mg_nest":
 			_machine_gun(g,u,dt)
 		else:
@@ -213,7 +225,7 @@ func tick(dt: float, pulse := false) -> void:
 
 
 func _direct(g: Dictionary,u: Fighter) -> Vector3:
-	var nearest: float = Weapons.GUNS[MG].sight_range
+	var nearest: float = game.sight_range(u)
 	var point := Vector3.INF
 	for v: Fighter in game.orders.nearby(g.pos,nearest):
 		if v.side==u.side or v.condition!="ready":
@@ -265,29 +277,65 @@ func _machine_gun(g: Dictionary, u: Fighter, dt: float) -> void:
 
 
 static func scatter(distance: float) -> float:
-	return remap(clampf(distance,NEAR,FAR),NEAR,FAR,1.4,3.3)
+	return maxf(2.0,remap(clampf(distance,NEAR,FAR),NEAR,FAR,1.4,3.3))
 
 
-func _safe(side: int,p: Vector3) -> bool:
+func solution(g: Dictionary,u: Fighter,point: Vector3) -> Dictionary:
+	var distance := _flat(point-g.pos).length()
+	var calibrated := false
+	for mark in game.orders.sightings(u):
+		if mark.age<=FRESH and _flat(mark.pos-point).length_squared()<=9.0:
+			calibrated = true
+			break
+	var blind := not calibrated and distance>38.0
+	return {"distance":distance,"calibrated":calibrated,"blind":blind,
+		"scatter":scatter(distance)*(2.0 if blind else 1.0)}
+
+
+func bearings(u: Fighter) -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	if u:
+		for g in items:
+			if g.fired_by!=u.side and game.elapsed<g.revealed_until:
+				var angle := _flat(g.pos-u.position).angle()
+				result.append(Vector2.from_angle(snappedf(angle,TAU/8)))
+	return result
+
+
+func _safe(side: int,p: Vector3,radius := 5.0) -> bool:
 	for friend: Fighter in game.fighters:
-		if friend.side==side and friend.condition!="dead" and _flat(friend.position-p).length_squared()<SAFE*SAFE:
+		if friend.side==side and friend.condition!="dead" and _flat(friend.position-p).length_squared()<radius*radius:
 			return false
 	return true
 
 
 func _cluster(g: Dictionary,u: Fighter) -> Vector3:
-	var reports: Array = game.orders.sightings(u)
+	# Last known ground positions only. A direct sighting replaces a report
+	# of the same soldier, so one target cannot count as a group.
+	var contacts := {}
+	for mark in game.orders.sightings(u):
+		if mark.age<=FRESH:
+			contacts[mark.target_id] = mark
+	for v: Fighter in game.orders.nearby(g.pos,game.sight_range(u)):
+		if game.visible_enemy(u,v,true):
+			contacts[v.id] = {"pos":v.position,"mg":mounted(v).get("kind")=="mg_nest"}
+	return _priority(g,u,contacts.values())
+
+
+func _priority(g: Dictionary,u: Fighter,contacts: Array) -> Vector3:
 	var point := Vector3.INF
 	var best := 0
-	for report: Vector3 in reports:
-		var distance := _flat(report-g.pos).length()
-		if distance<NEAR or distance>FAR or not _safe(u.side,report):
+	for report in contacts:
+		var distance := _flat(report.pos-g.pos).length()
+		if distance<NEAR or distance>FAR or game.roof_at(report.pos):
 			continue
-		var count := 0
-		for other: Vector3 in reports:
-			count += int(report.distance_squared_to(other)<49)
+		if not _safe(u.side,report.pos,maxf(5.0,3.5+scatter(distance))):
+			continue
+		var count := 1 if report.mg else 0
+		for other in contacts:
+			count += int(_flat(report.pos-other.pos).length_squared()<=49)
 		if count>best:
-			point = report
+			point = report.pos
 			best = count
 	return point
 
@@ -305,7 +353,8 @@ func _mortar(g: Dictionary, u: Fighter) -> void:
 	var distance := offset.length()
 	if g.cooldown>0 or distance<NEAR or distance>FAR or (human and not _pressed):
 		return
-	var shift := Vector2.from_angle(game.rng.randf()*TAU)*sqrt(game.rng.randf())*scatter(distance)
+	var radius: float = solution(g,u,point).scatter if human else scatter(distance)
+	var shift := Vector2.from_angle(game.rng.randf()*TAU)*sqrt(game.rng.randf())*radius
 	var impact: Vector3 = game.terrain.floor_at(point+Vector3(shift.x,0,shift.y))
 	if not human and not _safe(u.side,impact):
 		return
@@ -317,12 +366,15 @@ func _mortar(g: Dictionary, u: Fighter) -> void:
 	shell.mesh = mesh
 	game.add_child(shell)
 	shell.position = g.muzzle_pos
-	shells.append({"point":impact,"left":flight,"duration":flight,"origin":g.muzzle_pos,
+	_shell_id += 1
+	shells.append({"id":_shell_id,"point":impact,"left":flight,"duration":flight,"origin":g.muzzle_pos,
 			"credit":human,"model":shell})
-	g.cooldown = 4.0
+	g.cooldown = RELOAD
+	g.fired_by = u.side
+	g.revealed_until = game.elapsed+4.0
 	g.shots += 1
 	u.shots += 1
-	game.orders.gunshot(u)
+	game.orders.engagement(g.pos)
 	if AudioServer.get_driver_name()!="Dummy":
 		game.sounds.enemy_fire(g.muzzle_pos,"shotgun")
 

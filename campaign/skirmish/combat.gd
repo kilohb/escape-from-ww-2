@@ -6,6 +6,7 @@ const Kit := preload("res://loadout/loadout_db.gd")
 const Throw := preload("res://campaign/skirmish/throws.gd")
 const AI_ACCURACY := preload("res://ai/battle.gd").AI_ACCURACY
 const THROW_KEYS := {"throw_target":"grenade","smoke_target":"smoke","flash_target":"flash"}
+const DANGER_SQ := 5.0*5.0
 
 const Builder := preload("res://campaign/map_builder.gd")
 const Sounds := preload("res://weapon_audio.gd")
@@ -28,6 +29,9 @@ var trigger := false
 var player_move := Vector2.ZERO
 var _grenades: Array[Vector3] = []
 var _bottles := {}
+var _life := {}
+var _leaving := {}
+var _nearest_fuse := {}
 
 
 func setup_combat() -> void:
@@ -41,11 +45,20 @@ func setup_combat() -> void:
 	thrower.landed.connect(func(p,_shell): sounds.grenade_landed(p))
 
 
+func sight_range(u: Fighter) -> float:
+	var seat := guns.mounted(u)
+	if not seat: return Data.GUNS[u.weapon].sight_range
+	if u!=player: return 36.0
+	return 38.0 if seat.kind=="mortar_pit" else 45.0
+
+
 func visible_enemy(u: Fighter, v: Fighter, ignore_cone := false) -> bool:
 	if not v or v.side==u.side or v.condition!="ready" or u.condition!="ready":
 		return false
-	var d := v.position-u.position
-	var reach: float = Data.GUNS[u.weapon].sight_range
+	var seat := guns.mounted(u)
+	var d: Vector3 = v.position-seat.get("pos",u.position)
+	if seat: d.y = 0
+	var reach := sight_range(u)
 	if d.length_squared()>reach*reach:
 		return false
 	d.y = 0
@@ -56,39 +69,180 @@ func visible_enemy(u: Fighter, v: Fighter, ignore_cone := false) -> bool:
 	return not thrower.obscured(eye,head) and (terrain.clear(eye,head) or terrain.clear(eye,v.avatar.body_center()))
 
 
-func danger_at(p: Vector3) -> bool:
+func new_life(u: Fighter) -> void:
+	_life[u.id] = _life.get(u.id,0)+1
+	_leaving.erase(u.id)
+	_nearest_fuse.erase(u.id)
+	u.live_grenades.clear()
+	u.avatar.stop_dive()
+	u.avatar.dive_cd = 0
+
+
+# Never send a replacement to an incoming impact. Existing crew only get
+# the information their own reaction clock has delivered.
+func danger_at(p: Vector3, include_shells := false) -> bool:
 	for point in _grenades:
-		if point.distance_squared_to(p)<25.0:
+		if point.distance_squared_to(p)<=DANGER_SQ:
 			return true
+	if include_shells:
+		for shell in guns.shells:
+			if shell.left<=guns.WARNING and shell.point.distance_squared_to(p)<=DANGER_SQ:
+				return true
 	return thrower.in_fire(p)
 
 
 func danger(u: Fighter) -> bool:
-	return danger_at(u.position)
+	return not u.live_grenades.is_empty() or _leaving.has(u.id) or thrower.in_fire(u.position)
+
+
+func dismounting(u: Fighter) -> bool:
+	return u!=player and _leaving.get(u.id,0)>0 and not danger_at(u.position)
+
+
+static func reaction_delay(roll: float, t: float) -> float:
+	if roll<0.25: return lerpf(0.25,0.40,t)
+	if roll<0.65: return lerpf(0.80,1.20,t)
+	return INF
+
+
+# Store the remaining fuse at which the soldier will react. Leaving and
+# re-entering the radius cannot reroll, and the shell owns the record.
+func _noticed(u: Fighter, shell: Dictionary) -> bool:
+	var key := Vector3i(shell.id,u.id,_life[u.id])
+	var reactions: Dictionary = shell.get_or_add("reactions",{})
+	if not reactions.has(key):
+		reactions[key] = shell.left-reaction_delay(rng.randf(),rng.randf())
+	return shell.left<=reactions[key]
+
+
+func _threat(u: Fighter, p: Vector3, fuse := INF) -> void:
+	if u.live_grenades.is_empty() or u.position.distance_squared_to(p)<u.position.distance_squared_to(u.live_grenades[0]):
+		u.live_grenades.push_front(p)
+		_nearest_fuse[u.id] = fuse
+	else:
+		u.live_grenades.append(p)
 
 
 func hazards(dt: float) -> void:
 	_grenades.assign(thrower.live_grenades)
-	for shell in guns.shells:
-		if shell.left<=2.0:
-			_grenades.append(shell.point)
 	if thrower.has_fire():
 		thrower.tick_fire(dt,fighters)
 	for u in fighters:
+		u.avatar.dive_cd = maxf(0,u.avatar.dive_cd-dt)
 		u.live_grenades.clear()
+		if _leaving.has(u.id):
+			if u==player or not guns.mounted(u) or u.condition!="ready":
+				_leaving.erase(u.id)
+			else:
+				_leaving[u.id] = maxf(0,_leaving[u.id]-dt)
+		if u.condition=="dead": continue
 		for p in _grenades:
-			if u.position.distance_squared_to(p)<100:
-				u.live_grenades.append(p)
+			if u.position.distance_squared_to(p)<=DANGER_SQ:
+				_threat(u,p)
+		if u==player: continue
+		for shell in guns.shells:
+			if shell.left>guns.WARNING or u.position.distance_squared_to(shell.point)>DANGER_SQ:
+				continue
+			if not _noticed(u,shell): continue
+			_threat(u,shell.point,shell.left)
+			if not _leaving.has(u.id) and guns.mounted(u).get("kind")=="mg_nest":
+				_leaving[u.id] = rng.randf_range(0.4,0.6)
 	while tracers and tracers[0].end_time<=elapsed:
 		tracers.pop_front()
 
 
+# Prefer straight away from the closest threat. If that runs into a wall
+# or a second explosion, pick a clear oblique step away from both.
+func _escape(u: Fighter) -> Vector3:
+	var away := u.position-u.live_grenades[0]
+	away.y = 0
+	away = away.normalized() if not away.is_zero_approx() else Vector3.RIGHT
+	var best := -1.0
+	var direction := Vector3.ZERO
+	for turn in [0,1,-1,2,-2]:
+		var d := away.rotated(Vector3.UP,turn*PI/4)
+		var probe := u.position+d*1.5
+		if not terrain.valid(u.position+d*0.4) or not terrain.valid(probe) or thrower.in_fire(probe):
+			continue
+		if u.live_grenades.size()==1: return d
+		var clearance := INF
+		for p in u.live_grenades:
+			clearance = minf(clearance,probe.distance_squared_to(p))
+		if clearance>best:
+			direction = d
+			best = clearance
+	return direction
+
+
+func evade(u: Fighter, dt: float) -> bool:
+	var model = u.avatar
+	if model.dive_left<=0 and not danger(u): return false
+	u.avatar.treating = false
+	u.treatment = 0
+	u.motion = 1
+	u.crouched = false
+	u.phase = Fighter.Peek.COVER
+	if model.dive_left<=0:
+		var speed: float = Fighter.RUN_SPEED*Data.GUNS[u.weapon].get("speed",1.0)
+		var fire := thrower.fire_escape(u.position)
+		if fire.is_finite():
+			model.crawling = false
+			terrain.move(u,fire,speed,dt)
+			return true
+		if u.live_grenades.is_empty(): return false
+		var d := _escape(u)
+		var fuse: float = _nearest_fuse[u.id]
+		var run := not is_finite(fuse) or (fuse>0.60 and not d.is_zero_approx()
+				and (u.position+d*speed*fuse).distance_to(u.live_grenades[0])>Throw.FRAG_RADIUS)
+		if run:
+			model.crawling = false
+			terrain.steer(u,d,speed,dt)
+			if not d.is_zero_approx(): model.rotation.y = atan2(-d.x,-d.z)
+			return true
+		# The village dive checks absolute world Y. Campaign decks, roads
+		# and trenches all use the local surface instead.
+		if not d.is_zero_approx() and not model.crawling and model.dive_cd<=0 and absf(u.position.y-terrain.floor_at(u.position).y)<=0.25:
+			model.dive(d)
+		else:
+			model.crawling = true
+			terrain.steer(u,d,Fighter.CRAWL_SPEED,dt)
+			return true
+	# Reuse the infantry pose and slide profile, but sweep the campaign's
+	# walk grid instead of moving in a horizontal plane at takeoff height.
+	var slide := clampf(model.dive_left-model.RECOVERY,0,dt)
+	model.dive_left = maxf(0,model.dive_left-dt)
+	terrain.steer(u,model._dive_dir,2.2/model.DIVE_TIME*slide/dt,dt)
+	var arc := sin(PI*maxf(0,model.dive_left-model.RECOVERY)/model.DIVE_TIME)
+	model.position.y = 0.22*arc
+	model.rotation.x = -0.18*arc
+	if model.dive_left<=0.00001: model.stop_dive()
+	return true
+
+
+func roof_at(p: Vector3) -> Dictionary:
+	var xz := Vector2(p.x,p.z)
+	for room in level.landmarks.roofs:
+		if room.rect.has_point(xz) or (room.has("wing") and room.wing.has_point(xz)):
+			return room
+	return {}
+
+
 func blast(p: Vector3, credit: bool) -> void:
-	thrower._impact(p+Vector3.UP*0.12,"grenade",credit)
+	# A cutaway is purely visual. A round striking a roof never detonates
+	# on the floor below or clears smoke inside the building.
+	var room := roof_at(p)
+	if room:
+		p.y = room.roof_y
+		orders.engagement(p)
+		sounds.explosion(p,"grenade")
+		thrower.rocket_fx(p)
+		return
+	thrower._impact(p+Vector3.UP*0.12,"mortar",credit)
 
 
 func _burst(p: Vector3, kind: String, credit: bool) -> void:
-	sounds.explosion(p,kind)
+	orders.engagement(p)
+	sounds.explosion(p,"grenade" if kind=="mortar" else kind)
 	var flash := kind=="flash"
 	var source := p+Vector3.UP*0.55 if flash else p
 	for u in fighters:
@@ -97,6 +251,7 @@ func _burst(p: Vector3, kind: String, credit: bool) -> void:
 		var distance := Throw.blast_distance(p-u.position)
 		if distance > (Throw.FLASH_RADIUS if flash else Throw.FRAG_RADIUS):
 			continue
+		if kind=="mortar" and roof_at(u.position): continue
 		if not terrain.clear(source,u.avatar.body_center()) and not terrain.clear(source,u.avatar.head_center()):
 			continue
 		if flash:
@@ -197,6 +352,7 @@ func round_shot(u: Fighter, weapon: int, start: Vector3, aim_point: Vector3, cha
 				odds *= Throw.SMOKE_PENALTY
 			if victim.side!=u.side and rng.randf()<odds:
 				victim.collect_pellet(volley,hit.shape==0)
+		orders.engagement(end)
 		_suppress(u,start,end,gun,suppressed)
 		tracers.append({"a":start,"b":end,"end_time":elapsed+0.085,"side":u.side})
 	for victim: Fighter in volley.get("targets",{}):
@@ -210,6 +366,8 @@ func round_shot(u: Fighter, weapon: int, start: Vector3, aim_point: Vector3, cha
 	u.muzzle_kick = 1
 	if not gun.get("suppressed",false):
 		orders.gunshot(u)
+	else:
+		orders.engagement(start)
 	if AudioServer.get_driver_name()!="Dummy":
 		if u==player:
 			sounds.fired(gun.role,false)

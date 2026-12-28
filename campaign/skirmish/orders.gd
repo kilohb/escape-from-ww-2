@@ -4,14 +4,14 @@ extends RefCounted
 ## phase with the other three. Positions and shot times never cross sectors.
 const Brain := preload("res://campaign/skirmish/brain.gd")
 const Fighter := preload("res://ai/fighter.gd")
-const Guns := preload("res://weapon_data.gd")
 const CELL := 32.0
 const CONTACT := 3.0
 const MIN_ORDER := 5.0
 const COLUMN := 5
 const SPACING := 1.35
-# Modlin highway bends between the eastern relief spawns and each garrison.
-const RELIEF := [[Vector3(52,0,24)], [Vector3(194,0,-8),Vector3(160,0,-8)]]
+const HQ := [Vector3(-46,0,24),Vector3(214,0,-8)]
+const REAR := [Vector3(-19,0,24),Vector3(188,0,-8)]
+const QUIET := 10.0
 
 var squads: Array[Dictionary] = []
 var _game
@@ -24,6 +24,10 @@ var _sensors := {}
 var _checked := {}
 var _safe: Array[Vector3] = []
 var _batch := 0
+var _marching := {}
+var _last_fire := [-INF,-INF]
+# East HQ to the town, then the shared westbound road to the bridge.
+var _relief := PackedVector3Array([Vector3(194,0,-8),Vector3(160,0,-8)])
 
 
 func setup(game) -> void:
@@ -32,6 +36,10 @@ func setup(game) -> void:
 		_cover_cells.get_or_add(_cell(p),[]).append(p)
 	for site in game.sites:
 		_zones.append(game.level.zone_combat_data[site.id])
+	for p: Vector3 in _zones[1].routes.z_bridge:
+		if _relief[-1].distance_squared_to(p)>35*35:
+			_relief.append(game.terrain.nearest(_relief[-1].lerp(p,0.5)))
+		_relief.append(p)
 	for i in 4:
 		var q := {"id":i,"side":i/2,"site":int(i==3),"order":"","entry":0,"cursor":0,
 				"route":PackedVector3Array(),"issued":-INF,"review":0.0,"brain":Brain.new(),
@@ -81,7 +89,61 @@ func _sector(p: Vector3) -> int:
 			pos.distance_squared_to(pos.clamp(bridge.position,bridge.end)))
 
 
+func engagement(p: Vector3) -> void:
+	for i in _game.sites.size():
+		if _game.sites[i].bounds.has_point(Vector2(p.x,p.z)):
+			_last_fire[i] = _game.elapsed
+
+
+func _secure(side: int) -> bool:
+	# The only forward depots in this slice are the captured bridge for
+	# the attackers and the back of town for the defending bridge detail.
+	var site: Dictionary = _game.sites[side]
+	if site.owner!=side or site.get("moving",false) or _game.elapsed-_last_fire[side]<QUIET:
+		return false
+	for enemy: Fighter in _game.fighters:
+		if enemy.side!=side and enemy.condition!="dead" and _game.in_zone(site,enemy.position):
+			return false
+	return true
+
+
+func _clear_spawn(u: Fighter,p: Vector3) -> bool:
+	if not _game.terrain.valid(p) or _game.danger_at(p):
+		return false
+	for shell in _game.guns.shells:
+		if p.distance_squared_to(shell.point)<25:
+			return false
+	for v: Fighter in _game.fighters:
+		if v==u or v.condition=="dead": continue
+		var d := p.distance_squared_to(v.position)
+		if d<1: return false
+		if v.side==u.side or v.condition!="ready": continue
+		var reach: float = _game.sight_range(v)
+		if d<100 or (d<=reach*reach and _game.terrain.clear(v.avatar.head_center(),p+Vector3.UP*1.4)):
+			return false
+	return true
+
+
+func rear_spawn(u: Fighter) -> Vector3:
+	var side := u.side
+	var hq: Vector3 = HQ[side]
+	var posts := [hq,hq+Vector3.BACK*18,hq+Vector3.FORWARD*18]
+	if (side==0 or squad(u).site==0) and _secure(side):
+		posts.push_front(REAR[side])
+	var offset := Vector3((u.slot/COLUMN)*3*(2*side-1),0,(u.slot%COLUMN-2)*2)
+	for post: Vector3 in posts:
+		var p: Vector3 = _game.terrain.nearest(post+offset)
+		if not _clear_spawn(u,p): continue
+		_marching[u.id] = 0
+		squad(u).rally.erase(u.id)
+		if _sensors.has(u.id): _sensors[u.id] = []
+		return p
+	# A camped HQ costs time, never a reserve ticket.
+	return Vector3.INF
+
+
 func gunshot(u: Fighter) -> void:
+	engagement(u.position)
 	var local := _sector(u.position)
 	for v: Fighter in nearby(u.position,22.0):
 		if v.side!=u.side and v.condition=="ready" and _sector(v.position)==local:
@@ -90,27 +152,40 @@ func gunshot(u: Fighter) -> void:
 
 
 func report(observer: Fighter, enemy: Fighter) -> void:
+	if observer.side==enemy.side or observer.condition!="ready": return
 	var q := squad(observer)
 	var local := _sector(observer.position)
 	var marks: Dictionary = _marks[observer.side*2+local]
 	if enemy.condition!="ready":
-		marks.erase(enemy.id)
+		for key in marks.keys():
+			if key.y==enemy.id: marks.erase(key)
 		q.seen.erase(enemy.id)
 		q.time.erase(enemy.id)
 		return
-	marks[enemy.id] = {"pos":enemy.position,"at":_game.elapsed}
+	# Retain each witness separately. A gunner's own later observation
+	# cannot replace a spotter's fix or refresh the life of that fix.
+	marks[Vector2i(observer.id,enemy.id)] = {"pos":enemy.position,"at":_game.elapsed,
+			"mg":_game.guns.mounted(enemy).get("kind")=="mg_nest"}
 	if local == q.site:
 		q.seen[enemy.id] = enemy.position
 		q.time[enemy.id] = _game.elapsed
 		q.bearing = observer.position.direction_to(enemy.position).snapped(Vector3.ONE*0.5).normalized()
 
 
-func sightings(u: Fighter) -> Array[Vector3]:
-	var result: Array[Vector3] = []
-	for observation in _marks[u.side*2+_sector(u.position)].values():
-		if _game.elapsed-observation.at < 5.0:
-			result.append(observation.pos)
-	return result
+func sightings(u: Fighter) -> Array[Dictionary]:
+	var marks: Dictionary = _marks[u.side*2+_sector(u.position)]
+	var latest := {}
+	for pair: Vector2i in marks:
+		if pair.x==u.id: continue
+		var mark: Dictionary = marks[pair]
+		# The 2 s fire window and 5 s display window include the last tick.
+		var age := snappedf(_game.elapsed-mark.at,0.000001)
+		if age>5.0 or (latest.has(pair.y) and latest[pair.y].age<=age): continue
+		latest[pair.y] = {"observer_id":pair.x,"target_id":pair.y,
+				"pos":mark.pos,"age":age,"mg":mark.mg}
+	var reports: Array[Dictionary] = []
+	reports.assign(latest.values())
+	return reports
 
 
 func tick(dt: float) -> void:
@@ -144,7 +219,7 @@ func tick(dt: float) -> void:
 		_next += 0.2 / squads.size()
 		var marks: Dictionary = _marks[_batch]
 		for id in marks.keys():
-			if _game.elapsed-marks[id].at>=5.0:
+			if _game.elapsed-marks[id].at>5.000001:
 				marks.erase(id)
 		_decide(squads[_batch])
 		_sensors.clear()
@@ -159,6 +234,8 @@ func _issue(q: Dictionary, order: String, site: int, entry: int) -> void:
 	var transfer: bool = site!=q.site
 	var cursor := 0
 	if transfer:
+		for id in range(q.id*COLUMN,(q.id+1)*COLUMN):
+			if _marching.has(id): _marching[id] = 0
 		q.seen.clear()
 		q.time.clear()
 		q.bearing = Vector3.ZERO
@@ -166,7 +243,7 @@ func _issue(q: Dictionary, order: String, site: int, entry: int) -> void:
 		q.progress = _game.sites[site].score
 	# Replacements march from the bridge even after a change of orders
 	# in town. Veterans can rejoin at the gate without retracing the link.
-	if transfer or (site==1 and q.side==0 and order!="RETREAT"):
+	if transfer or (site==1 and q.side==0):
 		path = _zones[1-site].routes[_game.sites[site].id].duplicate()
 		path.resize(path.size()-1)
 		var gate: Vector3 = zone.entries[entry].pos
@@ -224,7 +301,7 @@ func _advance(q: Dictionary, members: Array) -> void:
 
 
 func _goal(q: Dictionary, u: Fighter, target: Vector3) -> Vector3:
-	if q.order=="RETREAT":
+	if q.order=="RETREAT" and not _marching.has(u.id):
 		if q.rally.has(u.id):
 			return q.rally[u.id]
 		var fallback := Vector3.LEFT if q.side==0 else Vector3.RIGHT
@@ -242,32 +319,35 @@ func _goal(q: Dictionary, u: Fighter, target: Vector3) -> Vector3:
 	var offset := Vector3(SPACING if q.side==1 else -SPACING,0,wing*SPACING)
 	if q.id%2==1:
 		offset.x *= -1
-	if q.order=="DEFEND" and q.site==1 and u.slot%COLUMN>=3:
+	if q.side==0 and _marching.has(u.id):
+		var gate: Vector3 = _zones[0].entries[0].pos
+		if u.position.x < gate.x-0.5:
+			return _game.terrain.nearest(gate+Vector3.BACK*offset.z)
+	if q.side==1 and q.site==1 and u.slot%COLUMN>=3:
 		target = _game.sites[1].points[1]
-	if q.order=="DEFEND" and u.position.x>target.x:
+	var post: Vector3 = _game.terrain.nearest(target+offset)
+	if post.distance_squared_to(target)>4*4:
+		post = _game.terrain.nearest(target+offset*0.5)
+	if q.side==1 and u.position.x>target.x:
 		# A fresh defender can be east of the flag while the rest of the
 		# squad is still following the west-to-east transfer route.
-		var sector := _sector(u.position)
-		var post: Vector3 = _game.terrain.nearest(target+offset)
 		if u.position.distance_squared_to(post)>40*40:
-			for bend: Vector3 in RELIEF[sector]:
+			for bend: Vector3 in _relief:
 				if u.position.x>bend.x+3:
 					return _game.terrain.nearest(bend+offset)
-		if sector==q.site:
-			return post
-	if q.cursor<route.size()-1 or (route.size()>1 and u.position.distance_squared_to(route[-1])>40*40):
-		# A reinforcement joining late can use an earlier shared waypoint.
-		var i: int = q.cursor
-		while i>0 and u.position.distance_squared_to(route[i])>40*40:
-			var prev := u.position.distance_squared_to(route[i-1])
-			if prev<25 or prev>=u.position.distance_squared_to(route[i]):
-				break
-			i -= 1
-		if i<route.size()-1:
-			var lateral := Vector3.UP.cross(route[i].direction_to(route[i+1]))
-			var lane := wing*1.25 + (0.43 if q.id%2 else -0.43)
-			return _game.terrain.nearest(route[i]+lateral*lane)
-	return _game.terrain.nearest(target+offset)
+		return post
+	# A late replacement follows the same bends, up to the squad cursor.
+	# Nearest-point shortcuts can skip the southern town gate.
+	var i := mini(_marching.get(u.id,q.cursor),q.cursor)
+	while i<route.size()-1:
+		var lateral := Vector3.UP.cross(route[i].direction_to(route[i+1]))
+		var lane := wing*1.25 + (0.43 if q.id%2 else -0.43)
+		var bend: Vector3 = _game.terrain.nearest(route[i]+lateral*lane)
+		if i==q.cursor or u.position.distance_squared_to(bend)>2*2:
+			return bend
+		i += 1
+		_marching[u.id] = i
+	return post
 
 
 func _sense(u: Fighter) -> void:
@@ -277,7 +357,8 @@ func _sense(u: Fighter) -> void:
 		return
 	var nearest := INF
 	var threat := Vector3.ZERO
-	for v: Fighter in nearby(u.position,Guns.GUNS[u.weapon].sight_range):
+	var origin: Vector3 = _game.guns.mounted(u).get("pos",u.position)
+	for v: Fighter in nearby(origin,_game.sight_range(u)):
 		if v.side==u.side or not _game.visible_enemy(u,v):
 			continue
 		report(u,v)
@@ -386,6 +467,13 @@ func _decide(q: Dictionary) -> void:
 		if u==_game.player or u.condition!="ready":
 			continue
 		var own: Dictionary = soldiers[u.slot%COLUMN]
+		if _marching.has(u.id):
+			if own.seat.is_finite() or (own.inside and (u.side==1 or _marching[u.id]>=q.route.size()-1)):
+				_marching.erase(u.id)
+			elif not own.contacts and not own.danger and own.heard_age>=CONTACT and u.suppressed_age>=CONTACT:
+				# A distant squad's last contact cannot pin a fresh replacement.
+				u.intent = {"move_target":own.goal,"stance":"stand","watch_target":own.goal}
+				continue
 		if own.seat.is_finite():
 			u.intent = {"move_target":own.seat,"stance":"stand","fire_target":null,"watch_target":objective}
 			continue

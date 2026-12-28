@@ -11,11 +11,11 @@
 - **開發版**　正常啟動實戰訓練，F2 靶場，F9 村戰，F10 換圖，1–7 換槍。兩版都可用 Tab 接手指揮官，預設攻方，再落場沿用上次選擇。兩隊共用同一套 AI，預設 5v5，每隊支援 1–12 人。
 - **三大陣營**：Axis / Allies / Comintern（基礎槍陣營專屬，稀有槍靠 Loot Box 抽中解鎖，簡化 5 種通用彈藥）。
 ## TODO（優先順序 · 詳見 [CampaignSkirmish §6](design/CampaignSkirmish.md)）
-- [ ] **03B-5 ＋ 03C.2 進行中**：頭盔耐久彈孔＋8 首 CC-BY 試聽 BGM｜迫擊炮 22–75m 狙擊推鏡＋前線友軍報點閉環＋AI 1.6s 避炮＋後方安全復活。
+- [ ] **03B-5 進行中**　頭盔耐久彈孔及 8 首 CC-BY 試聽 BGM 由 Track 1 處理。
 - [ ] **全圖大戰役擴展**：挪威／史太林格勒 50–100 人跨區調度、戰略設施（防空／干擾／榴彈炮／工廠）實戰聯動、右鍵小隊陣型指揮。
 - [ ] **經濟與載具**：共用基地倉庫（Stash）、商店買賣、撤離結算、Loot Box 抽獎、實戰載具（裝甲車／坦克／海軍艦艇）與 AI 游泳。
 ## DONE
-- **[03C.1 Track 2](design/CampaignSkirmish.md)**　[波蘭地圖桌](.godot/skirmish-table.png) → [10v10](.godot/skirmish-bridge.png)。Z 攻、C 守、Tab 觀戰、F8 返回。觀戰按 1 睇[石橋](.godot/skirmish-zone-bridge.png) 65×42 m（橋面、兩端掩體、碉堡及 MG，沿河壕、後排炮坑同深水唔計），2 睇[古鎮](.godot/skirmish-zone-town.png) 94×116 m。人同 AI 共用虛線內同層判定，攻優 +1/s、平手停、守優 −0.25/s。[45 分換旗](.godot/skirmish-flag-2.png)，反推可逆，[90 鎖定](.godot/skirmish-flag-4.png)。10 分鐘、每方 30 名預備兵、10 秒補位。E 接手[固定 MG](.godot/skirmish-mg_nest.png)（按實際中彈者計一次掩體）或[迫擊炮](.godot/skirmish-mortar_pit.png)。
+- **[03C.2 Track 2](design/CampaignSkirmish.md)**　[波蘭 10v10](.godot/skirmish-table.png)　Z 攻、C 守、Tab 觀戰、F8 返回。觀戰 1 [石橋](.godot/skirmish-zone-bridge.png) 65×42 m，2 [古鎮](.godot/skirmish-zone-town.png) 94×116 m。45 分換旗，90 鎖定。E 接手[MG](.godot/skirmish-mg_nest.png)（玩家 45 m、AI 36 m）或迫擊炮。貼邊推鏡 22–75 m，逐發裝填 3.5 秒。友軍報點 2 秒內瞄近 3 m [已校射](.godot/skirmish-mortar-calibrated.png)，5 秒後移除。38 m 外冇新鮮報點[盲射散佈加倍](.godot/skirmish-mortar-blind.png)，開炮暴露方向 4 秒。完整屋頂擋炮。[落彈前 1.6 秒預警](.godot/skirmish-mortar_pit.png)，每兵每彈快／慢／不及反應 25／40／35%。增援由安全後方或總部出發，敵佔、進度變動、交火後 10 秒封點。
 - **[Alpha 03B-2 P0+P1](design/WeaponTiers.md)**　雙主槍（1s 切槍）、一次性反坦（`faust`/`at3_disp`）、4 格重甲 H＋現代甲 X、5 路線 16 Augment＋Tactical T3 背囊補格、P1 新槍與圖示、火瓶、CS2 破片炸煙＋修 >8 煙。無畫面 `loadout 272/272`、`p1 83/83`、`weapon 175/175`、`throw 78/78`、`battle 118/118`、`village 140/140 ×3`、`demo 82/82`。
 - **[03C 預備 Track B](design/CampaignMaps.md) §8**　四圖共用地圖桌，潮門 F8 返回。三圖 `emplacements` 共 134 座，66 重機槍＋22 迫擊炮可按 E 試瞄，40 碉堡槍口＋6 設施炮供串接。`zone_combat_data` 有 21 區、27 佔點、63 入口、30 條雙向陸路。改地形後用 `campaign_zone_check.gd -- --bake` 重建 `maps/routes/`。密封碉堡用後方操作位（`remote`），火箭炮共用 `howitzer` 類別，另標 `variant=rockets`。
 - **潮門海關 5v5**　第四格開發圖 88 × 60 m。[實機路線](.godot/quay/routes.png)　G 查路，Z 叫 A 軍港，C 叫 B 水閘，任一圈連續佔優 15 秒勝。P 探圖試雙梯台及單層切頂暗渠。攻方指揮官出生至 A 長／短 80.9／70.7 m，B 長／短 74.1／70.4 m。守方兩點各兩人，中路一人機動。無畫面 131/131，D3D12 1366×768 目檢。兩場指定主攻由攻方勝出，仍待真人平衡試玩。單機，AI 行地面。
@@ -27,7 +27,7 @@
 - **史太林格勒**　11 座，[斷磚窯](.godot/lofts/lookout.jpg)、電報站、[配電架](.godot/lofts/st10-angle.jpg)、吊貨倉等。南環糧站及百貨後巷堡將主要掩體轉離北側，降低同附近高樓一齊守住內街嘅優勢。[蘇軍旗幟](.godot/depots/flag-front.jpg)。最高 58.8 m，最近淨距 59.07 m。噴泉至防空台 66.51 m／12.32 秒。
 - 647 幢沿街建築及殘樓、73 組街廓、92 個凹入門廊、125 段戰壕、71 個彈坑、199 個首級平台另加 23 個上層平台。18 間單層室內只留正門，[主廳同側廳一齊切頂](.godot/lines/melt-2.jpg)。218 段主路中央 6.4 m 及轉角已驗淨空。深河海面禁行，艦艇靜態。戰役實戰只開放波蘭兩點，未接游泳 AI、駕駛、炸橋或存檔。
 - [上落車近鏡](.godot/campaign-tram.mp4)　電車頂高 3.2 m，貨卡頂高 3.4 m。Space 扣頂撐上，冇欄可直接行落車或按 Space 攀住邊沿落地。磚牆、管道同吊架遮住嘅天台邊要移開先可以跳。外梯按 Space 扶梯，W 上 S 落，放手停住。高台邊按 Space 跳落，先揀下層，有空位亦可落街，落差逾 2.5 m 最多倒地 3.5 秒。
-- 03C.1 驗收　20 人自戰 60 秒，AI 決策＋行動 P95／P99 毫秒　[無畫面](.godot/skirmish-headless-perf.txt) 1.534／2.179（192/192），[D3D12](.godot/skirmish-Windows-perf.txt) 1.482／2.015（205/205，1366×768）。雙方首槍 2.45／3.35 秒，石橋 57.20 分，無穿地、入深水或 8 秒行軍停滯。雙模式四圖 51、潮門 131、實戰試玩隔離 3、demo_check 82／85。無畫面預覽 663、工事 1114、班令 23。一次 D3D12 裝置中斷，重開完整通過。單局未驗整場平衡，建築及低牆高度部分近似。
+- 03C.2 驗收　20 人自戰 60 秒，AI P95／P99 毫秒　[無畫面](.godot/skirmish-headless-perf.txt) 1.527／2.147（275/275），[D3D12 Forward+](.godot/skirmish-Windows-perf.txt) 1.895／2.590（290/290，1366×768，測試限 30 FPS，物理 60 Hz）。首槍 2.45／3.35 秒，石橋 57.80／57.82 分。橋頭 MG 上架但未發射，迫擊炮 5 發。雙方命中 18／1，未驗全局平衡。無穿地、深水或 8 秒卡路。兩模式四圖 51、隔離 3、demo 82／85，無畫面預覽 663、班令 54、避炮 15。兩次 D3D12 複驗遇 0x887A0005，限幀重跑通過，正常幀率穩定性待查。
 
 | 03A-R 舊版地圖 | JSON＋驗證 / 建圖 ms | 世界節點 / MultiMesh 實例 | Draw Calls 中位 高空 / 地面 | FPS 高空 / 地面 | 烘焙 ms 全圖 / 128 m |
 | --- | ---: | ---: | ---: | ---: | ---: |

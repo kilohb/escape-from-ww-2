@@ -86,13 +86,15 @@ func _tags() -> void:
 			if u.slot%5==0:
 				draw_line(cap+Vector2(-5,-6),cap+Vector2(5,-6),c,2)
 	for trace in game.tracers:
+		if game.player and trace.side!=game.player.side and game.guns.mounted(game.player):
+			if trace.a.distance_to(game.player.position)>game.sight_range(game.player): continue
 		var a := _project(trace.a)
 		var b := _project(trace.b)
 		var phase: float = clampf((trace.end_time-game.elapsed)/0.085,0,1)
 		draw_line(b.lerp(a,phase),b.lerp(a,maxf(0,phase-0.38)),Color(GOLD,phase),2,true)
 		draw_circle(a,3.5*phase,Color("ffecaf"))
 	for shell in game.guns.shells:
-		if shell.left>2.0: continue
+		if shell.left>game.guns.WARNING: continue
 		_ring(shell.point,3.5,Color("ff6745"),3)
 		_ring(shell.point,2.0,GOLD,1)
 		var p := _project(shell.point)
@@ -103,6 +105,64 @@ func _tags() -> void:
 		_text(p+Vector2(-42,5),"落彈 %.1f"%shell.left,TEAMS[1],14,84)
 	for p in game.thrower.live_grenades:
 		_ring(p,3.5,TEAMS[1],1.4)
+	for dir in game.guns.bearings(game.player):
+		# An octant on the edge, never a world-space targeting point.
+		var tip: Vector2 = size*0.5+_edge(Vector2(dir.x,dir.y*0.799))
+		var side: Vector2 = dir.orthogonal()*6
+		draw_rect(Rect2(tip-Vector2(25,12),Vector2(50,24)),INK)
+		_text(tip+Vector2(-25,5),"敵炮",TEAMS[1],14,50)
+		var arrow: Vector2 = tip+dir*30
+		draw_colored_polygon([arrow+dir*10,arrow+side,arrow-side],TEAMS[1])
+
+
+func _edge(d: Vector2) -> Vector2:
+	var extent := d.abs()/(size*0.5-Vector2(58,128))
+	return d/maxf(0.001,maxf(extent.x,extent.y))
+
+
+func _spot(mark: Dictionary) -> void:
+	var p := _project(mark.pos)
+	var color := Color(GOLD,1.0-smoothstep(2.0,5.0,mark.age))
+	var offscreen := not Rect2(16,98,size.x-32,size.y-182).has_point(p)
+	if offscreen: p = size*0.5+_edge(p-size*0.5)
+	var diamond := PackedVector2Array([p+Vector2.UP*10,p+Vector2.RIGHT*10,p+Vector2.DOWN*10,p+Vector2.LEFT*10,p+Vector2.UP*10])
+	draw_polyline(diamond,Color(INK,color.a),5,true)
+	draw_polyline(diamond,color,2.5,true)
+	if offscreen:
+		var dir := (p-size*0.5).normalized()
+		draw_line(p+dir*13,p+dir*24,color,3,true)
+
+
+func _mortar(g: Dictionary,u) -> Color:
+	var fix: Dictionary = game.guns.solution(g,u,game.aim)
+	var valid: bool = fix.distance>=game.guns.NEAR and fix.distance<=game.guns.FAR
+	var color: Color = TEAMS[0] if fix.calibrated else (Color.WHITE if fix.blind else GOLD)
+	var label := "已校射" if fix.calibrated else ("盲射 ×2" if fix.blind else "目視範圍")
+	for mark in game.orders.sightings(u): _spot(mark)
+	for r in [game.guns.NEAR,game.guns.FAR]: _ring(g.pos,r,Color(GOLD,0.65),1.5)
+	var p := _project(game.aim)
+	if not valid:
+		color = TEAMS[1]
+		label = "太近" if fix.distance<game.guns.NEAR else "超出射程"
+	elif fix.blind:
+		draw_set_transform(p,0,Vector2(1,0.799))
+		var radius: float = zoom*fix.scatter
+		var n := maxi(16,roundi(radius*TAU/21))
+		for i in n:
+			draw_arc(Vector2.ZERO,radius,i*TAU/n,(i+0.58)*TAU/n,5,DARK,4,true)
+			draw_arc(Vector2.ZERO,radius,i*TAU/n,(i+0.58)*TAU/n,5,color,2,true)
+		draw_set_transform(Vector2.ZERO)
+	else:
+		_ring(game.aim,fix.scatter,color,2.4)
+	var text := "%s   %.1f m"%[label,fix.distance]
+	if valid: text += "   ±%.1f m"%fix.scatter
+	var h: float = zoom*fix.scatter*0.799+22 if valid else 38
+	var above := p.y-h>103
+	var tag := (p+Vector2(0,-h if above else h)).clamp(Vector2(108,103),size-Vector2(108,95))
+	draw_rect(Rect2(tag-Vector2(102,16),Vector2(204,32)),INK)
+	draw_rect(Rect2(tag-Vector2(102,16),Vector2(4,32)),color)
+	_text(tag+Vector2(-102,5),text,color,15,204)
+	return color
 
 
 func _aim(u) -> void:
@@ -110,15 +170,7 @@ func _aim(u) -> void:
 	var point: Vector2 = game.cursor
 	var color := PALE
 	if g and g.kind=="mortar_pit":
-		var distance := Vector2(game.aim.x-g.pos.x,game.aim.z-g.pos.z).length()
-		color = GOLD if distance>=22 and distance<=75 else TEAMS[1]
-		for mark in game.orders.sightings(u):
-			var p := _project(mark)
-			draw_polyline(PackedVector2Array([p+Vector2.UP*7,p+Vector2.RIGHT*7,p+Vector2.DOWN*7,p+Vector2.LEFT*7,p+Vector2.UP*7]),GOLD,2,true)
-		_ring(g.pos,22,Color(GOLD,0.7),1.5)
-		_ring(g.pos,75,Color(GOLD,0.7),1.5)
-		_ring(game.aim,3.5,color)
-		_ring(game.aim,game.guns.scatter(distance),color,1)
+		color = _mortar(g,u)
 		point = _project(game.aim)
 	elif g:
 		var arc := PackedVector2Array()
@@ -130,8 +182,9 @@ func _aim(u) -> void:
 			draw_dashed_line(pivot.lerp(end,0.24),end,GOLD,1.6,6)
 		draw_polyline(arc,DARK,4,true)
 		draw_polyline(arc,GOLD,2,true)
-		point = _project(g.pos+Vector3(g.heading.x,0,g.heading.y)*10)
-		draw_line(_project(g.muzzle_pos),point,Color(TEAMS[0],0.75),1.6,true)
+		var distance := Vector2(game.aim.x-g.pos.x,game.aim.z-g.pos.z).length()
+		point = _project(g.pos+Vector3(g.heading.x,0,g.heading.y)*distance)
+		draw_line(_project(g.muzzle_pos),point,Color(TEAMS[0],0.48),1.3,true)
 	for d in [Vector2.RIGHT,Vector2.LEFT,Vector2.UP,Vector2.DOWN]:
 		draw_line(point+d*5,point+d*13,INK,4,true)
 		draw_line(point+d*5,point+d*13,color,2,true)
@@ -179,6 +232,8 @@ func _draw() -> void:
 	buttons.clear()
 	zoom = size.x/game.camera.size
 	_tags()
+	if game.winner<0 and game.player and game.player.condition=="ready":
+		_aim(game.player)
 	var mid := size.x*0.5
 	var y := size.y-59
 	draw_rect(Rect2(0,y-10,size.x,69),INK)
@@ -196,15 +251,13 @@ func _draw() -> void:
 		var message: String = game.guns.status(u)
 		if u.condition!="ready":
 			message = {"down":"重傷　等待救援","dead":"陣亡　等待增援","stun":"暈眩"}[u.condition]
-		else:
-			_aim(u)
 		if not message:
 			var gun: Dictionary = game.Data.GUNS[u.weapon]
 			message = "%s　%d / %d　%s"%[gun.name,u.ammo,u.reserve,"換彈 %.1f"%u.reload_left if u.reload_left>0 else "R 換彈"]
 		var help := "WASD 移動　Ctrl 蹲　X 趴　H 救援　G 手雷　Q 煙霧　V 火瓶"
 		var seat: Dictionary = game.guns.mounted(u)
 		if seat:
-			help = "滑鼠瞄準　按住左鍵連射　移動離座" if seat.kind=="mg_nest" else "金色菱形　近 5 秒目擊位置　　　紅圈　落彈預警"
+			help = "滑鼠瞄準　按住左鍵連射　移動離座" if seat.kind=="mg_nest" else "貼邊推鏡　金菱形為友軍報點　白虛線為盲射　紅圈為落彈預警"
 		elif u.condition=="dead" and game.reserves[u.side]==0:
 			message = "陣亡　預備兵力已耗盡"
 			help = "Tab  返回觀戰或接替同隊現役士兵"

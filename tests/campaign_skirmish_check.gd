@@ -45,6 +45,10 @@ func run() -> void:
 	battle.orders = preload("res://campaign/skirmish/orders.gd").new()
 	battle.orders.setup(battle)
 	await preload("res://tests/campaign_guns_check.gd").verify(battle,expect)
+	preload("res://tests/campaign_evasion_check.gd").verify(battle,expect)
+	_roofs(battle)
+	battle.orders = preload("res://campaign/skirmish/orders.gd").new()
+	battle.orders.setup(battle)
 	await _controls(battle)
 	_victory(battle)
 	await _back(baseline,survey,saved)
@@ -97,16 +101,24 @@ func _local(battle) -> void:
 	orders._index()
 	orders.gunshot(shooter)
 	orders.report(local,shooter)
+	var receiver: Fighter = battle.fighters[11]
+	expect(orders.sightings(local).is_empty(),"A gunner cannot report to himself")
+	var mark: Dictionary = orders.sightings(receiver)[0]
+	expect(mark.observer_id==local.id and mark.target_id==shooter.id and mark.age==0 and mark.pos==shooter.position,
+			"Front-line spot contains witness, target, last observed position and age")
 	expect(local.heard_age==0 and orders.squad(local).seen.has(shooter.id),"Bridge hears and sees local attacker")
 	expect(far.heard_from==Vector3.ZERO and far.heard_age==INF and orders.squad(far).seen.is_empty() and orders.sightings(far).is_empty(),"No cross-town coordinates")
 	shooter.position = origin
+	battle.elapsed += 1.0
+	orders.report(receiver,shooter)
 	battle.elapsed += 3.01
 	orders.tick(3.01)
 	expect(not orders.squad(local).seen.has(shooter.id) and local.heard_age==INF and local.heard_from==Vector3.ZERO,"Clear stale sight and sound")
-	expect(orders.sightings(local).size()==1,"Separate artillery channel")
+	var stale: Dictionary = orders.sightings(receiver)[0]
+	expect(is_equal_approx(stale.age,4.01) and stale.pos==mark.pos,"Self observation did not refresh or move allied fix")
 	battle.elapsed += 2
 	orders.tick(2)
-	expect(orders.sightings(local).is_empty(),"Expire mortar spot")
+	expect(orders.sightings(receiver).is_empty(),"Expire mortar spot")
 	orders = preload("res://campaign/skirmish/orders.gd").new()
 	orders.setup(battle)
 	var counts := [0,0,0,0]
@@ -247,6 +259,88 @@ func _score(battle) -> void:
 	battle._score(0)
 
 
+func _roofs(battle) -> void:
+	var u: Fighter = battle.fighters[0]
+	var old := u.position
+	u.position = battle.terrain.nearest(Vector3(44,0,10))
+	var room: Dictionary = battle.roof_at(u.position)
+	expect(not room.is_empty(),"Bunker has an intact roof")
+	if room:
+		var layers := u.vest_hits_left
+		battle.blast(u.position,false)
+		expect(u.condition=="ready" and u.vest_hits_left==layers and u.suppression==0,
+				"Roof absorbs mortar, including when visually cut away")
+		var door: Vector2 = room.door
+		u.position = battle.terrain.floor_at(Vector3(door.x,0,door.y-1.5))
+		battle.blast(battle.terrain.floor_at(Vector3(door.x,0,door.y)),false)
+		expect(battle.roof_at(u.position) and u.condition=="ready" and u.vest_hits_left==layers,
+				"Outside mortar blast does not penetrate bunker")
+	u.position = old
+
+
+func _mouse(p: Vector2) -> void:
+	var move := InputEventMouseMotion.new()
+	move.position = p
+	root.push_input(move,true)
+
+
+func _pan(battle,g: Dictionary,point: Vector3) -> void:
+	var size: Vector2 = battle.hud.size
+	var center := size*0.5
+	var delta := Vector2(point.x-g.pos.x,point.z-g.pos.z)
+	var screen := delta*Vector2(1,sin(-battle.camera.rotation.x))
+	var extent := (screen/center).abs()
+	_mouse(center+screen/maxf(extent.x,extent.y))
+	battle._view(1.0/60)
+	expect(battle._look.length()>0 and battle._look.length()<0.4 and battle.width==45,
+			"Mortar starts gliding without zooming out")
+	for i in 140: battle._view(1.0/60)
+	var previous: Vector2 = battle._look
+	var pixel: Vector2 = battle.camera.unproject_position(point)
+	_mouse(pixel)
+	battle._view(0.2)
+	battle.aim = battle._cursor_point()
+	expect(previous==battle._look and battle.aim.distance_to(point)<0.15,
+			"Scope holds while refining aim on the bridge "+str(battle.aim))
+	_mouse(Vector2(0,center.y))
+	for i in 200: battle._view(1.0/60)
+	expect(is_equal_approx(battle._look.length(),75.0),"Scope centre capped at 75 m")
+	battle._look = previous
+	_mouse(pixel)
+	battle._view(0)
+	battle.aim = battle._cursor_point()
+
+
+func _spotting(battle,g: Dictionary,point: Vector3) -> void:
+	var front: Fighter = battle.fighters[11]
+	var enemy: Fighter = battle.fighters[0]
+	var old := front.position
+	var start := enemy.position
+	var rot: Vector3 = front.avatar.rotation
+	enemy.position = point
+	front.position = battle.terrain.floor_at(point+Vector3.RIGHT*11)
+	front.avatar.rotation.y = PI/2.0
+	battle.orders._index()
+	battle.orders._sense(front)
+	battle._view(0)
+	var fix: Dictionary = battle.guns.solution(g,battle.player,battle.aim)
+	expect(fix.calibrated and not enemy.visible and battle.visible_enemy(front,enemy),
+			"Ally sees enemy, mortar sees only the fix beyond 38 m")
+	await _capture("mortar-calibrated")
+	battle.elapsed += 2.01
+	var blind: Dictionary = battle.guns.solution(g,battle.player,battle.aim)
+	expect(blind.blind and is_equal_approx(blind.scatter,fix.scatter*2.0) and
+			not battle.orders.sightings(battle.player).is_empty(),"Only a fading spot remains after two seconds")
+	battle.elapsed += 3.0
+	battle._view(0)
+	expect(battle.orders.sightings(battle.player).is_empty() and not enemy.visible,"No target or mark at 5.01 s")
+	await _capture("mortar-blind")
+	front.position = old
+	front.avatar.rotation = rot
+	enemy.position = start
+	battle.orders._sensors.clear()
+
+
 func _controls(battle) -> void:
 	await tap(KEY_Z)
 	expect(battle.player and battle.player.side==0 and battle.fighters.has(battle.player) and battle.player.grace==0,"Take existing attack slot")
@@ -271,20 +365,29 @@ func _controls(battle) -> void:
 		await tap(KEY_E)
 		expect(g.gunner==u,g.id+" physical E")
 		if g.gunner!=u: continue
-		battle._view(0.2)
-		battle.tracers.clear()
-		var target := Vector3(25,0.55,29)
-		if g.kind=="mortar_pit": target = Vector3(14,0.55,24)
-		var move := InputEventMouseMotion.new()
-		move.position = battle.camera.unproject_position(target)
-		root.push_input(move,true)
-		battle.aim = battle._cursor_point()
 		g.cooldown = 0
 		g.reload = 0
+		_mouse(battle.hud.size*0.5)
+		battle._view(0.2)
+		battle.tracers.clear()
+		if g.kind=="mortar_pit":
+			var target: Vector3 = battle.terrain.floor_at(Vector3(14,0,24))
+			_pan(battle,g,target)
+			await _spotting(battle,g,target)
+		else:
+			var point: Vector3 = battle.sites[0].points[0]
+			g.turret.aim(Vector2(point.x-g.pos.x,point.z-g.pos.z))
+			battle._view(0.5)
+			var edge: Vector3 = battle.terrain.floor_at(g.pos+Vector3(g.heading.x,0,g.heading.y)*45)
+			var frame := Rect2(0,82,battle.hud.size.x,battle.hud.size.y-151)
+			expect(frame.has_point(battle.camera.unproject_position(point)) and frame.has_point(battle.camera.unproject_position(edge)),
+					"MG sees bridge centre and full 45 m line within play area")
+			_mouse(battle.camera.unproject_position(point))
+			battle.aim = battle._cursor_point()
 		var before: int = g.shots
 		var click := InputEventMouseButton.new()
 		click.button_index = MOUSE_BUTTON_LEFT
-		click.position = move.position
+		click.position = battle.cursor
 		click.pressed = true
 		root.push_input(click,true)
 		battle.guns.tick(1.0/60)
@@ -292,12 +395,18 @@ func _controls(battle) -> void:
 		click.pressed = false
 		root.push_input(click,true)
 		battle._single = false
+		if g.kind=="mg_nest":
+			var fixed: Vector3 = battle.aim
+			for i in 30:
+				battle._view(1.0/60)
+				battle.aim = battle._cursor_point()
+			expect(battle.aim==fixed,"Stationary pointer keeps its ground target as the MG camera settles")
 		u._pose(0.2)
 		u.avatar.operate(g)
 		battle._view(0.1)
 		await frames(3)
 		if g.kind=="mortar_pit" and battle.guns.shells:
-			battle.guns.tick(battle.guns.shells[0].left-1.8)
+			battle.guns._flights(battle.guns.shells[0].left-battle.guns.WARNING)
 			battle.hud.queue_redraw()
 		await _capture(g.kind)
 		await tap(KEY_E)
@@ -341,6 +450,7 @@ func _victory(battle) -> void:
 
 
 func _simulate(battle) -> void:
+	var staffed := {}
 	var samples := [[],[],[],[]]
 	var origins := {}
 	var stalled := {}
@@ -356,6 +466,8 @@ func _simulate(battle) -> void:
 		if i==240 or i==2100:
 			await _capture("bridge" if i==240 else "reinforcements")
 		if i%6: continue
+		for g in battle.guns.items:
+			if g.gunner: staffed[g.id] = true
 		for u: Fighter in battle.fighters:
 			if u.condition=="dead": continue
 			var p := u.position
@@ -370,11 +482,15 @@ func _simulate(battle) -> void:
 		for q in battle.orders.squads:
 			orders[q.order] = true
 	expect(invalid.is_empty(),"No clipping / deep water "+str(invalid))
+	expect(staffed.has("z_bridge_mg_nest_1") and staffed.has("z_bridge_mortar_pit_1"),
+			"Both bridge positions manned in live play "+str(staffed.keys()))
 	expect(stuck.is_empty(),"No 8s stationary march "+str(stuck))
 	expect(battle.first_fire.min()>=0 and battle.first_fire.max()<60 and battle.hits.min()>0,"Both teams engage within one minute")
 	expect(battle.elapsed>=60 and battle.fighters.size()==20,"60 seconds, 20 slots")
 	var report := FileAccess.open("res://.godot/skirmish-"+DisplayServer.get_name()+"-perf.txt",FileAccess.WRITE)
-	var summary := "60s · 20 slots · first shot %s hits %s score %.2f · commands %s"%[battle.first_fire,battle.hits,battle.sites[0].score,orders.keys()]
+	var shots := {}
+	for g in battle.guns.items: shots[g.id] = g.shots
+	var summary := "60s · 20 slots · first shot %s hits %s score %.2f · commands %s · seats %s"%[battle.first_fire,battle.hits,battle.sites[0].score,orders.keys(),shots]
 	print(summary)
 	report.store_line(summary)
 	for index in 4:

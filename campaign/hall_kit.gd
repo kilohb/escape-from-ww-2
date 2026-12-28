@@ -123,7 +123,8 @@ func _hall(p: Vector3, w: float, d: float, kind: String, bay := 0,
 		_intake(intake)
 	roof.add_to_group("cutaway_roof")
 	var outside := Z * (d * 0.5 + 1.0)
-	var room := {"rect": _rect(p,w,d), "node":roof, "door":_xz(p+outside), "base_y":_site.position.y}
+	var room := {"rect": _rect(p,w,d), "node":roof, "door":_xz(p+outside),
+			"base_y":_site.position.y, "roof_y":_site.position.y+h}
 	roofs.append(room)
 	if wing_side:
 		room.wing = _rect(bay_center, width, wing.y)

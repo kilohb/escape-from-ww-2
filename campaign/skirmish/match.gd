@@ -31,12 +31,15 @@ var focus := Vector3.ZERO
 var width := 92.0
 var cursor := Vector2.ZERO
 var _look := Vector2.ZERO
+var _view_seat := ""
+var _gun_cursor := Vector2.INF
 var _replace := {}
 var _wounded: Array[Fighter] = []
 var _single := false
 var _crawl := false
 var _keys := {}
 var _started := false
+var _step := 0
 
 
 func _ready() -> void:
@@ -94,17 +97,15 @@ func _ready() -> void:
 	_started = true
 
 
-func _deploy(u: Fighter, initial: bool) -> void:
-	var town: bool = u.id>=15 or sites[0].owner==0
-	var x := -19.0 if initial else (-36.0 if not town else 84.0)
-	var z := 24.0
-	if u.side==1:
-		x = (151.0 if initial else 214.0) if town else (41.0 if initial else 64.0)
-		if town: z = -12
-	elif u.slot>=5:
-		x -= 5
-		z += 7
-	u.position = terrain.nearest(Vector3(x+(u.id%2)*1.35,0,z+(u.slot%5-2)*1.8))
+func _deploy(u: Fighter, initial: bool) -> bool:
+	if initial:
+		var start := [Vector3(-19,0,24),Vector3(-24,0,31),Vector3(41,0,24),Vector3(151,0,-12)]
+		u.position = terrain.nearest(start[u.id/5]+Vector3((u.id%2)*1.35,0,(u.slot%5-2)*1.8))
+	else:
+		var rear := orders.rear_spawn(u)
+		if not rear.is_finite(): return false
+		u.position = rear
+	new_life(u)
 	u.team = "ally" if u.side==0 else "enemy"
 	u._state("ready")
 	u.helmet = int(u.slot<2)
@@ -147,10 +148,13 @@ func _deploy(u: Fighter, initial: bool) -> void:
 		u.inventory.pack.append(Kit.item(id,mini(stack,rounds-i*stack)))
 	u._pose(0.3)
 	u.reset_physics_interpolation()
+	return true
 
 
 func join(side: int) -> void:
 	if winner>=0: return
+	_view_seat = ""
+	_look = Vector2.ZERO
 	if player:
 		guns.leave(player)
 		player.intent = {}
@@ -189,6 +193,7 @@ func _score(dt: float) -> void:
 	var alive := [0,0]
 	for site in sites:
 		site.inside = [0,0]
+		site.moving = false
 	for u in fighters:
 		if u.condition!="dead":
 			alive[u.side] += 1
@@ -203,6 +208,7 @@ func _score(dt: float) -> void:
 		if site.owner==0: continue
 		var lead: int = site.inside[0]-site.inside[1]
 		var rate := 1.0 if lead>0 else (-0.25 if lead<0 else 0.0)
+		var before: float = site.score
 		site.score = clampf(site.score+step*rate,0,HOLD)
 		var neutral := HOLD*0.5
 		if absf(site.score-neutral)<0.00001: site.score = neutral
@@ -210,6 +216,7 @@ func _score(dt: float) -> void:
 			site.score = HOLD
 			site.owner = 0
 			sounds.alert.play()
+		site.moving = site.score!=before
 		site.border.refresh(site.owner,site.inside)
 		var faction: String = data.factions.defend if site.score<neutral else data.factions.attack
 		level.landmarks.set_zone(site.id,faction,absf(site.score-neutral)/neutral)
@@ -227,8 +234,13 @@ func _score(dt: float) -> void:
 func _physics_process(dt: float) -> void:
 	if not _started or winner>=0: return
 	var begin := Time.get_ticks_usec()
+	# Stagger work relative to this round. Frames spent at the table or
+	# capturing a screenshot must not decide which team acts first.
+	_step += 1
 	elapsed += dt
+	guns._flights(dt)
 	hazards(dt)
+	var hazard_usec := Time.get_ticks_usec()-begin
 	_wounded.clear()
 	for u in fighters:
 		u.tick(dt)
@@ -236,14 +248,16 @@ func _physics_process(dt: float) -> void:
 			if not _replace.has(u.id):
 				_replace[u.id] = elapsed+REPLACE
 			elif reserves[u.side]>0 and elapsed>=_replace[u.id]:
-				reserves[u.side] -= 1
-				_replace.erase(u.id)
-				_deploy(u,false)
+				if _deploy(u,false):
+					reserves[u.side] -= 1
+					_replace.erase(u.id)
+				else:
+					_replace[u.id] = elapsed+0.5
 			continue
 		if u.condition=="down":
 			_wounded.append(u)
 		u.casualty_age += dt
-		if (Engine.get_physics_frames()+u.id)%6==0:
+		if (_step+u.id)%6==0:
 			u.braced = terrain.braced(u)
 		_service(u,dt)
 	var thinking := Time.get_ticks_usec()
@@ -257,9 +271,9 @@ func _physics_process(dt: float) -> void:
 	if seated and not guns.mounted(player):
 		trigger = false
 		_single = false
-	action_usec = Time.get_ticks_usec()-acting
+	action_usec = Time.get_ticks_usec()-acting+hazard_usec
 	for n in fighters.size():
-		var u := fighters[(n+10*(Engine.get_physics_frames()%2))%20]
+		var u := fighters[(n+10*(_step%2))%20]
 		if u.condition=="dead": continue
 		var action_start := Time.get_ticks_usec()
 		if u.condition=="ready":
@@ -320,34 +334,26 @@ func _aid(u: Fighter,dt: float,free: bool) -> bool:
 
 
 func _infantry(u: Fighter, dt: float) -> void:
+	if evade(u,dt): return
 	var intent := u.intent
 	var target := intent.get("fire_target") as Fighter
 	var goal: Vector3 = intent.get("move_target",u.position)
 	var watch: Vector3 = intent.get("watch_target",goal)
 	var stance: String = intent.get("stance","stand")
 	var blind: Vector3 = intent.get("suppress_point",Vector3.INF)
-	var flee := danger(u)
-	if flee:
-		goal = thrower.fire_escape(u.position)
-		if not goal.is_finite() and u.live_grenades:
-			var away := u.live_grenades[0].direction_to(u.position)
-			goal = u.position+(away if away.length_squared()>0.1 else Vector3.RIGHT)*6
-		if not goal.is_finite(): goal = u.position
+	if target and target.condition!="ready":
 		target = null
-		stance = "stand"
-	elif target and target.condition!="ready":
-		target = null
-	if (_wounded or u.avatar.treating) and _aid(u,dt,not target and not flee and u.toss_left<=0):
+	if (_wounded or u.avatar.treating) and _aid(u,dt,not target and u.toss_left<=0):
 		goal = u.position
 		stance = "crouch"
-	elif not flee:
+	else:
 		for key in THROW_KEYS:
 			if intent.get(key) is Vector3:
 				toss(u,intent[key],THROW_KEYS[key])
 				intent.erase(key)
 				break
-	var hide := not flee and u.braced and (u.suppression>=0.65 or u.reload_left>0)
-	var peek: bool = not flee and u.braced and intent.get("peek",false)
+	var hide := u.braced and (u.suppression>=0.65 or u.reload_left>0)
+	var peek: bool = u.braced and intent.get("peek",false)
 	u._peek(dt,peek,hide or (stance=="crouch" and not peek))
 	u.crouched = u.phase!=Fighter.Peek.FIRE and (hide or stance=="crouch" or peek)
 	u.avatar.crawling = stance=="prone" and not u.crouched
@@ -360,13 +366,14 @@ func _infantry(u: Fighter, dt: float) -> void:
 	var d := watch-u.position
 	if d.length_squared()>0.01:
 		u.avatar.rotation.y = rotate_toward(u.avatar.rotation.y,atan2(-d.x,-d.z),dt*6)
-	if not flee and target:
+	if target:
 		_fire(u,target,target.position)
-	elif not flee and blind.is_finite() and u.facing(blind) and thrower.obscured(u.position+Vector3.UP,blind+Vector3.UP):
+	elif blind.is_finite() and u.facing(blind) and thrower.obscured(u.position+Vector3.UP,blind+Vector3.UP):
 		_fire(u,null,blind+Vector3.UP)
 
 
 func _manual(u: Fighter,dt: float) -> void:
+	if u.avatar.dive_left>0 and evade(u,dt): return
 	var gun: Dictionary = Data.GUNS[u.weapon]
 	var treating := _aid(u,dt,_keys.has(KEY_H) and player_move.is_zero_approx())
 	u.crouched = treating or _keys.has(KEY_CTRL)
@@ -382,6 +389,15 @@ func _manual(u: Fighter,dt: float) -> void:
 
 
 func _cursor_point() -> Vector3:
+	var seat := guns.mounted(player)
+	if seat.get("kind")=="mg_nest":
+		# Holding the pointer still must not turn the traverse into a feedback
+		# loop as the camera catches up with the barrel.
+		if _view_seat!=seat.id:
+			_gun_cursor = cursor
+			return terrain.floor_at(seat.pos+Vector3(seat.heading.x,0,seat.heading.y)*30.0)
+		if cursor==_gun_cursor: return aim
+		_gun_cursor = cursor
 	var ray := camera.project_ray_normal(cursor)
 	var from := camera.project_ray_origin(cursor)
 	var y := focus.y
@@ -390,7 +406,7 @@ func _cursor_point() -> Vector3:
 		hit = terrain.floor_at(from+ray*((y-from.y)/ray.y))
 		if absf(hit.y-y)<0.02: break
 		y = hit.y
-	if player:
+	if player and seat.get("kind")!="mortar_pit":
 		for u in fighters:
 			if u.side==player.side or u.condition!="ready": continue
 			if camera.unproject_position(u.avatar.body_center()).distance_to(cursor)<12 and visible_enemy(player,u,true):
@@ -400,24 +416,40 @@ func _cursor_point() -> Vector3:
 
 func _view(dt: float) -> void:
 	var size := get_viewport().get_visible_rect().size
-	var axis := (cursor-size*0.5)/size.x
 	if player:
 		var seat := guns.mounted(player)
-		var mortar: bool = seat.get("kind")=="mortar_pit"
-		width = maxf(210,155*size.x/size.y) if mortar else STREET
-		var look := Vector2(axis.x,axis.y/0.8)*19 if not seat else Vector2.ZERO
-		_look = _look.lerp(look,1.0-exp(-11*dt))
-		focus = player.position+Vector3(_look.x,0.9,_look.y)
+		if _view_seat!=seat.get("id",""):
+			_view_seat = seat.get("id","")
+			_look = Vector2.ZERO
+		width = STREET
+		var offset := cursor-size*0.5
+		var ground := Vector2(offset.x,offset.y/sin(-camera.rotation.x))/size.x
+		var origin: Vector3 = seat.get("pos",player.position)
+		if seat.get("kind")=="mortar_pit":
+			# Same glide as the rifle scope. Inside the central 65% the view
+			# stays put, so a small adjustment never drags the target away.
+			var edge := (offset*2.0/size).abs()
+			var speed := 22.0*smoothstep(0.65,1.0,maxf(edge.x,edge.y))
+			_look = (_look+ground.normalized()*speed*dt).limit_length(guns.FAR)
+			focus = terrain.floor_at(origin+Vector3(_look.x,0,_look.y))
+		else:
+			var look := ground*19.0
+			if seat:
+				var dir: Vector2 = seat.heading
+				var screen := Vector2(dir.x,dir.y*sin(-camera.rotation.x)*size.aspect()).abs()
+				look = dir*(sight_range(player)-STREET*0.35/maxf(screen.x,screen.y))
+			_look = _look.lerp(look,1.0-exp(-11*dt))
+			focus = origin+Vector3(_look.x,0.9,_look.y)
 	else:
 		focus = terrain.floor_at(focus+Vector3(player_move.x,0,player_move.y)*dt*width*0.62)
 		focus.x = clampf(focus.x,-50,217)
 		focus.z = clampf(focus.z,-75,130)
-	# Zooming out at a mortar should not reveal enemy positions behind cover.
+	# Panning changes the view, never the observer's eyes or weapon range.
 	for u in fighters:
 		u.visible = not player or u.side==player.side or visible_enemy(player,u,true)
 	camera.size = width
 	camera.position = focus+camera.basis.z*165
-	listener.position = focus
+	listener.position = player.position if player else focus
 	level.track_weather(focus,width)
 	level.update_roofs(Vector2(focus.x,focus.z),true,dt)
 	hud.queue_redraw()

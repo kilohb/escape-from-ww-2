@@ -33,6 +33,7 @@ static func verify(battle, check: Callable) -> void:
 	var reserve := orders.squads[1]
 	var assault := orders.squads[0]
 	_check_footprint(battle,orders,assault,check)
+	_check_depots(battle,check)
 	_check_relief(battle,orders,check)
 	_check_support(battle,orders,check)
 	battle.elapsed = 4.9
@@ -141,6 +142,8 @@ static func _check_support(battle, orders: Orders, check: Callable) -> void:
 		var own := orders._snapshot(orders.squad(u),u,{},start)
 		check.call(not own.inside and own.seat==g.seat_pos,"Bridge mortar retains its crew outside the scoring line")
 		orders.report(u,battle.fighters[0])
+		check.call(orders.sightings(u).is_empty(),"A gunner cannot correct his own fire")
+		orders.report(battle.fighters[11 if u.id!=11 else 12],battle.fighters[0])
 		check.call(orders.sightings(u).size()==1 and orders.sightings(battle.fighters[15]).is_empty(),
 				"Bridge mortar reports stay in the bridge sector")
 		u.position = start
@@ -148,18 +151,84 @@ static func _check_support(battle, orders: Orders, check: Callable) -> void:
 		orders._sensors.clear()
 
 
+static func _check_depots(battle,check: Callable) -> void:
+	var orders := Orders.new()
+	orders.setup(battle)
+	var west = battle.fighters[2]
+	var east = battle.fighters[12]
+	var town: Dictionary = battle.sites[1]
+	var bridge: Dictionary = battle.sites[0]
+	var origin: Vector3 = west.position
+	check.call(orders.rear_spawn(west).x < -40,"Attack from west HQ before capture")
+	check.call(battle.in_zone(town,orders.rear_spawn(east)),"Bridge relief comes from quiet rear of town")
+	west.position = town.points[0]
+	check.call(orders.rear_spawn(east).x>town.bounds.end.x,"Enemy in town blocks forward reserve")
+	west.position = origin
+	town.moving = true
+	check.call(orders.rear_spawn(east).x>town.bounds.end.x,"Changing capture bar blocks relief")
+	town.moving = false
+	orders.gunshot(battle.fighters[15])
+	battle.elapsed = 9.99
+	check.call(orders.rear_spawn(east).x>town.bounds.end.x,"Recent fire excludes rear of town")
+	battle.elapsed = 10.0
+	check.call(battle.in_zone(town,orders.rear_spawn(east)),"Town clear after ten quiet seconds")
+	bridge.owner = 0
+	check.call(orders.rear_spawn(west).x < -40,"Bridge still occupied by defenders")
+	for i in range(10,15):
+		battle.fighters[i].position = town.points[0]
+	var post := orders.rear_spawn(west)
+	check.call(post.x > -30 and post.x < bridge.bounds.position.x,"Only a secured bridge unlocks its west approach")
+	orders.engagement(bridge.points[0])
+	check.call(orders.rear_spawn(west).x < -40,"Incoming impact closes bridge depot")
+	# All three HQ lanes under incoming fire. Dispatch must wait.
+	for dz in [0,18,-18]:
+		battle.guns.shells.append({"point":battle.terrain.nearest(Orders.HQ[0]+Vector3.BACK*dz),"left":2.3})
+	check.call(not orders.rear_spawn(west).is_finite(),"Never place replacements under incoming shells")
+	battle.guns.shells.resize(battle.guns.shells.size()-3)
+	bridge.owner = 1
+	for i in range(10,15):
+		battle._deploy(battle.fighters[i],true)
+	battle.elapsed = 0
+
+
 static func _check_relief(battle, orders: Orders, check: Callable) -> void:
-	for id in [10,15,19]:
+	var previous = battle.orders
+	battle.orders = orders
+	for id in [10,12,14,15,19,0,2,4,5,7,9]:
 		var u = battle.fighters[id]
-		var q := orders.squad(u)
+		var flank: bool = id>=5 and id<10
+		if id<10:
+			# The flag flipped but a firefight still blocks bridge deployment.
+			battle.sites[0].owner = 0
+			battle.orders = Orders.new()
+			battle.orders.setup(battle)
+			battle.orders.engagement(battle.sites[0].points[0])
+		var q: Dictionary = battle.orders.squad(u)
+		if id<10:
+			battle.orders._issue(q,"FLANK" if flank else "ATTACK",1,2 if flank else 0)
+			q.cursor = q.route.size()-1 # Rest of squad already reached the objective.
 		var site: Dictionary = battle.sites[q.site]
-		var pin: Vector3 = site.points[1 if id==19 else 0]
-		battle._deploy(u,false)
+		var pin: Vector3 = site.points[1 if flank or id==19 else 0]
+		check.call(battle._deploy(u,false),"Legal rear spawn for reserve "+str(id))
+		if id==10:
+			# No current contact. A fresh reserve runs past stale reports.
+			var saved := []
+			for i in range(10,15):
+				orders._sensors[i] = []
+				saved.append(battle.fighters[i].intent)
+			u.heard_age = 3.1
+			u.heard_from = site.points[0]
+			orders._decide(q)
+			check.call(u.intent.stance=="stand" and u.intent.move_target.x<u.position.x,
+					"Reserve marches unpinned from rear of town")
+			for i in range(10,15):
+				battle.fighters[i].intent = saved[i-10]
+			orders._sensors.clear()
 		var valid: bool = not battle.in_zone(site,u.position)
 		var longest := 0.0
 		var leg := ""
-		for step in 300:
-			var goal := orders._goal(q,u,site.points[0])
+		for step in 510:
+			var goal: Vector3 = battle.orders._goal(q,u,site.points[int(flank)])
 			if u.position.distance_to(goal)>longest:
 				longest = u.position.distance_to(goal)
 				leg = str(u.position," -> ",goal)
@@ -171,3 +240,5 @@ static func _check_relief(battle, orders: Orders, check: Callable) -> void:
 		check.call(valid and longest<=40 and battle.in_zone(site,u.position) and u.position.distance_to(pin)<4,
 				"Reserve %d reaches %s in local legs, longest %.1fm %s, end %s"%[id,site.id,longest,leg,u.position])
 		battle._deploy(u,true)
+	battle.sites[0].owner = 1
+	battle.orders = previous
