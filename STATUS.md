@@ -15,7 +15,7 @@
 - [ ] **波蘭平衡驗證**　覆核整局勝率、長局彈藥與增援節奏，50–100 人未實測。
 - [ ] **Alpha 03B 後續**：共用倉庫、商店、撤離結算、Loot Box 抽獎與載具。
 ## DONE
-- **[Alpha 03C Track 2](design/CampaignSkirmish.md)**　[波蘭地圖桌](.godot/skirmish-table.png) → [石橋 ⇄ 十字古鎮 10v10](.godot/skirmish-bridge.png)。Z 攻、C 守、Tab 觀戰、F8 還原預覽。四班共享預烘路線，局部記憶 3 秒，僵持 30 秒轉側翼。兩區各 90 分，10 分鐘、每方 30 名預備兵、陣亡 10 秒補位。實戰區 5 座工事（移設橋頭槍巢、加兩個炮坑），E 接手[重機槍](.godot/skirmish-mg_nest.png)／[迫擊炮](.godot/skirmish-mortar_pit.png)。地面射線按真實網格，部分建築及低牆用近似高度。
+- **[03C.1 Track 2](design/CampaignSkirmish.md)**　[波蘭地圖桌](.godot/skirmish-table.png) → [10v10](.godot/skirmish-bridge.png)。Z 攻、C 守、Tab 觀戰、F8 返回。觀戰按 1 睇[石橋](.godot/skirmish-zone-bridge.png) 65×42 m（橋面、兩端掩體、碉堡及 MG，沿河壕、後排炮坑同深水唔計），2 睇[古鎮](.godot/skirmish-zone-town.png) 94×116 m。人同 AI 共用虛線內同層判定，攻優 +1/s、平手停、守優 −0.25/s。[45 分換旗](.godot/skirmish-flag-2.png)，反推可逆，[90 鎖定](.godot/skirmish-flag-4.png)。10 分鐘、每方 30 名預備兵、10 秒補位。E 接手[固定 MG](.godot/skirmish-mg_nest.png)（按實際中彈者計一次掩體）或[迫擊炮](.godot/skirmish-mortar_pit.png)。
 - **[Alpha 03B-2 P0+P1](design/WeaponTiers.md)**　雙主槍（1s 切槍）、一次性反坦（`faust`/`at3_disp`）、4 格重甲 H＋現代甲 X、5 路線 16 Augment＋Tactical T3 背囊補格、P1 新槍與圖示、火瓶、CS2 破片炸煙＋修 >8 煙。無畫面 `loadout 272/272`、`p1 83/83`、`weapon 175/175`、`throw 78/78`、`battle 118/118`、`village 140/140 ×3`、`demo 82/82`。
 - **[03C 預備 Track B](design/CampaignMaps.md) §8**　四圖共用地圖桌，潮門 F8 返回。三圖 `emplacements` 共 134 座，66 重機槍＋22 迫擊炮可按 E 試瞄，40 碉堡槍口＋6 設施炮供串接。`zone_combat_data` 有 21 區、27 佔點、63 入口、30 條雙向陸路。改地形後用 `campaign_zone_check.gd -- --bake` 重建 `maps/routes/`。密封碉堡用後方操作位（`remote`），火箭炮共用 `howitzer` 類別，另標 `variant=rockets`。
 - **潮門海關 5v5**　第四格開發圖 88 × 60 m。[實機路線](.godot/quay/routes.png)　G 查路，Z 叫 A 軍港，C 叫 B 水閘，任一圈連續佔優 15 秒勝。P 探圖試雙梯台及單層切頂暗渠。攻方指揮官出生至 A 長／短 80.9／70.7 m，B 長／短 74.1／70.4 m。守方兩點各兩人，中路一人機動。無畫面 131/131，D3D12 1366×768 目檢。兩場指定主攻由攻方勝出，仍待真人平衡試玩。單機，AI 行地面。
@@ -27,7 +27,7 @@
 - **史太林格勒**　11 座，[斷磚窯](.godot/lofts/lookout.jpg)、電報站、[配電架](.godot/lofts/st10-angle.jpg)、吊貨倉等。南環糧站及百貨後巷堡將主要掩體轉離北側，降低同附近高樓一齊守住內街嘅優勢。[蘇軍旗幟](.godot/depots/flag-front.jpg)。最高 58.8 m，最近淨距 59.07 m。噴泉至防空台 66.51 m／12.32 秒。
 - 647 幢沿街建築及殘樓、73 組街廓、92 個凹入門廊、125 段戰壕、71 個彈坑、199 個首級平台另加 23 個上層平台。18 間單層室內只留正門，[主廳同側廳一齊切頂](.godot/lines/melt-2.jpg)。218 段主路中央 6.4 m 及轉角已驗淨空。深河海面禁行，艦艇靜態。戰役實戰只開放波蘭兩點，未接游泳 AI、駕駛、炸橋或存檔。
 - [上落車近鏡](.godot/campaign-tram.mp4)　電車頂高 3.2 m，貨卡頂高 3.4 m。Space 扣頂撐上，冇欄可直接行落車或按 Space 攀住邊沿落地。磚牆、管道同吊架遮住嘅天台邊要移開先可以跳。外梯按 Space 扶梯，W 上 S 落，放手停住。高台邊按 Space 跳落，先揀下層，有空位亦可落街，落差逾 2.5 m 最多倒地 3.5 秒。
-- 03C 驗收　20 人自戰 60 秒（3600 幀），AI 決策＋行動 P95／P99 毫秒　[無畫面](.godot/skirmish-headless-perf.txt) 1.169／1.533（99/99），[D3D12](.godot/skirmish-Windows-perf.txt) 2.117／2.985（104/104，1366×768）。雙方首槍 1.85／2.35 秒，冇穿地、深水或 8 秒行軍停滯。另驗正面與側翼轉點。兩模式皆過四圖 51、潮門 131、直接開實戰試玩隔離 3，demo_check 各 82、85。無畫面預覽 663、工事 1114、班令 13。
+- 03C.1 驗收　20 人自戰 60 秒，AI 決策＋行動 P95／P99 毫秒　[無畫面](.godot/skirmish-headless-perf.txt) 1.534／2.179（192/192），[D3D12](.godot/skirmish-Windows-perf.txt) 1.482／2.015（205/205，1366×768）。雙方首槍 2.45／3.35 秒，石橋 57.20 分，無穿地、入深水或 8 秒行軍停滯。雙模式四圖 51、潮門 131、實戰試玩隔離 3、demo_check 82／85。無畫面預覽 663、工事 1114、班令 23。一次 D3D12 裝置中斷，重開完整通過。單局未驗整場平衡，建築及低牆高度部分近似。
 
 | 03A-R 舊版地圖 | JSON＋驗證 / 建圖 ms | 世界節點 / MultiMesh 實例 | Draw Calls 中位 高空 / 地面 | FPS 高空 / 地面 | 烘焙 ms 全圖 / 128 m |
 | --- | ---: | ---: | ---: | ---: | ---: |

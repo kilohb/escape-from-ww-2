@@ -57,11 +57,9 @@ func _ring(p: Vector3,r: float,color: Color,thick := 2.0) -> void:
 
 func _tags() -> void:
 	for site in game.sites:
-		for p in site.points:
-			_ring(p,game.radius,Color(TEAMS[site.owner],0.78))
-			var tip := _project(p)+Vector2(-36,-zoom*game.radius*0.8-26)
-			draw_rect(Rect2(tip,Vector2(72,23)),DARK)
-			_text(tip+Vector2(0,17),LABELS[int(site.id=="z_town")],TEAMS[site.owner],14,72)
+		var tip := _project(site.pole.global_position+Vector3.UP*12.3)+Vector2(-36,-26)
+		draw_rect(Rect2(tip,Vector2(72,23)),DARK)
+		_text(tip+Vector2(0,17),LABELS[int(site.id=="z_town")],TEAMS[site.owner],14,72)
 	for item in game.guns.items:
 		var base := _project(item.seat_pos)
 		if not Rect2(Vector2.ZERO,size).has_point(base): continue
@@ -144,18 +142,30 @@ func _header() -> void:
 	var mid := size.x/2
 	var t := ceili(game.remaining)
 	_text(Vector2(mid-55,36),"%02d:%02d"%[t/60,t%60],PALE,24,110)
-	_text(Vector2(mid-55,65),"戰區 01",GOLD,14,110)
+	var location := "觀戰"
+	if game.player:
+		location = "戰區外"
+		for i in 2:
+			if game.in_zone(game.sites[i],game.player.position):
+				location = LABELS[i]+"區內"
+				break
+	_text(Vector2(mid-55,65),location,GOLD,14,110)
 	for i in 2:
 		var x := mid-300 if i==0 else mid+60
 		var site: Dictionary = game.sites[i]
 		var c: Color = TEAMS[site.owner]
 		_text(Vector2(x,26),LABELS[i],c,19)
-		_text(Vector2(x+116,26),"已奪取" if not site.owner else "%d / 90"%floori(site.score),PALE,16,122)
+		_text(Vector2(x+84,25),"中立 45",GOLD,13,70)
+		_text(Vector2(x+158,26),"%.1f / 90"%(floorf(site.score*10.0)*0.1),PALE,16,80)
 		draw_rect(Rect2(x,37,238,8),Color("75473c"))
-		draw_rect(Rect2(x,37,238*site.score/90,8),TEAMS[0])
+		draw_rect(Rect2(x,37,238*site.score/game.HOLD,8),TEAMS[0])
+		draw_rect(Rect2(x+118,32,2,18),GOLD)
 		var lead: int = site.inside[0]-site.inside[1]
-		var note := "攻方控制" if site.owner==0 else ("推進 +1" if lead>0 else ("回防 −0.25" if lead<0 else "持平"))
-		_text(Vector2(x,68),"圈內 %d 對 %d     %s"%[site.inside[0],site.inside[1],note],GOLD,14)
+		var note := "持平"
+		if site.owner==0: note = "攻方控制"
+		elif lead>0: note = "推進 +1"
+		elif lead<0: note = "回防 −0.25" if site.score>0 else "守方控制"
+		_text(Vector2(x,68),"區內 %d 對 %d     %s"%[site.inside[0],site.inside[1],note],GOLD,14)
 		x = 20 if i==0 else size.x-365
 		_text(Vector2(x,30),"%s　現役 %d　預備 %d"%["攻方" if i==0 else "守方",game.strength[i],game.reserves[i]],TEAMS[i],17)
 		for slot in 2:
@@ -177,7 +187,7 @@ func _draw() -> void:
 		_text(Vector2(mid-230,size.y/2),["攻方佔領戰區","守方守住戰區"][game.winner],TEAMS[game.winner],26,460)
 		_text(Vector2(mid-230,size.y/2+33),"F8   返回地圖桌",GOLD,17,460)
 	elif not game.player:
-		_text(Vector2(22,y+32),"觀戰　WASD 移動　滾輪 縮放　1 石橋　2 古鎮",PALE,16)
+		_text(Vector2(22,y+32),"觀戰　WASD 移動　滾輪 縮放　1 石橋全景　2 古鎮全景",PALE,16)
 		_button(0,Rect2(mid-146,y+1,140,46),"Z   加入攻方",TEAMS[0])
 		_button(1,Rect2(mid+6,y+1,140,46),"C   加入守方",TEAMS[1])
 		_text(Vector2(size.x-328,y+31),"波蘭 1939　／　兩據點實戰　10v10",GOLD,16)

@@ -50,8 +50,10 @@ static func verify(battle,expect: Callable) -> void:
 	target.position = battle.sites[0].points[0]
 	target.equip_inventory(3)
 	battle.aim = target.position
-	hits = battle.hits[1]
 	await battle.get_tree().physics_frame
+	guns.tick(STEP)
+	_cover(battle,mg,target,expect)
+	hits = battle.hits[1]
 	battle.trigger = true
 	for i in 320:
 		guns.tick(STEP)
@@ -94,6 +96,36 @@ static func verify(battle,expect: Callable) -> void:
 		guns.leave(u)
 		battle._deploy(u,true)
 	battle.hazards(STEP)
+
+
+static func _cover(battle,mg: Dictionary,target: Fighter,expect: Callable) -> void:
+	# Replay a centre hit above and below the 0.74 cover threshold. The
+	# lower roll also distinguishes a single cover factor from applying it twice.
+	var saved: int = battle.rng.state
+	var layers := target.vest_hits_left
+	battle.rng.seed = 1939
+	var rolls := {}
+	for i in 64:
+		var state: int = battle.rng.state
+		battle.rng.randf() # spread
+		var roll: float = battle.rng.randf()
+		if roll>0.55 and roll<0.72: rolls.low = state
+		if roll>0.76: rolls.high = state
+		if rolls.size()==2: break
+	expect.call(rolls.size()==2,"Deterministic rolls on both sides of cover")
+	if rolls.size()==2:
+		for trial in [[rolls.high,false,false,1],[rolls.high,true,false,0],
+				[rolls.low,true,false,1],[rolls.low,true,true,0]]:
+			target.vest_hits_left = layers
+			target.braced = trial[1]
+			target.velocity = Vector3.RIGHT*5.4 if trial[2] else Vector3.ZERO
+			battle.rng.state = trial[0]
+			battle.round_shot(mg.gunner,battle.guns.MG,mg.muzzle_pos,target.avatar.body_center(),1.0)
+			expect.call(target.vest_hits_left==layers-trial[3],"Mounted MG impact, cover and mobility "+str(trial))
+	target.braced = false
+	target.velocity = Vector3.ZERO
+	target.vest_hits_left = layers
+	battle.rng.state = saved
 
 
 static func _mortars(battle,expect: Callable,pit: Dictionary,player: Fighter) -> void:

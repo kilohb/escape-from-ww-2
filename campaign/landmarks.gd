@@ -5,7 +5,7 @@ extends "res://campaign/hall_kit.gd"
 var fuel := {}
 var piers: Array[Rect2] = []
 var rail_decks: Array[Dictionary] = []
-var _flags := {}
+var flagpoles := {}
 var _targets := {}
 var _sails: Node3D
 var _bridge_bank: float
@@ -39,12 +39,17 @@ func build(data: Dictionary, ground) -> void:
 			else:
 				_poi(p, record.landmark)
 		if flag != Vector3.ZERO:
-			_flags[record.id] = {}
+			var pole := _part("Flagpole",flag)
+			_art.cylinder(Y*3.4,0.1,6.8,IRON)
+			_art.cylinder(Y*0.18,0.18,0.36,IRON)
+			_art.cylinder(Y*0.35,0.2,0.07,GOLD)
+			_art.rock(Y*6.82,Vector3.ONE*0.37,GOLD)
+			_finish(pole)
+			flagpoles[record.id] = pole
 			for faction in data.factions.values():
-				var node := _part(faction)
-				_flag(flag, faction)
+				var node := _part(faction,Vector3.ZERO,pole)
+				_flag(faction)
 				_finish(node)
-				_flags[record.id][faction] = node
 			set_zone(record.id, data.factions[record.get("side", "defend")])
 		for pair in record.get("vehicle_spawns", []):
 			_anchor(_at(pair), ground)
@@ -61,10 +66,14 @@ func _at(pair: Array) -> Vector3:
 	return Vector3(pair[0], 0, pair[1])
 
 
-func set_zone(id: String, faction: String) -> void:
-	if _flags.has(id):
-		for side in _flags[id]:
-			_flags[id][side].visible = faction == side
+func set_zone(id: String, faction: String, lift := 1.0) -> void:
+	if not flagpoles.has(id): return
+	var pole: Node3D = flagpoles[id]
+	pole.visible = not faction.is_empty()
+	for child in pole.get_children():
+		if child is MultiMeshInstance3D: continue
+		child.visible = child.name == faction
+		child.position.y = lerpf(1.36,5.56,lift)
 
 
 func nearby_target(p: Vector3, include_wreck := false) -> String:

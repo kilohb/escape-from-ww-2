@@ -31,6 +31,10 @@ func _flat(p: Vector3) -> Vector2:
 	return Vector2(p.x,p.z)
 
 
+func target_factor(target: Fighter) -> float:
+	return target.cover_factor(0.74 if target.braced else 1.0)
+
+
 func mounted(u: Fighter) -> Dictionary:
 	if u:
 		for g in items:

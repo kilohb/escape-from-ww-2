@@ -4,6 +4,7 @@ extends RefCounted
 ## Screen coordinates, with the hammer handle pointing down and right.
 const RED := Color("c82620")
 const GOLD := Color("ffda54")
+const CLOTH := {"axis": Color("535d59"), "allies": Color("28548c"), "comintern": RED}
 const SICKLE := [
 	Vector2(-2,-15), Vector2(3,-13.6), Vector2(7.7,-10.6), Vector2(11.2,-6.5),
 	Vector2(13.1,-1.9), Vector2(13.2,2.2), Vector2(12,6.1), Vector2(9.4,9.3),

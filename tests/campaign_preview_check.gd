@@ -165,8 +165,9 @@ func run() -> void:
 			var claim: Vector2 = table.buttons.capture.get_center()
 			await button("capture")
 			await press(claim,MOUSE_BUTTON_LEFT,true)
+			var pole: Node3D = target.get_node("Flagpole")
 			expect(status.status == "captured" and status.remaining == 0 and target.get_node("Active").visible and
-					target.get_node(data.factions.attack).visible and not target.get_node(data.factions.defend).visible,"Captured flag")
+					pole.visible and pole.get_node(data.factions.attack).visible and not pole.get_node(data.factions.defend).visible,"Captured flag")
 			var paid: int = state.rp
 			await button("retake")
 			await button("demolish")

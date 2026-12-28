@@ -9,6 +9,9 @@ const CELL := 32.0
 const CONTACT := 3.0
 const MIN_ORDER := 5.0
 const COLUMN := 5
+const SPACING := 1.35
+# Modlin highway bends between the eastern relief spawns and each garrison.
+const RELIEF := [[Vector3(52,0,24)], [Vector3(194,0,-8),Vector3(160,0,-8)]]
 
 var squads: Array[Dictionary] = []
 var _game
@@ -70,7 +73,12 @@ func nearby(point: Vector3, radius: float) -> Array:
 
 
 func _sector(p: Vector3) -> int:
-	return int(p.distance_squared_to(_game.sites[1].points[0]) < p.distance_squared_to(_game.sites[0].points[0]))
+	# On the connecting road, keep reports local to the nearer perimeter.
+	var pos := Vector2(p.x,p.z)
+	var bridge: Rect2 = _game.sites[0].bounds
+	var town: Rect2 = _game.sites[1].bounds
+	return int(pos.distance_squared_to(pos.clamp(town.position,town.end)) <
+			pos.distance_squared_to(pos.clamp(bridge.position,bridge.end)))
 
 
 func gunshot(u: Fighter) -> void:
@@ -231,6 +239,22 @@ func _goal(q: Dictionary, u: Fighter, target: Vector3) -> Vector3:
 		return q.rally[u.id]
 	var route: PackedVector3Array = q.route
 	var wing := float(u.slot%COLUMN)-2.0
+	var offset := Vector3(SPACING if q.side==1 else -SPACING,0,wing*SPACING)
+	if q.id%2==1:
+		offset.x *= -1
+	if q.order=="DEFEND" and q.site==1 and u.slot%COLUMN>=3:
+		target = _game.sites[1].points[1]
+	if q.order=="DEFEND" and u.position.x>target.x:
+		# A fresh defender can be east of the flag while the rest of the
+		# squad is still following the west-to-east transfer route.
+		var sector := _sector(u.position)
+		var post: Vector3 = _game.terrain.nearest(target+offset)
+		if u.position.distance_squared_to(post)>40*40:
+			for bend: Vector3 in RELIEF[sector]:
+				if u.position.x>bend.x+3:
+					return _game.terrain.nearest(bend+offset)
+		if sector==q.site:
+			return post
 	if q.cursor<route.size()-1 or (route.size()>1 and u.position.distance_squared_to(route[-1])>40*40):
 		# A reinforcement joining late can use an earlier shared waypoint.
 		var i: int = q.cursor
@@ -243,11 +267,6 @@ func _goal(q: Dictionary, u: Fighter, target: Vector3) -> Vector3:
 			var lateral := Vector3.UP.cross(route[i].direction_to(route[i+1]))
 			var lane := wing*1.25 + (0.43 if q.id%2 else -0.43)
 			return _game.terrain.nearest(route[i]+lateral*lane)
-	if q.order=="DEFEND" and q.site==1 and u.slot%COLUMN>=3:
-		target = _game.sites[1].points[1]
-	var offset := Vector3(1.35 if q.side==1 else -1.35,0,wing*1.35)
-	if q.id%2==1:
-		offset.x *= -1
 	return _game.terrain.nearest(target+offset)
 
 
@@ -273,18 +292,24 @@ func _sense(u: Fighter) -> void:
 
 
 func _snapshot(q: Dictionary, u: Fighter, enemies: Dictionary, goal: Vector3) -> Dictionary:
+	var site: Dictionary = _game.sites[q.site]
+	var inside: bool = u.condition=="ready" and _game.in_zone(site,u.position)
 	var contacts: Array = _sensors[u.id]
 	var visible := []
 	for e in contacts:
+		e.inside = _game.in_zone(site,e.position)
 		visible.append(e.id)
 		enemies[e.id] = e
 	var axis := Vector3.LEFT if q.side==0 else Vector3.RIGHT
 	var danger: bool = _game.danger(u)
-	# Reserve a vacant gun across sectors, but march there with the squad.
+	# The bridge mortar sits behind the capture line. Keep its crew on
+	# station without counting them or pulling reserves out of another sector.
 	var seat := Vector3.INF
 	if q.order=="DEFEND" and not danger and _sector(u.position)==q.site:
-		seat = _game.guns.assigned(u)
-	return {"id":u.id,"slot":u.slot%COLUMN,"position":u.position,"condition":u.condition,
+		var assigned: Vector3 = _game.guns.assigned(u)
+		if inside or u.position.distance_squared_to(assigned)<=40*40:
+			seat = assigned
+	return {"id":u.id,"slot":u.slot%COLUMN,"position":u.position,"condition":u.condition,"inside":inside,
 			"manual":u==_game.player or seat.is_finite(),"goal":goal,"seat":seat,"danger":danger,
 			"contacts":contacts,"visible":visible,"heard_from":u.heard_from,"heard_age":u.heard_age,
 			"facing":-u.avatar.basis.z,"attack_axis":axis,"is_lookout":false,"braced":u.braced,
@@ -350,8 +375,10 @@ func _decide(q: Dictionary) -> void:
 	if together:
 		for id in q.time:
 			ages[id] = _game.elapsed-q.time[id]
+	# The shared infantry brain also uses radius to settle at a post.
+	# Each outside file stands one spacing forward and two to the side.
 	var state := {"squad":soldiers,"enemies":enemies.values() if together else [],"last_seen":q.seen if together else {},"last_seen_age":ages,
-			"attacking":q.side==0,"remaining":_game.remaining,"held":site.score,"radius":_game.radius,
+			"attacking":q.side==0,"remaining":_game.remaining,"held":site.score,"radius":SPACING*sqrt(5.0),
 			"objective":objective,"lookout_pos":Vector3.ZERO,"ruin_pos":Vector3.ZERO,"alarm":false,
 			"covers":_game.terrain.covers,"safe_covers":_safe,"smokes":_game.thrower.active_smokes()}
 	var intents: Dictionary = q.brain.decide(state)

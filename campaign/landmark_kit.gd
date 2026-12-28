@@ -24,7 +24,6 @@ const RED := Color("d53e29")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
-const SIGNS := {"axis": Color("535d59"), "allies": Color("28548c"), "comintern": Batch.Insignia.RED}
 
 var blockers: Array[Rect2] = []
 var yards: Array[Rect2] = []
@@ -77,11 +76,11 @@ func _round_block(p: Vector3, radius: float) -> void:
 		_block(p + Z*t, sqrt(radius*radius-t*t)*2.0, width)
 
 
-func _part(label: String, p := Vector3.ZERO) -> Node3D:
+func _part(label: String, p := Vector3.ZERO, parent: Node3D = _site) -> Node3D:
 	var node := Node3D.new()
 	node.name = label
 	node.position = p
-	_site.add_child(node)
+	parent.add_child(node)
 	_art = _moving
 	return node
 
@@ -272,12 +271,13 @@ func _truck(p: Vector3, paint := ARMY) -> void:
 			_art.cylinder(hub + Z * (s * 0.22), 0.29, 0.08, paint, Basis(X, PI * 0.5))
 
 
-func _flag(p: Vector3, faction: String) -> void:
-	_art.cylinder(p + Y * 3.4, 0.1, 6.8, IRON)
-	_art.rock(p + Y * 6.82, Vector3.ONE * 0.37, GOLD)
+func _flag(faction: String) -> void:
 	var rot := Basis(X, -0.59)
-	var q := p + Vector3(1.78, 5.56, 0)
-	_box(q, 3.54, 2.23, 0.07, SIGNS[faction], rot)
+	var q := X * 1.78
+	var cloth: Color = Batch.Insignia.CLOTH[faction]
+	_box(q, 3.54, 2.23, 0.07, cloth, rot)
+	_box(q+rot.y*1.07, 3.54, 0.075, 0.084, cloth.lightened(0.2), rot)
+	_box(q-rot.y*1.07, 3.54, 0.075, 0.084, cloth.darkened(0.3), rot)
 	_box(q - X * 1.6, 0.18, 2.25, 0.12, LINEN, rot)
 	if faction == "axis":
 		for i in 2:

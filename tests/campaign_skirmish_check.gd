@@ -35,11 +35,13 @@ func run() -> void:
 	await frames(3)
 	expect(battle.fighters.size()==20 and not battle.player and battle.strength==[10,10],"Spectating 10 v 10")
 	expect(not survey.is_inside_tree() and root.get_camera_3d()==battle.camera,"Single active battlefield")
-	expect(battle.sites[0].points.size()==1 and battle.sites[1].points.size()==2,"Real bridge and two town flags")
+	expect(battle.sites[0].points.size()==1 and battle.sites[1].points.size()==2,"Bridge and both town route targets")
+	await _areas(battle)
+	expect(battle.sites[0].score==0 and battle.sites[0].inside[0]==0,"Attack starts outside the bridgehead")
 	preload("res://tests/campaign_orders_check.gd").verify(battle,expect)
 	_local(battle)
 	_terrain(battle)
-	_score(battle)
+	await _score(battle)
 	battle.orders = preload("res://campaign/skirmish/orders.gd").new()
 	battle.orders.setup(battle)
 	await preload("res://tests/campaign_guns_check.gd").verify(battle,expect)
@@ -131,31 +133,118 @@ func _terrain(battle) -> void:
 	u.position = pos
 
 
+func _areas(battle) -> void:
+	var bridge: Dictionary = battle.sites[0]
+	var town: Dictionary = battle.sites[1]
+	expect(not bridge.bounds.intersects(town.bounds),"Separate rectangular sectors")
+	for p in [Vector2(-7,10),Vector2(-7,38),Vector2(18,24),Vector2(44,10),Vector2(44,34)]:
+		expect(bridge.bounds.has_point(p),"Both approaches, parapets, bunker and wreck "+str(p))
+	for p in [Vector2(-18,24),Vector2(57,24),Vector2(-5,0),Vector2(41,50),Vector2(-21.5,57),Vector2(24,123)]:
+		expect(not bridge.bounds.has_point(p),"Approach roads, riverside trenches and ford outside "+str(p))
+	for g in battle.guns.items:
+		var rear: bool = g.site==0 and g.kind=="mortar_pit"
+		expect(battle.terrain.valid(g.seat_pos) and battle.in_zone(battle.sites[g.site],g.seat_pos)!=rear,
+				"Only close defence counts "+g.id)
+	for p in [Vector2(141,-60),Vector2(186,40),Vector2(125,21),Vector2(195,-40)]:
+		expect(town.bounds.has_point(p),"Cemetery, inn and town blocks "+str(p))
+	for site in battle.sites:
+		var r: Rect2 = site.bounds
+		expect(battle.terrain.LAND.encloses(r) and site.border.mesh.get_surface_count()==4,
+				site.id+" playable on all sides")
+		for edge in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
+			var p: Vector2 = r.get_center()+r.size*edge*0.5
+			# Find an open section to isolate crossing the line from obstructions.
+			var tested := false
+			for j in 32:
+				var q: Vector2 = p+edge.orthogonal()*r.size*((j+0.5)/32.0-0.5)
+				var a: Vector3 = battle.terrain.floor_at(Vector3(q.x,0,q.y))
+				var d: Vector3 = Vector3(edge.x,0,edge.y)*0.05
+				if not battle.terrain.valid(a-d) or not battle.terrain.valid(a+d): continue
+				tested = battle.in_zone(site,a-d) and not battle.in_zone(site,a+d)
+				break
+			expect(tested,site.id+" boundary "+str(edge))
+		await tap(KEY_1 if site==bridge else KEY_2)
+		battle._view(0)
+		var frame := Rect2(0,82,battle.hud.size.x,battle.hud.size.y-151)
+		for i in 4:
+			var strip: PackedVector3Array = site.border.mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
+			expect(frame.has_point(battle.camera.unproject_position(strip[0])),site.id+" overview clears HUD")
+			for p in [strip[0],strip[strip.size()/2],strip[-1]]:
+				var y: float = battle.terrain.floor_at(p).y
+				expect(absf(p.y-maxf(0.04,y)-0.105)<0.01,"Border follows terrain")
+		await _capture("zone-"+("bridge" if site==bridge else "town"))
+	var river: Vector3 = battle.terrain.floor_at(Vector3(18,0,10))
+	expect(bridge.bounds.has_point(Vector2(18,10)) and not battle.in_zone(bridge,river),"Deep water excluded")
+
+
 func _score(battle) -> void:
 	var a: Fighter = battle.fighters[0]
 	var d: Fighter = battle.fighters[10]
 	var bridge: Dictionary = battle.sites[0]
 	var town: Dictionary = battle.sites[1]
 	var saved: float = battle.remaining
-	a.position = bridge.points[0]
+	for u in battle.fighters:
+		if u!=a and u!=d: u._state("dead")
+	a.position = battle.terrain.floor_at(Vector3(-12,0,24))
 	d.position = a.position+Vector3.UP*3
 	battle._score(4)
-	expect(bridge.score==4 and bridge.inside==[1,0] and town.score==0,"Same-level advantage +1/sec")
-	d.position = a.position
+	expect(bridge.score==4 and bridge.inside==[1,0] and town.score==0,"West bank +1/sec, no cross-storey capture")
+	d.position = battle.terrain.floor_at(Vector3(41,0,24))
 	battle._score(4)
-	expect(bridge.score==4,"Tie holds")
+	expect(bridge.score==4 and bridge.inside==[1,1] and bridge.border._state==2,"Opposite banks tie, disputed border")
 	a.position = town.points[1]
 	battle._score(4)
-	expect(bridge.score==3 and town.score==4,"Defender -0.25/sec, simultaneous east-town capture")
-	bridge.score = 89
-	town.score = 0
-	d.position = Vector3(33,0.55,24)
-	a.position = bridge.points[0]
+	expect(bridge.score==3 and town.score==4,"East bank -0.25/sec, simultaneous east-town capture")
+	d.position = battle.terrain.floor_at(Vector3(96,0,-10))
+	a.position = battle.terrain.floor_at(Vector3(41,0,24))
 	battle._score(1)
-	expect(bridge.owner==0 and town.owner==1 and battle.winner==-1,"Exactly one point changes hands at 90")
-	bridge.owner = 1
+	expect(bridge.score==4 and bridge.inside==[1,0],"East bank attack +1/sec")
 	bridge.score = 0
+	town.score = 0
+	battle.fighters[1]._state("ready")
+	battle.fighters[1].position = town.points[0]
+	for i in 5:
+		battle._score(0 if i==0 else 22.5)
+		for site in battle.sites:
+			if i==4 and site.id=="z_town": continue # Its soldier is down until the victory trial.
+			var pole: Node3D = site.pole
+			var flag: Node3D = pole.get_node("allies" if i<2 else "axis")
+			var other: Node3D = pole.get_node("axis" if i<2 else "allies")
+			var height: float = [5.56,3.46,1.36,3.46,5.56][i]
+			expect(site.score==22.5*i and flag.is_visible_in_tree() and not other.visible
+					and is_equal_approx(flag.position.y,height),site.id+" actual flag at "+str(site.score))
+		if captures:
+			battle.focus = bridge.pole.global_position+Vector3(1,2,0)
+			battle.width = 48
+			battle._view(0)
+			await _capture("flag-"+str(i))
+			if i==3:
+				battle.focus = town.pole.global_position+Vector3(1,2,0)
+				battle._view(0)
+				await _capture("town-flag")
+		if i==3:
+			a.position = battle.terrain.floor_at(Vector3(-44,0,24))
+			d.position = bridge.points[0]
+			battle.fighters[1]._state("down")
+			battle._score(100)
+			expect(bridge.score==42.5 and bridge.pole.get_node("allies").visible
+					and bridge.pole.get_node("allies").position.y>1.36 and town.score==67.5,"Reverse through neutral, wounded do not score")
+			d._state("dead")
+			a.position = bridge.points[0]
+			battle._score(25)
+	expect(bridge.owner==0 and bridge.border._state==0 and town.owner==1 and battle.winner==-1,"Only bridge flips at 90")
+	d._state("ready")
+	d.position = a.position
+	a._state("down")
+	battle._score(1)
+	expect(bridge.score==90 and bridge.owner==0,"Completed capture locks")
+	for site in battle.sites:
+		site.owner = 1
+		site.score = 0
+	for u in battle.fighters:
+		battle._deploy(u,true)
 	battle.remaining = saved
+	battle._score(0)
 
 
 func _controls(battle) -> void:
@@ -233,10 +322,12 @@ func _victory(battle) -> void:
 		site.score = 89
 		battle.fighters[battle.sites.find(site)].position = site.points[0]
 	for v in battle.fighters:
-		if v.side==1: v.position = Vector3(33,0.55,24)
+		if v.side==1: v.position = battle.terrain.floor_at(Vector3(96,0,-10))
 		else: v._state("ready")
 	battle._score(1)
 	expect(battle.winner==0 and battle.sites[1].owner==0 and battle.sites[0].owner==0,"Both flags decide the match")
+	var town_flag: Node3D = battle.sites[1].pole.get_node("axis")
+	expect(town_flag.is_visible_in_tree() and is_equal_approx(town_flag.position.y,5.56),"Town flag fully raised at 90")
 	battle.sites[1].owner = 1
 	battle.sites[1].score = 0
 	for side in 2:

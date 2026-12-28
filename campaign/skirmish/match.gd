@@ -3,14 +3,19 @@ extends "res://campaign/skirmish/combat.gd"
 signal return_requested
 
 const Overlay := preload("res://campaign/skirmish/overlay.gd")
-const SITES := ["z_bridge","z_town"]
+# Bridge deck, west wreck, east bunker and MG. The mortar and river trenches
+# support the crossing from outside it. Town follows the four perimeter roads.
+const SITES := {
+	"z_bridge": Rect2(-13,4,65,42),
+	"z_town": Rect2(112,-66,94,116),
+}
+const OVERVIEW := 290.0
 const LIMIT := 600.0
 const HOLD := 90.0
 const REPLACE := 10.0
 const STREET := 45.0
 var data: Dictionary
 var sites: Array[Dictionary] = []
-var radius := 8.0
 var remaining := LIMIT
 var winner := -1
 var strength := [10,10]
@@ -22,8 +27,8 @@ var tick_usec := 0
 var camera: Camera3D
 var listener: AudioListener3D
 var hud: Overlay
-var focus := Vector3(16,0,24)
-var width := 86.0
+var focus := Vector3.ZERO
+var width := 92.0
 var cursor := Vector2.ZERO
 var _look := Vector2.ZERO
 var _replace := {}
@@ -43,9 +48,17 @@ func _ready() -> void:
 	level = Builder.new()
 	add_child(level)
 	level.build(data,true)
-	for id in SITES:
-		sites.append({"id":id,"owner":1,"score":0.0,"inside":[0,0],"points":level.zone_combat_data[id].capture_points})
 	setup_combat()
+	for id in SITES:
+		var pole: Node3D = level.landmarks.flagpoles[id]
+		# Bolt the bridge mast to the north parapet, clear of the traffic lane.
+		pole.global_position = Vector3(18,level.ground.DECK_LEVEL+0.87,18.43) if id=="z_bridge" else terrain.floor_at(Vector3(152,0,-16))
+		pole.scale = Vector3.ONE*1.6
+		var border := preload("res://campaign/skirmish/perimeter.gd").new()
+		border.build(level.ground,SITES[id])
+		add_child(border)
+		sites.append({"id":id,"owner":1,"score":0.0,"inside":[0,0],"bounds":SITES[id],
+				"pole":pole,"border":border,"points":level.zone_combat_data[id].capture_points})
 	for i in 20:
 		var u := Fighter.new()
 		u.id = i
@@ -76,16 +89,17 @@ func _ready() -> void:
 	hud.game = self
 	layer.add_child(hud)
 	cursor = get_viewport().get_visible_rect().size*0.5
+	_overlook(sites[0].bounds)
 	_view(0)
 	_started = true
 
 
 func _deploy(u: Fighter, initial: bool) -> void:
 	var town: bool = u.id>=15 or sites[0].owner==0
-	var x := -12.0 if initial else (-36.0 if not town else 52.0)
+	var x := -19.0 if initial else (-36.0 if not town else 84.0)
 	var z := 24.0
 	if u.side==1:
-		x = (151.0 if initial else 185.0) if town else (41.0 if initial else 64.0)
+		x = (151.0 if initial else 214.0) if town else (41.0 if initial else 64.0)
 		if town: z = -12
 	elif u.slot>=5:
 		x -= 5
@@ -164,6 +178,12 @@ func join(side: int) -> void:
 	_view(0)
 
 
+func in_zone(site: Dictionary, p: Vector3) -> bool:
+	# The walk grid already excludes deep river water, including under the deck.
+	return site.bounds.has_point(Vector2(p.x,p.z)) and terrain.valid(p) \
+			and absf(p.y-terrain.floor_at(p).y)<=0.42
+
+
 func _score(dt: float) -> void:
 	strength = [0,0]
 	var alive := [0,0]
@@ -174,23 +194,25 @@ func _score(dt: float) -> void:
 			alive[u.side] += 1
 		if u.condition!="ready": continue
 		strength[u.side] += 1
-		if absf(u.position.y-terrain.floor_at(u.position).y)>0.42 or not terrain.valid(u.position):
-			continue
 		for site in sites:
-			for pin: Vector3 in site.points:
-				if Vector2(u.position.x-pin.x,u.position.z-pin.z).length_squared()<=radius*radius:
-					site.inside[u.side] += 1
-					break
+			if in_zone(site,u.position):
+				site.inside[u.side] += 1
+				break
 	var step := minf(dt,remaining)
 	for site in sites:
 		if site.owner==0: continue
 		var lead: int = site.inside[0]-site.inside[1]
 		var rate := 1.0 if lead>0 else (-0.25 if lead<0 else 0.0)
 		site.score = clampf(site.score+step*rate,0,HOLD)
+		var neutral := HOLD*0.5
+		if absf(site.score-neutral)<0.00001: site.score = neutral
 		if site.score>=HOLD-0.00001:
+			site.score = HOLD
 			site.owner = 0
-			level.landmarks.set_zone(site.id,data.factions.attack)
 			sounds.alert.play()
+		site.border.refresh(site.owner,site.inside)
+		var faction: String = data.factions.defend if site.score<neutral else data.factions.attack
+		level.landmarks.set_zone(site.id,faction,absf(site.score-neutral)/neutral)
 	remaining = maxf(0,remaining-step)
 	if (sites[0].owner==0 and sites[1].owner==0) or alive[1]+reserves[1]==0:
 		winner = 0
@@ -388,8 +410,8 @@ func _view(dt: float) -> void:
 		focus = player.position+Vector3(_look.x,0.9,_look.y)
 	else:
 		focus = terrain.floor_at(focus+Vector3(player_move.x,0,player_move.y)*dt*width*0.62)
-		focus.x = clampf(focus.x,-42,198)
-		focus.z = clampf(focus.z,-70,73)
+		focus.x = clampf(focus.x,-50,217)
+		focus.z = clampf(focus.z,-75,130)
 	# Zooming out at a mortar should not reveal enemy positions behind cover.
 	for u in fighters:
 		u.visible = not player or u.side==player.side or visible_enemy(player,u,true)
@@ -399,6 +421,13 @@ func _view(dt: float) -> void:
 	level.track_weather(focus,width)
 	level.update_roofs(Vector2(focus.x,focus.z),true,dt)
 	hud.queue_redraw()
+
+
+func _overlook(bounds: Rect2) -> void:
+	var center := bounds.get_center()
+	focus = Vector3(center.x,0,center.y-bounds.size.y*0.023)
+	# Leave room above and below for the score panel and control strip.
+	width = maxf(bounds.size.x*1.42,bounds.size.y*1.15*get_viewport().get_visible_rect().size.aspect())
 
 
 func _input(event: InputEvent) -> void:
@@ -416,7 +445,7 @@ func _input(event: InputEvent) -> void:
 			KEY_Z: join(0)
 			KEY_C: join(1)
 			KEY_1,KEY_2:
-				if not player: focus = sites[int(key==KEY_2)].points[0]
+				if not player: _overlook(sites[int(key==KEY_2)].bounds)
 			KEY_E:
 				if player and player.condition=="ready":
 					guns.use(player)
@@ -444,7 +473,7 @@ func _input(event: InputEvent) -> void:
 			_single = _single or trigger
 		elif not player and event.pressed:
 			if event.button_index==MOUSE_BUTTON_WHEEL_UP: width = maxf(38,width/1.18)
-			if event.button_index==MOUSE_BUTTON_WHEEL_DOWN: width = minf(230,width*1.18)
+			if event.button_index==MOUSE_BUTTON_WHEEL_DOWN: width = minf(maxf(OVERVIEW,width),width*1.18)
 
 
 func _notification(what: int) -> void:

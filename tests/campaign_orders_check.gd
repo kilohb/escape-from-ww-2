@@ -32,6 +32,9 @@ static func verify(battle, check: Callable) -> void:
 	orders.setup(battle)
 	var reserve := orders.squads[1]
 	var assault := orders.squads[0]
+	_check_footprint(battle,orders,assault,check)
+	_check_relief(battle,orders,check)
+	_check_support(battle,orders,check)
 	battle.elapsed = 4.9
 	orders._review(assault,2)
 	check.call(assault.order=="ATTACK","No early change of command")
@@ -81,11 +84,11 @@ static func verify(battle, check: Callable) -> void:
 	battle.elapsed = previous
 
 	var brain = reserve.brain
-	var a := {"id":10,"condition":"ready","position":Vector3.RIGHT*13}
-	var b := {"id":11,"condition":"ready","position":Vector3.RIGHT*19}
+	var a := {"id":10,"condition":"ready","position":Vector3.RIGHT*13,"inside":true}
+	var b := {"id":11,"condition":"ready","position":Vector3.RIGHT*19,"inside":true}
 	var shooter := {"position":Vector3.ZERO,"id":3,"contacts":[a,b],
 			"suppressed_age":INF,"suppressed_from":Vector3.ZERO}
-	var state := {"radius":8.0,"objective":Vector3.LEFT*12}
+	var state := {}
 	brain.committed[10] = 1
 	check.call(brain._pick_target(shooter,state).id==10,"First pair may focus")
 	brain.committed[10] = 2
@@ -96,3 +99,75 @@ static func verify(battle, check: Callable) -> void:
 	shooter.suppressed_age = INF
 	shooter.position = Vector3.RIGHT*5
 	check.call(brain._pick_target(shooter,state).id==10,"Eight metre self-defence")
+
+
+static func _check_footprint(battle, orders: Orders, q: Dictionary, check: Callable) -> void:
+	var u = battle.fighters[2]
+	var start: Vector3 = u.position
+	check.call(not battle.in_zone(battle.sites[0],start),"Attack starts outside the bridgehead")
+	u.position = battle.terrain.nearest(Vector3(-12,0,24))
+	var east: Vector3 = battle.terrain.nearest(Vector3(41,0,24))
+	var ground := {"id":10,"condition":"ready","position":east}
+	var upper := {"id":11,"condition":"ready","position":east+Vector3(-3,4,0)}
+	orders._sensors[u.id] = [upper,ground]
+	var own := orders._snapshot(q,u,{},battle.sites[0].points[0])
+	check.call(own.inside and ground.inside and not upper.inside,"Squad recognises both banks, excluding elevated contacts")
+	var state := {"attacking":true,"squad":[own],"enemies":[upper]}
+	check.call(q.brain._order(state,false)=="defend","West bank counts despite distance from bridge centre")
+	state.enemies.append(ground)
+	check.call(q.brain._order(state,false)=="attack" and q.brain._pick_target(own,state)==ground,
+			"Opposing bank contested and prioritised over a closer elevated target")
+	var intents := []
+	for i in Orders.COLUMN:
+		orders._sensors[i] = []
+		intents.append(battle.fighters[i].intent)
+	orders._decide(q)
+	check.call(u.intent.move_target.x>u.position.x,"Entering the west perimeter does not halt the bridge advance")
+	for i in Orders.COLUMN:
+		battle.fighters[i].intent = intents[i]
+	orders._sensors.clear()
+	u.position = start
+
+
+static func _check_support(battle, orders: Orders, check: Callable) -> void:
+	for g in battle.guns.items:
+		if g.site!=0 or g.kind!="mortar_pit": continue
+		var previous = g.crew
+		var u = previous if previous else battle.fighters[10]
+		var start: Vector3 = u.position
+		g.crew = u
+		u.position = g.seat_pos
+		orders._sensors[u.id] = []
+		var own := orders._snapshot(orders.squad(u),u,{},start)
+		check.call(not own.inside and own.seat==g.seat_pos,"Bridge mortar retains its crew outside the scoring line")
+		orders.report(u,battle.fighters[0])
+		check.call(orders.sightings(u).size()==1 and orders.sightings(battle.fighters[15]).is_empty(),
+				"Bridge mortar reports stay in the bridge sector")
+		u.position = start
+		g.crew = previous
+		orders._sensors.clear()
+
+
+static func _check_relief(battle, orders: Orders, check: Callable) -> void:
+	for id in [10,15,19]:
+		var u = battle.fighters[id]
+		var q := orders.squad(u)
+		var site: Dictionary = battle.sites[q.site]
+		var pin: Vector3 = site.points[1 if id==19 else 0]
+		battle._deploy(u,false)
+		var valid: bool = not battle.in_zone(site,u.position)
+		var longest := 0.0
+		var leg := ""
+		for step in 300:
+			var goal := orders._goal(q,u,site.points[0])
+			if u.position.distance_to(goal)>longest:
+				longest = u.position.distance_to(goal)
+				leg = str(u.position," -> ",goal)
+			battle.terrain.move(u,goal,5.4,0.1)
+			if not battle.terrain.valid(u.position):
+				valid = false
+				break
+			if u.position.distance_to(pin)<4: break
+		check.call(valid and longest<=40 and battle.in_zone(site,u.position) and u.position.distance_to(pin)<4,
+				"Reserve %d reaches %s in local legs, longest %.1fm %s, end %s"%[id,site.id,longest,leg,u.position])
+		battle._deploy(u,true)

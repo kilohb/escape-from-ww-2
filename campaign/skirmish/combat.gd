@@ -170,7 +170,8 @@ func round_shot(u: Fighter, weapon: int, start: Vector3, aim_point: Vector3, cha
 		return
 	var ray := PhysicsRayQueryParameters3D.create(start,aim_point,Fighter.NPC|Fighter.PRONE|Fighter.PLAYER,[u.get_rid()])
 	ray.hit_from_inside = true
-	var blocked := not guns.mounted(u) and not terrain.clear(u.position+Vector3.UP*u.avatar.bore_height(u.crouched),start)
+	var mount := guns.mounted(u)
+	var blocked := not mount and not terrain.clear(u.position+Vector3.UP*u.avatar.bore_height(u.crouched),start)
 	for pellet in gun.get("pellets",1):
 		var dir := cone
 		if gun.has("pellets"):
@@ -188,6 +189,10 @@ func round_shot(u: Fighter, weapon: int, start: Vector3, aim_point: Vector3, cha
 		if victim:
 			end = hit.position
 			var odds := chance if gun.has("pellets") else 1.0
+			# A mounted gun aims at a point. Apply cover to the soldier
+			# actually struck, including manual fire and intercepted shots.
+			if mount and mount.kind=="mg_nest":
+				odds *= guns.target_factor(victim)
 			if thrower.obscured(start,end):
 				odds *= Throw.SMOKE_PENALTY
 			if victim.side!=u.side and rng.randf()<odds:
@@ -234,7 +239,7 @@ func _fire(u: Fighter, target: Fighter, point: Vector3) -> void:
 		if odds<=0: return
 		odds *= AI_ACCURACY
 		if target:
-			odds *= target.cover_factor(0.74 if target.braced else 1.0)
+			odds *= guns.target_factor(target)
 	round_shot(u,u.weapon,muzzle,point,odds)
 	u.fire_delay += gun.rate
 	u.ammo -= 1

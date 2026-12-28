@@ -2,7 +2,7 @@ extends RefCounted
 
 const Builder := preload("res://campaign/map_builder.gd")
 const Fighter := preload("res://ai/fighter.gd")
-const LAND := Rect2(-55,-78,267,158)
+const LAND := Rect2(-55,-80,277,215)
 const CELL := 0.5
 const SCENERY := 1 << 23
 
@@ -133,7 +133,7 @@ func move(u: Fighter, goal: Vector3, speed: float, dt: float) -> void:
 
 
 # Only the next shared squad leg is searched. The city and bridge occupy
-# less than 14% of the campaign map. Cache until a new destination arrives.
+# less than 19% of the campaign map. Cache until a new destination arrives.
 func _route(p: Vector2, goal: Vector2) -> PackedVector2Array:
 	if level.clear_span(p,goal,Rect2()):
 		return PackedVector2Array([goal])

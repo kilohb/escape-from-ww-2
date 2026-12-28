@@ -112,7 +112,7 @@ func _survey() -> void:
 			if h > _summit.z:
 				var pin := size / 2 + p * pixels_per_m
 				_summit = Vector3(pin.x,pin.y,h)
-	var tint := Image.create_empty(cells.x,cells.y,false,Image.FORMAT_RGB8)
+	var tint := Image.create_empty(cells.x,cells.y,false,Image.FORMAT_RGBA8)
 	for z in cells.y:
 		for x in cells.x:
 			var i := z * (cells.x + 1) + x
