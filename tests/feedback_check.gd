@@ -28,26 +28,10 @@ func isolate() -> void:
 	await frames(8)
 	capture.clear_buffer()
 
-# A loud bass note can pass a peak check while the melody is inaudible on speakers.
-func check_music(voice: AudioStreamPlayer) -> void:
-	capture.clear_buffer()
-	await frames(60)
-	var samples := capture.get_buffer(capture.get_frames_available())
-	var alpha := 1.0 - exp(-TAU * 400.0 / AudioServer.get_mix_rate())
-	var bass := 0.0
-	var energy := 0.0
-	for sample in samples:
-		bass += alpha * (sample.x - bass)
-		energy += (sample.x - bass) ** 2
-		loudest = maxf(loudest, absf(sample.x))
-	var level := linear_to_db(sqrt(energy / maxi(1, samples.size())))
-	print(voice.stream.resource_path, " above 400 Hz (high pass) ", level, " dBFS")
-	expect(voice.playing and level > -18.0, "Music carries above the bass on the Master bus")
-
 func check_audio() -> void:
 	var s = game.sounds
 	s._pitch.seed = 1941
-	var clips := [s.step.stream, s.ring.stream, s.click.stream, s.alert.stream, s.menu.stream, s.combat.stream]
+	var clips := [s.step.stream, s.ring.stream, s.click.stream, s.alert.stream]
 	clips.append_array(s.BURSTS.values())
 	for role in ["shotgun", "sniper", "lmg", "pistol"]:
 		var voice: AudioStreamPlayer = s.guns[role]
@@ -61,57 +45,30 @@ func check_audio() -> void:
 	for clip: AudioStreamWAV in clips:
 		expect(clip.mix_rate == 22050 and not clip.stereo and clip.format == AudioStreamWAV.FORMAT_16_BITS
 			and clip.get_length() > 0, "Mono PCM16 " + clip.resource_path)
-	for song: AudioStreamWAV in [s.menu.stream, s.combat.stream]:
-		var pcm := song.data
-		expect(song.get_length() >= 16 and song.get_length() <= 24 and song.loop_mode == AudioStreamWAV.LOOP_FORWARD
-			and song.loop_begin == 0 and song.loop_end == pcm.size() / 2, "Full loop " + song.resource_path)
-		var energy := 0.0
-		for i in range(0, pcm.size(), 2):
-			energy += (pcm.decode_s16(i) / 32768.0) ** 2
-		var rms := linear_to_db(sqrt(2 * energy / pcm.size()))
-		expect(absf(rms + 10.0) < 0.5, "Score RMS %.2f dBFS" % rms)
-	if AudioServer.get_driver_name() == "Dummy":
-		expect(s.music_muted and not s.menu.playing and not s.combat.playing, "Silent music on dummy audio")
-	if s.music_muted:
-		tap(KEY_M)
 	await isolate()
-	await frames(48)
-	expect(s.menu.playing and is_zero_approx(s.menu.volume_db) and peaks().x > 0.3, "Audible opening score")
-	await check_music(s.menu)
-	s.menu.seek(s.menu.stream.get_length() - 0.1)
-	await frames(20)
-	expect(s.menu.playing and s.menu.get_playback_position() < 1, "Music wraps without a restart")
-	s.music(true)
-	await frames(20)
-	expect(s.menu.playing and s.combat.playing and s.combat.volume_db < -3 and s.menu.volume_db < 0, "Smooth crossfade")
-	await frames(30)
-	expect(not s.menu.playing and is_equal_approx(s.combat.volume_db, -3), "Only combat score remains")
-	await check_music(s.combat)
+	expect(s.music_muted, "Music preference starts muted")
+	tap(KEY_M)
+	for battle in [false, true]:
+		s.music(battle)
+		await frames(12)
+		expect(not s.music_muted and peaks().is_zero_approx(), "Silent music hook in battle=%s" % battle)
+	tap(KEY_F1)
+	tap(KEY_M)
+	expect(game.paused and s.music_muted, "M toggles music preference without leaving pause")
+	s.click.play()
+	await frames(8)
+	expect(peaks().x > 0.01, "Pause menu clicks remain audible")
+	tap(KEY_F1)
+	await isolate()
 	s.fired("rifle", false)
 	s.fired("sniper", false)
 	s.explosion(game.listener.global_position, "grenade")
 	s.explosion(game.listener.global_position, "grenade")
 	await frames(18)
 	var volley := peaks()
-	expect(s.combat.playing and volley.x > 0.65 and volley.x < 1 and volley.y < 1,
-		"Combat score with simultaneous rifle, sniper and two blasts stays below clipping")
-	tap(KEY_F1)
-	var at: float = s.combat.get_playback_position()
-	await frames(12)
-	expect(game.paused and s.combat.get_playback_position() > at and peaks().x > 0.06, "Music continues in pause menu")
-	tap(KEY_M)
-	await frames(55)
+	expect(volley.x > 0.65 and volley.x < 1 and volley.y < 1,
+		"Simultaneous rifle, sniper and two blasts stay audible and below clipping")
 	await isolate()
-	await frames(5)
-	expect(s.music_muted and not s.combat.playing and peaks().is_zero_approx(), "M fades music to silence")
-	tap(KEY_M)
-	await frames(78)
-	var restored := peaks()
-	print("Paused music restored ", restored, " at ", s.combat.volume_db, " dB")
-	expect(s.combat.playing and restored.x > 0.06, "M restores audible combat music while still paused")
-	tap(KEY_M)
-	tap(KEY_F1)
-	await frames(50)
 	key(KEY_D, true)
 	await game.avatar.footfall
 	var gain: float = s.step.volume_db

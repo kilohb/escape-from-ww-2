@@ -10,7 +10,10 @@ var layers := 1
 var helmet := 1
 var pack := []
 var safe := []
-var ammo_slots := []
+var augmented_slots := []
+# field.gd still reads this name when collecting the contents of an enemy's pockets.
+var ammo_slots: Array:
+	get: return augmented_slots
 var quick := [DB.item("medkit", 2), DB.item("grenade", 2)]
 # Shared with the field controller. Only quick slots supply usable stock.
 var stock := {}
@@ -116,7 +119,7 @@ func reserve_count(gun: int) -> int:
 		return 0
 	var id := DB.ammo_id(gun)
 	var rounds := 0
-	for entry in ammo_slots + pack:
+	for entry in augmented_slots + pack:
 		if entry.id == id:
 			rounds += entry.count
 	return rounds
@@ -129,7 +132,7 @@ func reload_weapon() -> int:
 func draw_ammo(gun: int, room: int) -> int:
 	var id := DB.ammo_id(gun)
 	var loaded := 0
-	for source: Array in [ammo_slots, pack]:
+	for source: Array in [augmented_slots, pack]:
 		for i in range(source.size() - 1, -1, -1):
 			if source[i].id == id and loaded < room:
 				var rounds := mini(room - loaded, source[i].count)
@@ -146,7 +149,7 @@ static func _launcher_rounds(item: Dictionary) -> int:
 
 func launcher_total() -> int:
 	var total := _launcher_rounds(worn_item("primary")) + _launcher_rounds(worn_item("secondary"))
-	for item in pack + quick:
+	for item in pack + augmented_slots + quick:
 		total += _launcher_rounds(item)
 	return total
 
@@ -156,7 +159,7 @@ func _within_limit(source: Array, item: Dictionary, onto: Dictionary = {}) -> bo
 	# and loaded launchers count every round.
 	if rounds and item.id != "weapon" and onto.get("id") == item.id:
 		rounds = mini(rounds, DB.ITEMS[item.id].stack - onto.count)
-	if rounds and not is_same(source, pack) and launcher_total() + rounds > DB.LAUNCHER_LIMIT:
+	if rounds and not is_same(source, pack) and not is_same(source, augmented_slots) and launcher_total() + rounds > DB.LAUNCHER_LIMIT:
 		message = "發射器彈藥連上膛最多 4 發"
 		return false
 	return true
@@ -205,9 +208,10 @@ func _consume(index: int) -> void:
 	if quick[index].count == 0:
 		quick[index] = {}
 		if DB.RIGS[rig].auto_refill:
-			for i in pack.size():
-				if pack[i].id == id:
-					quick[index] = pack.pop_at(i)
+			for source: Array in [augmented_slots, pack]:
+				var i := source.find_custom(func(entry): return entry.id == id)
+				if i >= 0:
+					quick[index] = source.pop_at(i)
 					break
 	_count_stock()
 
@@ -261,8 +265,11 @@ static func _pack_limit(id: String, armor: int) -> int:
 func pack_capacity() -> int:
 	return _pack_limit(rig, vest)
 
+func augmented_capacity() -> int:
+	return DB.RIGS[rig].augmented
+
 func ammo_capacity() -> int:
-	return DB.RIGS[rig].ammo
+	return augmented_capacity() if DB.RIGS[rig].special == "ammo" else 0
 
 func set_vest(index: int, left := -1) -> bool:
 	if index < 0 or index >= DB.VESTS.size() or not _can_wear(rig, index):
@@ -306,8 +313,8 @@ static func _fill(slots: Array, capacity: int, entry: Dictionary) -> void:
 		entry.count -= part.count
 
 func _store(entry: Dictionary, bag: Array, pockets: Array) -> bool:
-	if DB.ITEMS[entry.id].kind == "ammo" and entry.id != "ammo_launcher":
-		_fill(pockets, ammo_capacity(), entry)
+	if DB.fits_augmented(rig, entry):
+		_fill(pockets, augmented_capacity(), entry)
 	_fill(bag, pack_capacity(), entry)
 	return entry.count == 0
 
@@ -330,12 +337,12 @@ func _repack() -> bool:
 	var bag := []
 	var pockets := []
 	var slots: int = DB.RIGS[rig].quick_slots
-	for entry in ammo_slots + pack + quick.slice(slots):
+	for entry in augmented_slots + pack + quick.slice(slots):
 		if entry and not _store(entry.duplicate(), bag, pockets):
 			message = "背囊空位不足，無法更換裝備"
 			return false
 	pack.assign(bag)
-	ammo_slots.assign(pockets)
+	augmented_slots.assign(pockets)
 	while quick.size() < slots:
 		quick.append({})
 	quick.resize(slots)
@@ -348,6 +355,16 @@ static func _unpack(item: Dictionary) -> Dictionary:
 	entry.erase("size_before")
 	entry.erase("active")
 	return entry
+
+func _put_away(entry: Dictionary) -> bool:
+	var bag := pack.duplicate(true)
+	var pockets := augmented_slots.duplicate(true)
+	if not _store(entry, bag, pockets):
+		message = "背囊已滿"
+		return false
+	pack.assign(bag)
+	augmented_slots.assign(pockets)
+	return true
 
 func take(source: Array, index: int, to_safe := false) -> bool:
 	if index < 0 or index >= source.size():
@@ -365,14 +382,8 @@ func take(source: Array, index: int, to_safe := false) -> bool:
 			message = "保險箱已滿"
 			return false
 		safe.assign(insured)
-	else:
-		var bag := pack.duplicate(true)
-		var pockets := ammo_slots.duplicate(true)
-		if is_same(source, pack) or is_same(source, ammo_slots) or not _store(entry, bag, pockets):
-			message = "背囊已滿"
-			return false
-		pack.assign(bag)
-		ammo_slots.assign(pockets)
+	elif is_same(source, pack) or is_same(source, augmented_slots) or not _put_away(entry):
+		return false
 	message = ("已存入保險箱　" if to_safe else "已收取　") + DB.label(source.pop_at(index))
 	return true
 
@@ -382,8 +393,8 @@ func _capacity(target: Array) -> int:
 		return pack_capacity()
 	if is_same(target, safe):
 		return layout.safe
-	if is_same(target, ammo_slots):
-		return ammo_capacity()
+	if is_same(target, augmented_slots):
+		return augmented_capacity()
 	return -1
 
 func _accepts(target: Array, item: Dictionary) -> bool:
@@ -401,8 +412,12 @@ func _accepts(target: Array, item: Dictionary) -> bool:
 		if target.size() > _capacity(safe):
 			message = "現有保險格只可取出"
 			return false
-	if is_same(target, ammo_slots) and DB.ITEMS[item.id].kind != "ammo":
-		message = "彈藥專格只可放入彈藥"
+	if is_same(target, augmented_slots) and not DB.fits_augmented(rig, item):
+		match DB.RIGS[rig].special:
+			"ammo": message = "彈藥專格只可放入彈藥"
+			"loot": message = "搜刮專格只可放入戰利品"
+			"kit": message = "戰術專格只可放入戰術道具或修補包"
+			_: message = "此模板沒有專屬格"
 		return false
 	return true
 
@@ -552,7 +567,7 @@ func stow_item(slot: String, target: Array, dest: int, discard := false) -> bool
 	return true
 
 func use(source: Array, index: int) -> bool:
-	if not (is_same(source, pack) or is_same(source, ammo_slots)) or index < 0 or index >= source.size():
+	if not (is_same(source, pack) or is_same(source, augmented_slots)) or index < 0 or index >= source.size():
 		return false
 	var item: Dictionary = source[index]
 	var kind: String = DB.ITEMS[item.id].kind
@@ -604,6 +619,18 @@ func equip_item(source: Array, index: int, slot: String) -> bool:
 				return true
 			if entry.count > data.stack:
 				return false
+			# A swap with a tactical pocket uses that same cell, even if the pack is full.
+			if old and (is_same(source, augmented_slots) or is_same(source, pack)):
+				source[index] = old
+			else:
+				if old and not _put_away(old):
+					return false
+				source.remove_at(index)
+			quick[q] = _unpack(entry)
+			_count_stock()
+			repair_time = 0
+			message = "已裝備　" + data.name
+			return true
 		"weapon":
 			if slot not in GUN_SLOTS or entry.gun < 0 or entry.gun >= DB.Guns.PLAYABLE or not _within_limit(source, entry):
 				return false
@@ -627,10 +654,6 @@ func equip_item(source: Array, index: int, slot: String) -> bool:
 			"helmet": helmet = data.index
 			"rig": ok = change_rig(entry.id)
 			"primary", "secondary": _replace_gun(slot, entry)
-			_:
-				quick[q] = DB.item(entry.id, entry.count)
-				_count_stock()
-				repair_time = 0
 	else:
 		message = "背囊已滿，無法收起原有裝備"
 	if not ok:
@@ -674,8 +697,8 @@ func death_bag() -> Array:
 	for i in quick.size():
 		if quick[i]:
 			items.append(quick[i].merged({"slot": "quick%d" % i}))
-	for entry in ammo_slots:
-		items.append(entry.merged({"slot": "ammo_slots"}))
+	for entry in augmented_slots:
+		items.append(entry.merged({"slot": "augmented_slots"}))
 	for entry in pack:
 		items.append(entry.merged({"slot": "pack"}))
 	items[0].size_before = items.size()
@@ -684,7 +707,7 @@ func death_bag() -> Array:
 # Preserve the arrays and dictionary shared with the combat controller.
 func _clear_gear(fresh := true) -> void:
 	pack.clear()
-	ammo_slots.clear()
+	augmented_slots.clear()
 	quick.clear()
 	ammo.fill(0)
 	repair_time = 0
@@ -710,9 +733,15 @@ func recover(items: Array) -> bool:
 	var incoming: String = items[0].id
 	var armor := 0
 	var carried := 0
+	var reserved := 0
 	for entry in items:
 		if entry.get("slot") == "pack":
 			carried += 1
+		elif entry.get("slot") == "augmented_slots":
+			reserved += 1
+			if reserved > DB.RIGS[incoming].augmented or not DB.fits_augmented(incoming, entry):
+				message = "裝備袋物品不符合專屬格限制"
+				return false
 		elif not entry.has("slot") and DB.ITEMS[entry.id].kind == "vest":
 			armor = DB.ITEMS[entry.id].index
 	if not _can_wear(incoming, armor):
@@ -731,7 +760,7 @@ func recover(items: Array) -> bool:
 		match slot:
 			"primary", "secondary":
 				guns[slot] = entry
-			"pack", "ammo_slots":
+			"pack", "augmented_slots":
 				get(slot).append(_unpack(entry))
 			_:
 				var data: Dictionary = DB.ITEMS[entry.id]

@@ -5,15 +5,15 @@ const KITS := ["medkit", "grenade", "flash", "smoke", "molotov", "faust", "at3_d
 const LAUNCHER_LIMIT := 4
 static var RIGS := {
 	"rig_recruit": {"name": "T0 免費新兵", "slots": 6, "quick_slots": 1},
-	"rig_combat_t1": {"name": "Combat 戰鬥 T1", "slots": 6, "ammo": 1, "max_vest_tier": 2},
-	"rig_combat_t2": {"name": "Combat 戰鬥 T2", "slots": 7, "ammo": 2, "max_vest_tier": 3},
-	"rig_combat_t3": {"name": "Combat 戰鬥 T3", "slots": 8, "ammo": 3, "safe": 1, "max_vest_tier": 3},
-	"rig_looter_t1": {"name": "Looter 搜刮 T1", "slots": 10, "safe": 1},
-	"rig_looter_t2": {"name": "Looter 搜刮 T2", "slots": 14, "safe": 2},
-	"rig_looter_t3": {"name": "Looter 搜刮 T3", "slots": 18, "safe": 3},
-	"rig_tactical_t1": {"name": "Tactical 戰術 T1", "slots": 7, "quick_slots": 3},
-	"rig_tactical_t2": {"name": "Tactical 戰術 T2", "slots": 8, "quick_slots": 4, "max_vest_tier": 2},
-	"rig_tactical_t3": {"name": "Tactical 戰術 T3", "slots": 9, "quick_slots": 4, "max_vest_tier": 2, "auto_refill": true},
+	"rig_combat_t1": {"name": "Combat 戰鬥 T1", "slots": 6, "special": "ammo", "augmented": 1, "max_vest_tier": 2},
+	"rig_combat_t2": {"name": "Combat 戰鬥 T2", "slots": 7, "special": "ammo", "augmented": 2, "max_vest_tier": 3},
+	"rig_combat_t3": {"name": "Combat 戰鬥 T3", "slots": 8, "special": "ammo", "augmented": 3, "safe": 1, "max_vest_tier": 3},
+	"rig_looter_t1": {"name": "Looter 搜刮 T1", "slots": 8, "special": "loot", "augmented": 2, "safe": 1},
+	"rig_looter_t2": {"name": "Looter 搜刮 T2", "slots": 11, "special": "loot", "augmented": 3, "safe": 2},
+	"rig_looter_t3": {"name": "Looter 搜刮 T3", "slots": 14, "special": "loot", "augmented": 4, "safe": 3},
+	"rig_tactical_t1": {"name": "Tactical 戰術 T1", "slots": 6, "special": "kit", "augmented": 1, "quick_slots": 3},
+	"rig_tactical_t2": {"name": "Tactical 戰術 T2", "slots": 7, "special": "kit", "augmented": 2, "quick_slots": 4, "max_vest_tier": 2},
+	"rig_tactical_t3": {"name": "Tactical 戰術 T3", "slots": 8, "special": "kit", "augmented": 4, "quick_slots": 4, "max_vest_tier": 2},
 	"rig_recon_t1": {"name": "Recon 偵察 T1", "slots": 6, "detect_mult": 0.96},
 	"rig_recon_t2": {"name": "Recon 偵察 T2", "slots": 7, "detect_mult": 0.93},
 	"rig_recon_t3": {"name": "Recon 偵察 T3", "slots": 8, "detect_mult": 0.90},
@@ -61,8 +61,9 @@ static var ITEMS := {
 static func _static_init() -> void:
 	for id: String in RIGS:
 		RIGS[id].merge({"id": id, "kind": "rig", "tier": id.right(1).to_int(), "safe_pocket_allowed": false,
-			"quick_slots": 2, "ammo": 0, "safe": 0, "auto_refill": false, "max_vest_tier": 1,
+			"quick_slots": 2, "special": "", "augmented": 0, "safe": 0, "max_vest_tier": 1,
 			"detect_mult": 1.0, "speed_mult": 1.0, "hit_mult": 1.0})
+		RIGS[id].auto_refill = RIGS[id].special == "kit"
 		ITEMS[id] = RIGS[id]
 	for kind in ["vest", "helmet"]:
 		var gear := VESTS if kind == "vest" else HELMETS
@@ -86,6 +87,11 @@ static func ammo_id(gun: int) -> String:
 
 static func allowed(entry: Dictionary) -> bool:
 	return ITEMS.get(entry.get("id"), {}).get("safe_pocket_allowed", false)
+
+static func fits_augmented(rig: String, entry: Dictionary) -> bool:
+	var special: String = RIGS[rig].special
+	var kind: String = ITEMS[entry.id].kind
+	return entry.id != "ammo_launcher" and (kind == special or (kind == "repair" and special == "kit"))
 
 static func label(entry: Dictionary) -> String:
 	var data: Dictionary = ITEMS[entry.id]

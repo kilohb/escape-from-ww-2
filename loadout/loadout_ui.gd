@@ -163,7 +163,7 @@ func handle_input(event: InputEvent) -> void:
 		_held = cell
 
 func _order(source: Array) -> Array:
-	var key := "pack" if is_same(source, inv.pack) else ("safe" if is_same(source, inv.safe) else "ammo")
+	var key := "pack" if is_same(source, inv.pack) else ("safe" if is_same(source, inv.safe) else "augmented")
 	# A recruit only sees as many slots as there are items left to withdraw.
 	if key == "safe" and source.size() > DB.RIGS[inv.rig].safe:
 		return range(source.size())
@@ -269,8 +269,6 @@ func _collect(valuable_only := false) -> void:
 		found = true
 		if inv.take(loot.items, i):
 			taken += 1
-		elif valuable_only:
-			break
 	var status := "背囊已滿" if found else "沒有值錢貨"
 	_result(taken > 0, "拾取 %d 組，餘下 %d 組" % [taken, loot.items.size()] if taken else status)
 
@@ -529,22 +527,25 @@ func _rarity(item: Dictionary) -> Color:
 
 func _rig_detail(data: Dictionary) -> String:
 	var limit: String = "H / X" if data.id == "rig_combat_t3" else ("H" if data.max_vest_tier == 3 else "T%d" % data.max_vest_tier)
-	return "背囊 %d　保險 %d　彈藥 %d　快捷 %d　甲 %s" % [data.slots, data.safe, data.ammo, data.quick_slots, limit]
+	return "背囊 %d　保險 %d　快捷 %d　甲 %s" % [data.slots, data.safe, data.quick_slots, limit]
 
 func _rig_trait(data: Dictionary) -> String:
-	if data.ammo:
-		return "彈藥專格 +%d" % data.ammo
-	if data.safe:
-		return "背囊 %d　保險 %d" % [data.slots, data.safe]
-	if data.auto_refill:
-		return "快捷 %d　自動補給" % data.quick_slots
-	if data.quick_slots >= 3:
-		return "快捷 %d　背囊 %d" % [data.quick_slots, data.slots]
+	match data.special:
+		"ammo": return "彈藥專格 ×%d" % data.augmented
+		"loot": return "戰利品專格 ×%d" % data.augmented
+		"kit": return "戰術專格 ×%d" % data.augmented
 	if data.detect_mult < 1:
 		return "初見距離 −%d%%" % roundi(100 * (1-data.detect_mult))
 	if data.speed_mult > 1:
 		return "跑速 +%d%%" % roundi(100 * (data.speed_mult-1))
-	return ""
+	return "隨機投擲物 ×1"
+
+func _perk_detail(data: Dictionary) -> String:
+	if data.detect_mult < 1:
+		return "跑步、開鏡、開火或投擲後暫停 6 秒"
+	if data.hit_mult < 1:
+		return "跑動受擊 ×%.2f" % data.hit_mult
+	return "破片彈、閃光彈、煙霧彈或燃燒瓶"
 
 func _hover(r: Rect2, item: Dictionary, hint: String) -> void:
 	_tip = {"item": item, "hint": hint, "rect": r}
@@ -584,8 +585,16 @@ func _tooltip() -> void:
 		_:
 			category = "戰術物資"
 			detail = "數量 %d　每格上限 %d" % [item.count, data.get("stack", 1)]
-	var modern: bool = item.id == "vest_t3_modern" or item.id == "rig_combat_t3"
-	var height := 200 if modern else 176
+	var bonus := ""
+	if item.id == "vest_t3_modern" or item.id == "rig_combat_t3":
+		bonus = "現代甲 X 佔背囊 2 格，保留 3 格彈藥專格"
+	elif data.kind == "rig":
+		bonus = _rig_trait(data)
+		if data.auto_refill:
+			bonus += "　自動補格優先取用專格"
+		elif data.hit_mult < 1:
+			bonus += "　" + _perk_detail(data)
+	var height := 200 if bonus else 176
 	var pos := _mouse.round() + Vector2(20, 18)
 	var target: Rect2 = _tip.rect
 	if loot and target.position.x >= _loot_x():
@@ -602,8 +611,8 @@ func _tooltip() -> void:
 	_text(Rect2(pos + Vector2(17, 10), Vector2(197, 39)), title, WHITE, 21, HORIZONTAL_ALIGNMENT_LEFT)
 	_text(Rect2(pos + Vector2(214, 10), Vector2(90, 39)), category, ink, 15, HORIZONTAL_ALIGNMENT_RIGHT)
 	_text(Rect2(pos + Vector2(17, 50), Vector2(290, 30)), detail, WHITE, 15, HORIZONTAL_ALIGNMENT_LEFT)
-	if modern:
-		_text(Rect2(pos + Vector2(17, 79), Vector2(290, 24)), "現代甲 X 佔背囊 2 格，保留 3 格彈藥專格", RARE, 14, HORIZONTAL_ALIGNMENT_LEFT)
+	if bonus:
+		_text(Rect2(pos + Vector2(17, 79), Vector2(290, 24)), bonus, RARE if item.id in ["vest_t3_modern", "rig_combat_t3"] else ink, 14, HORIZONTAL_ALIGNMENT_LEFT)
 		pos.y += 24
 	_icon("ui_lock", _square(pos + Vector2(27, 102), 21))
 	_text(Rect2(pos + Vector2(46, 85), Vector2(260, 32)), "可存入保險箱" if data.safe_pocket_allowed else "不可存入保險箱",
@@ -656,7 +665,7 @@ func _slot(r: Rect2, source: Array, cell: int) -> void:
 		if safe:
 			hint = "拖曳、雙擊或右鍵取回"
 		elif external:
-			hint = "拖曳或雙擊拾取"
+			hint = "雙擊優先收入專格" if DB.fits_augmented(inv.rig, item) else "拖曳或雙擊拾取"
 		elif data.kind == "loot":
 			hint = "雙擊或右鍵存入保險箱　拖出丟棄"
 		elif data.kind in ["repair", "kit"]:
@@ -779,8 +788,10 @@ func _rig_options(p: Vector2) -> void:
 				focus = id
 	var data: Dictionary = DB.RIGS[focus]
 	var detail := _rig_detail(data)
-	if data.hit_mult < 1:
-		detail += "　跑動受擊 ×%.2f" % data.hit_mult
+	if data.auto_refill:
+		detail += "　自動補格　專格優先"
+	elif not data.augmented:
+		detail += "　" + _perk_detail(data)
 	_box(Rect2(p+Vector2(0,498),Vector2(820,44)), Color("202c37"), Color("394450"))
 	_text(Rect2(p+Vector2(16,498),Vector2(220,44)), data.name, TIERS[data.tier], 16, HORIZONTAL_ALIGNMENT_LEFT)
 	_text(Rect2(p+Vector2(230,498),Vector2(572,44)), detail, WHITE, 15, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -896,7 +907,7 @@ func _equipment(x: float, y: float) -> void:
 	if inv.repair_time > 0 or inv.hit_cooldown > 0:
 		var busy: bool = inv.repair_time > 0
 		var delay: float = inv.repair_time if busy else inv.hit_cooldown
-		_badge(repair, "%.1f" % delay, BLUE if busy else GOLD, 13)
+		_badge(repair, "%.1f" % delay, BLUE if busy else GOLD, Color("0d1219e8"), 13)
 	if hover:
 		_hover(repair, DB.item("armor_repair_kit"), "左鍵使用快捷格修補包　受擊會中斷")
 	_weapon_card(Rect2(x, y+206, width, 164), "primary")
@@ -928,35 +939,79 @@ func _pack(x: float, y: float) -> void:
 		_button(Rect2(end-158, y+580, 74, 29), "試中彈", _trial.bind(false), MUTED, true)
 		_button(Rect2(end-74, y+580, 74, 29), "試陣亡", _trial.bind(true), MUTED, true)
 
+func _passive(r: Rect2, rig: Dictionary) -> void:
+	var ink: Color = TIERS[rig.tier] if rig.tier else MUTED
+	_panel(r, "PASSIVE PERK")
+	_badge(Rect2(r.end.x-56, r.position.y+12, 42, 26), "T%d" % rig.tier, ink, Color(ink, .14))
+	var p := r.position + Vector2(PAD, 63)
+	var w := r.size.x - 2*PAD
+	var band := Rect2(p, Vector2(w, 94))
+	_box(band, Color(ink, .08), Color(ink, .30), 5)
+	_icon(_art(rig), _square(p + Vector2(46, 47), 74))
+	_text(Rect2(p+Vector2(90, 15), Vector2(w-92, 27)), rig.name, MUTED, 15, HORIZONTAL_ALIGNMENT_LEFT)
+	_text(Rect2(p+Vector2(90, 41), Vector2(w-92, 38)), _rig_trait(rig), ink, 19, HORIZONTAL_ALIGNMENT_LEFT)
+	var condition := "每次以新兵身分出戰獲發一件"
+	if rig.detect_mult < 1:
+		condition = "未警戒巡兵　慢走、蹲下或靜止時生效"
+	elif rig.speed_mult > 1:
+		condition = "奔跑時提升移速與閃避"
+	_text(Rect2(p+Vector2(0, 105), Vector2(w, 30)), condition, WHITE, 14)
+	_text(Rect2(p+Vector2(0, 136), Vector2(w, 30)), _perk_detail(rig), MUTED, 14)
+
 func _right(x: float, y: float) -> void:
 	var rig: Dictionary = DB.RIGS[inv.rig]
+	var slots: int = inv.augmented_capacity()
+	# Only Tactical T3 needs two rows in both sections.
+	var quick_wrap: bool = inv.quick.size() > 3
+	var tight := quick_wrap and slots > 3
+	var side := 72 if tight else _side
+	var gap := 8 if tight else _gap
+	var step := side + gap
+	var left := x + (_right_width - 3*side - 2*gap)*.5
+	var quick_height := 220 if tight else (248 if quick_wrap else 186)
 	var used := 0
 	for item: Dictionary in inv.quick:
 		if item:
 			used += 1
-	_panel(Rect2(x, y, _right_width, 278), "QUICK USE", "%d / %d" % [used, inv.quick.size()])
-	_tactics(Vector2(x+PAD, y+64), _side, _gap)
-	var hint := Rect2(x+PAD, y+248, _right_width-2*PAD, 24)
-	_text(hint, "Q / E", MUTED, 16, HORIZONTAL_ALIGNMENT_LEFT, true)
-	if rig.auto_refill:
-		_text(hint, "Tactical T3 自動補格", GREEN, 14, HORIZONTAL_ALIGNMENT_RIGHT)
-	var ammo: int = inv.ammo_capacity()
-	var step := _side + _gap
-	_panel(Rect2(x, y+290, _right_width, 163), "AUGMENTED SLOTS", "%d / %d" % [inv.ammo_slots.size(), ammo], "", WHITE if ammo else GREY)
-	for i in ammo:
-		_slot(Rect2(x+PAD+i*step, y+352, _side, _side), inv.ammo_slots, i)
-	if not ammo:
-		_text(Rect2(x, y+340, _right_width, 110), "此模板無專屬格", GREY, 15)
+	_panel(Rect2(x, y, _right_width, quick_height), "QUICK USE", "%d / %d" % [used, inv.quick.size()])
+	_tactics(Vector2(left, y+58), side, gap)
+	if quick_wrap:
+		var hint := Rect2(left+step, y+58+step, 2*side+gap, side)
+		_text(Rect2(hint.position, Vector2(hint.size.x, side*.5)), "Q / E", MUTED, 16, HORIZONTAL_ALIGNMENT_CENTER, true)
+		_text(Rect2(hint.position+Vector2(0,side*.5), Vector2(hint.size.x, side*.5)), "Tactical T%d 自動補格" % rig.tier, GREEN, 14)
+	else:
+		var hint := Rect2(left, y+149, _right_width-2*PAD, 26)
+		_text(hint, "Q / E", MUTED, 16, HORIZONTAL_ALIGNMENT_LEFT, true)
+		if rig.auto_refill:
+			_text(hint, "Tactical T%d 自動補格" % rig.tier, GREEN, 14, HORIZONTAL_ALIGNMENT_RIGHT)
+	var middle := Rect2(x, y+quick_height+12, _right_width, 441-quick_height)
+	if slots:
+		_panel(middle, "AUGMENTED SLOTS", "%d / %d" % [inv.augmented_slots.size(), slots])
+		var top := middle.position.y + 58
+		for i in slots:
+			var cell := Rect2(left+(i%3)*step, top+floori(i/3.0)*step, side, side)
+			_slot(cell, inv.augmented_slots, i)
+		var note := Rect2(left, top+side, _right_width-2*PAD, middle.end.y-top-side)
+		if slots > 3:
+			note = Rect2(left+step, top+step, 2*side+gap, side)
+		var detail: String = {"ammo": "換彈優先取用，發射器彈藥除外", "loot": "拾取時優先存放", "kit": "道具及修補包"}[rig.special]
+		var line := Rect2(note.get_center() - Vector2(note.size.x*.5, 24), Vector2(note.size.x, 24))
+		_text(line, _rig_trait(rig), TIERS[rig.tier], 15)
+		line.position.y += 24
+		_text(line, detail, MUTED, 14)
+	else:
+		_passive(middle, rig)
 	var count: int = inv.safe.size()
 	var capacity: int = rig.safe
 	_safe_rect = Rect2(x, y+465, _right_width, HEIGHT-465)
-	_panel(_safe_rect, "SAFE POCKET", "%d / %d" % [count, capacity], "ui_lock", GOLD)
+	var total := "%d / %d" % [count, capacity] if capacity and count <= capacity else ""
+	_panel(_safe_rect, "SAFE POCKET", total, "ui_lock", GOLD)
+	if count > capacity:
+		_text(Rect2(x+_right_width-PAD-60, y+465, 60, 52), "只可取回", GOLD, 14, HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in maxi(count, capacity):
-		_slot(Rect2(x+PAD+i*step, y+527, _side, _side), inv.safe, i)
+		_slot(Rect2(x+PAD+i*(_side+_gap), y+527, _side, _side), inv.safe, i)
 	if not capacity and not count:
 		_text(Rect2(x, y+515, _right_width, 110), "此模板沒有保險格", MUTED, 15)
-	elif count > capacity:
-		_text(Rect2(x+PAD, y+604, _right_width-2*PAD, 18), "只可取回", GOLD, 13, HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _loot_x() -> float:
 	return size.x - origin().x - _bag_width + roundf(_slide)
@@ -1021,7 +1076,7 @@ func _bar(x: float, y: float, width: float) -> void:
 	_box(Rect2(x, y+HEIGHT+12, width, 46), PANEL, Color("71808d99"), 5)
 	var tip := "拖曳移動　拖出丟棄　雙擊 / Ctrl + 左鍵快轉或使用　右鍵保險箱"
 	if _dragging:
-		tip = "鬆手丟棄" if _outside() else "拖到背囊、保險箱或裝備格　放回原位取消"
+		tip = "鬆手丟棄" if _outside() else "拖到背囊、專屬格、保險箱或裝備格　放回原位取消"
 	elif _notice:
 		tip = _notice
 	elif inv.repair_time > 0:
@@ -1069,6 +1124,8 @@ func _draw() -> void:
 		var target := _target_at_mouse()
 		if target:
 			var blocked: bool = target.get("external", false) or (is_same(target.get("source"), inv.safe) and not DB.allowed(_held.item))
+			if is_same(target.get("source"), inv.augmented_slots):
+				blocked = not DB.fits_augmented(inv.rig, _held.item)
 			draw_rect(target.rect, RED if blocked else GOLD, false, 3)
 		var span := Vector2(128, 48) if _held.item.id == "weapon" else Vector2(68, 68)
 		var ghost := Rect2(_mouse - span / 2, span)

@@ -32,7 +32,7 @@ func run() -> void:
 	await switch_scene()
 	var total: int = formation.attack + formation.defend
 	expect(game.village and game.spectating and game.field.units.size() == total, "F9 opens spectator match")
-	expect(game.sounds._track == game.sounds.menu, "Spectator score")
+	expect(game.sounds.music_muted and game.sounds._track == game.sounds.menu, "Spectator starts with music muted")
 	expect(game.field.strength == [formation.attack, formation.defend], "Configured attack and defence sizes")
 	var brains: Array = game.field.brains
 	expect(brains.size() == 2 and brains[0] != brains[1] and brains.all(func(b): return b.get_script() == preload("res://ai/brain.gd")), "Each team has its own instance of the unified AI")
@@ -87,7 +87,7 @@ func run() -> void:
 	expect(game.camera.size == 45, "Player view returns to 45 m")
 	expect(game.field.me == game.field.commanders[0] and game.weapon == formation.attack_commander, "Tab takes command with the assigned weapon")
 	expect(game.field.stock == QUICK_STOCK, "Attacking player has four double quick stacks")
-	expect(game.sounds._track == game.sounds.combat, "Joining switches to combat score")
+	expect(game.sounds.music_muted and game.sounds._track == game.sounds.combat, "Joining keeps music muted")
 	expect(game.veil.visible and game.marker.visible and game.player.visible, "Player sight and marker")
 	var start: Vector3 = game.player.position
 	await frames(90)
@@ -245,7 +245,7 @@ func check_controls() -> void:
 	game.field.remaining = 0.01
 	await frames(3)
 	expect(game.field.winner == 1, "Time limit shows rematch controls")
-	expect(game.sounds.alert.playing and game.sounds._track == game.sounds.menu, "Result cue and spectator score")
+	expect(game.sounds.alert.playing and game.sounds.music_muted, "Result cue plays with music muted")
 	await picture("result")
 	click_button(KEY_T, true)
 	expect(game.field.winner < 0, "Bottom rematch starts a new battle")

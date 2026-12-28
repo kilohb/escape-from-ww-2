@@ -26,46 +26,26 @@ const BURSTS := {
 @onready var mag_reload := _voice(preload("res://assets/sfx/reload.wav"), -8)
 @onready var cycle := _delay(0.21, bolt)
 @onready var ping := _delay(0.075, steel)
-@onready var menu := _voice(preload("res://assets/music/menu_bgm.wav"), -80)
-@onready var combat := _voice(preload("res://assets/music/combat_bgm.wav"), -80)
-var music_muted := AudioServer.get_driver_name() == "Dummy"
-var _track: AudioStreamPlayer
-var _fade: Tween
+# Keep the scene selection and M preference without loading any music.
+const menu := &"menu"
+const combat := &"combat"
+var music_muted := true
+var _track := menu
 var _pitch := RandomNumberGenerator.new()
 
 func _ready() -> void:
-	# Limit peaks only when several reports and the score overlap.
+	# Limit peaks when gunfire and explosions overlap.
 	AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	# The pause screen can still preview and mute music. Weapon sounds stay paused.
-	menu.process_mode = Node.PROCESS_MODE_ALWAYS
-	combat.process_mode = Node.PROCESS_MODE_ALWAYS
+	# Only UI clicks play while paused.
 	click.process_mode = Node.PROCESS_MODE_ALWAYS
 
-# The two loops and button clicks survive F9/F10 scene changes.
 func music(in_battle: bool) -> void:
-	var next := combat if in_battle else menu
-	if next != _track:
-		_track = next
-		_crossfade()
+	_track = combat if in_battle else menu
 
 func toggle_music() -> void:
 	music_muted = not music_muted
-	_crossfade()
-
-func _crossfade() -> void:
-	if _fade:
-		_fade.kill()
-	_fade = create_tween().set_parallel().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	for voice in [menu, combat]:
-		var active: bool = voice == _track and not music_muted
-		if active and not voice.playing:
-			voice.play()
-		var gain := 0.0 if voice == menu else -3.0
-		_fade.tween_property(voice, "volume_linear", db_to_linear(gain) if active else 0.0, 0.7)
-		if not active:
-			_fade.tween_callback(voice.stop).set_delay(0.7)
 
 func _voice(clip: AudioStream, gain: float, voices := 1) -> AudioStreamPlayer:
 	var channel := AudioStreamPlayer.new()
@@ -143,7 +123,7 @@ func reset() -> void:
 	cancel_handling()
 	ping.stop()
 	for child in get_children():
-		if child is AudioStreamPlayer and child not in [menu, combat, click]:
+		if child is AudioStreamPlayer and child != click:
 			child.stop()
 		elif child is AudioStreamPlayer3D:
 			child.stop()
