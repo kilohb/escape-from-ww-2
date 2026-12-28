@@ -28,6 +28,61 @@ func isolate() -> void:
 	await frames(8)
 	capture.clear_buffer()
 
+func check_music() -> void:
+	var s = game.sounds
+	s.music(false)
+	expect(s.music_muted and peaks().is_zero_approx(), "M silences the score across resets")
+	tap(KEY_M)
+	var first: AudioStreamPlayer = s._score
+	s.reset()
+	s.music(false)
+	await frames(50)
+	expect(first == s._score and first.playing and peaks().x > 0.01,
+		"Resetting effects in the same group keeps the briefing score playing")
+	for title in ["Aftermath", "Hero Down", "The Descent"]:
+		expect(s.next_music(1) == title and s._score.stream is AudioStreamMP3 and s._score.stream.loop,
+			"Briefing cycle loads looping MP3 " + title)
+	expect(s.next_music(-1) == "Hero Down", "Previous wraps to the last briefing track")
+	await frames(50)
+	tap(KEY_F1)
+	var outgoing: AudioStreamPlayer = s._score
+	var level := outgoing.volume_linear
+	s.music(true)
+	await frames(18)
+	expect(game.paused and outgoing.playing and outgoing.volume_linear > 0 and outgoing.volume_linear < level
+		and s._score.playing and s._score.volume_linear > 0, "The two groups crossfade during pause")
+	await frames(30)
+	expect(not is_instance_valid(outgoing) and s.music_title() == "Five Armies", "Outgoing voice retires after 0.7 s")
+	for title in ["Prelude and Action", "Volatile Reaction", "Strength of the Titans", "Five Armies"]:
+		expect(s.next_music(1) == title and s._score.stream is AudioStreamMP3 and s._score.stream.loop,
+			"Combat cycle loads looping MP3 " + title)
+	s.music(false)
+	expect(s.music_title() == "Hero Down", "Returning to briefing remembers its selection")
+	s.music(true)
+	s.next_music(1)
+	await frames(50)
+	var voices := 0
+	for child in s.get_children():
+		if child is AudioStreamPlayer and child.stream is AudioStreamMP3:
+			voices += 1
+	expect(voices == 1 and peaks().x > 0.01, "Rapid changes leave one audible track during pause")
+	outgoing = s._score
+	s._loop.start(0.01)
+	await frames(8)
+	expect(outgoing != s._score and outgoing.playing and s._score.playing and outgoing.stream == s._score.stream,
+		"Loop blends a new pass of the chosen song before the silent tail")
+	tap(KEY_M)
+	await frames(10)
+	capture.clear_buffer()
+	await frames(10)
+	expect(game.paused and s.music_muted and peaks().is_zero_approx(), "M mutes both overlapping voices during pause")
+	s.click.play()
+	await frames(8)
+	expect(peaks().x > 0.01, "Pause menu clicks remain audible")
+	tap(KEY_F1)
+	tap(KEY_M)
+	await frames(25)
+
 func check_audio() -> void:
 	var s = game.sounds
 	s._pitch.seed = 1941
@@ -46,28 +101,17 @@ func check_audio() -> void:
 		expect(clip.mix_rate == 22050 and not clip.stereo and clip.format == AudioStreamWAV.FORMAT_16_BITS
 			and clip.get_length() > 0, "Mono PCM16 " + clip.resource_path)
 	await isolate()
-	expect(s.music_muted, "Music preference starts muted")
-	tap(KEY_M)
-	for battle in [false, true]:
-		s.music(battle)
-		await frames(12)
-		expect(not s.music_muted and peaks().is_zero_approx(), "Silent music hook in battle=%s" % battle)
-	tap(KEY_F1)
-	tap(KEY_M)
-	expect(game.paused and s.music_muted, "M toggles music preference without leaving pause")
-	s.click.play()
-	await frames(8)
-	expect(peaks().x > 0.01, "Pause menu clicks remain audible")
-	tap(KEY_F1)
-	await isolate()
+	await check_music()
+	capture.clear_buffer()
 	s.fired("rifle", false)
 	s.fired("sniper", false)
 	s.explosion(game.listener.global_position, "grenade")
 	s.explosion(game.listener.global_position, "grenade")
 	await frames(18)
 	var volley := peaks()
-	expect(volley.x > 0.65 and volley.x < 1 and volley.y < 1,
-		"Simultaneous rifle, sniper and two blasts stay audible and below clipping")
+	expect(volley.x > 0.65 and volley.x < 0.98 and volley.y < 0.98,
+		"Combat music, rifle, sniper and two blasts stay audible below 0.98")
+	tap(KEY_M)
 	await isolate()
 	key(KEY_D, true)
 	await game.avatar.footfall
@@ -100,6 +144,8 @@ func run() -> void:
 	await process_frame
 	await frames(6)
 	var s = game.sounds
+	expect(not s.music_muted and s._score.playing, "Music starts enabled")
+	tap(KEY_M) # Isolate the effects for the stereo and distance checks.
 	var pos: Vector3 = game.listener.global_position
 	expect(game.listener.is_current(), "Listener is attached to soldier")
 	for voice in [s.guns.rifle, s.guns.smg, s.bolt, s.dry, s.rifle_reload, s.mag_reload, s.steel]:
@@ -185,7 +231,7 @@ func run() -> void:
 	await frames(12)
 	var ping := peaks()
 	expect(ping.y > 0.01 and ping.y > ping.x, "Landing ping audible to the right before the flash")
-	expect(loudest < 1.0, "No clipped samples in this run")
+	expect(loudest < 0.98, "Master peaks below 0.98")
 	var previous := rounds
 	game._tracer(pos + Vector3.RIGHT * 12.0, PackedVector3Array([pos]), false, false)
 	expect(rounds == previous + 1 and not latest.show_muzzle, "Hidden guard has no visible muzzle")

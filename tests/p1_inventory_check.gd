@@ -16,6 +16,7 @@ func _initialize() -> void:
 	check_rigs()
 	check_augmented()
 	check_modern_vest()
+	check_helmets()
 	check_quick()
 	check_launcher()
 	print("P1 INVENTORY CHECK  ", count - failures.size(), "/", count, " failures ", failures)
@@ -144,6 +145,31 @@ func check_modern_vest() -> void:
 	bag.take([DB.item("officer_watch")], 0)
 	before = bag.death_bag()
 	check(not bag.stow_item("vest", bag.pack, -1) and bag.death_bag() == before, "A full eight-slot bag cannot swallow the worn heavy vest")
+
+func check_helmets() -> void:
+	var rng := RandomNumberGenerator.new()
+	for tier in [0, 1, 2]:
+		var inv := Inventory.new()
+		inv.helmet = tier
+		var id: String = DB.HELMETS[tier].id
+		check(inv.helmet_layers == tier and DB.item(id).helmet_layers == tier, "Fresh " + id)
+		if not tier:
+			check(inv.worn_item("helmet").is_empty() and not inv.enemy_loot(rng).has(DB.item(id)), "No empty helmet drop")
+			continue
+		for left in tier:
+			inv.helmet_layers = left
+			var loot := inv.enemy_loot(rng)
+			var helmet := inv.worn_item("helmet")
+			var player := Inventory.new()
+			check(helmet.id == id and helmet.helmet_layers == left and loot.has(helmet), "AI drops the worn shell " + id)
+			check(player.take(loot, loot.find(helmet)) and player.use(player.pack, 0) and player.worn_item("helmet") == helmet,
+				"Pickup and quick equip keep damage")
+			check(player.stow_item("helmet", player.pack, -1) and player.helmet_layers == 0
+				and player.use(player.pack, 1) and player.worn_item("helmet") == helmet, "Stowing cannot restore durability")
+			var bag := player.death_bag()
+			player.recruit(rng)
+			check(player.helmet_layers == 0 and player.recover(bag) and player.worn_item("helmet") == helmet,
+				"Personal bag distinguishes the equipped helmet from the spare")
 
 func check_quick() -> void:
 	var inv := Inventory.new()

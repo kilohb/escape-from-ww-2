@@ -26,11 +26,30 @@ const BURSTS := {
 @onready var mag_reload := _voice(preload("res://assets/sfx/reload.wav"), -8)
 @onready var cycle := _delay(0.21, bolt)
 @onready var ping := _delay(0.075, steel)
-# Keep the scene selection and M preference without loading any music.
 const menu := &"menu"
 const combat := &"combat"
-var music_muted := true
+const CROSSFADE := 0.7
+# Match average levels by RMS. Blend into the next pass before
+# the quiet tails (up to 17 seconds on Aftermath), keeping the MP3s intact.
+const PLAYLIST := {
+	menu: [
+		{"title": "The Descent", "gain": -5, "start": 0.35, "out": 184.0},
+		{"title": "Aftermath", "gain": 9, "start": 0.55, "out": 175.0},
+		{"title": "Hero Down", "gain": -4, "start": 1.0, "out": 203.4},
+	],
+	combat: [
+		{"title": "Five Armies", "gain": -10, "start": 0.0, "out": 149.8},
+		{"title": "Prelude and Action", "gain": -9, "start": 0.0, "out": 96.0},
+		{"title": "Volatile Reaction", "gain": -14, "start": 0.0, "out": 161.1},
+		{"title": "Strength of the Titans", "gain": -11, "start": 0.25, "out": 55.6},
+	],
+}
+var music_muted := false
 var _track := menu
+var _selected := {menu: 0, combat: 0}
+var _score: AudioStreamPlayer
+var _fade: Tween
+var _loop := Timer.new()
 var _pitch := RandomNumberGenerator.new()
 
 func _ready() -> void:
@@ -38,14 +57,57 @@ func _ready() -> void:
 	AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	# Only UI clicks play while paused.
+	# Keep UI clicks and the score alive while paused.
 	click.process_mode = Node.PROCESS_MODE_ALWAYS
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(AudioServer.bus_count - 1, &"Music")
+	_loop.process_mode = Node.PROCESS_MODE_ALWAYS
+	_loop.one_shot = true
+	_loop.timeout.connect(_play_music)
+	add_child(_loop)
+
+func _exit_tree() -> void:
+	if _score:
+		for child in get_children():
+			if child is AudioStreamPlayer and child.bus == &"Music":
+				child.stop()
+		# Let the real-time mixer release active MP3s, including outgoing fades.
+		OS.delay_msec(85)
 
 func music(in_battle: bool) -> void:
-	_track = combat if in_battle else menu
+	var group := combat if in_battle else menu
+	if _track != group or not _score:
+		_track = group
+		_play_music()
+
+func music_title() -> String:
+	return PLAYLIST[_track][_selected[_track]].title
+
+func next_music(step: int) -> String:
+	_selected[_track] = posmod(_selected[_track] + step, PLAYLIST[_track].size())
+	_play_music()
+	return music_title()
+
+func _play_music() -> void:
+	var song: Dictionary = PLAYLIST[_track][_selected[_track]]
+	var stream: AudioStreamMP3 = load("res://assets/music/%s.mp3" % song.title.to_lower().replace(" ", "_"))
+	stream.loop = true
+	if _score:
+		_fade.kill()
+		var release := _score.create_tween()
+		release.tween_property(_score, "volume_linear", 0.0, CROSSFADE)
+		release.tween_callback(_score.queue_free)
+	_score = _voice(stream, -80)
+	_score.process_mode = Node.PROCESS_MODE_ALWAYS
+	_score.bus = &"Music"
+	_score.play(song.start)
+	_fade = _score.create_tween()
+	_fade.tween_property(_score, "volume_linear", db_to_linear(song.gain), CROSSFADE)
+	_loop.start(song.out - song.start)
 
 func toggle_music() -> void:
 	music_muted = not music_muted
+	AudioServer.set_bus_mute(AudioServer.get_bus_index(&"Music"), music_muted)
 
 func _voice(clip: AudioStream, gain: float, voices := 1) -> AudioStreamPlayer:
 	var channel := AudioStreamPlayer.new()
@@ -123,7 +185,7 @@ func reset() -> void:
 	cancel_handling()
 	ping.stop()
 	for child in get_children():
-		if child is AudioStreamPlayer and child != click:
+		if child is AudioStreamPlayer and child.process_mode != Node.PROCESS_MODE_ALWAYS:
 			child.stop()
 		elif child is AudioStreamPlayer3D:
 			child.stop()

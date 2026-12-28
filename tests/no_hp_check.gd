@@ -74,10 +74,10 @@ func run() -> void:
 	f.gunshot({"collider": light, "shape": 1})
 	expect(light.condition == "ready" and light.inventory.broken() and light.helmet == 1 and f.exp == 100, "Light vest blocks one torso shot")
 	light.hit(true, true)
-	expect(light.condition == "down" and light.helmet == 0, "Helmet I downs on headshot")
+	expect(light.condition == "down" and light.helmet == 1 and light.helmet_layers == 0, "Helmet I breaks on first headshot")
 	light.hit(false, true)
 	expect(light.condition == "down", "Initial down grace")
-	expect(light.revive() and not light.player_credit and light.vest == 0, "Rescue without replacing the vest")
+	expect(light.revive() and not light.player_credit and light.vest == 0 and light.helmet_layers == 0, "Rescue never replaces armour")
 	tap(KEY_5)
 	var prior: int = game.rng.state
 	f.gunshot({"collider": light, "shape": 1})
@@ -119,18 +119,25 @@ func run() -> void:
 	await frames(4)
 	var me = game.field.me
 	me.hit(true, false)
-	expect(me.condition == "stun" and me.helmet == 1 and me.vest_hits_left == 3, "Helmet stun preserves vest")
-	me.tick(2.1)
+	expect(me.condition == "stun" and is_equal_approx(me.time_left, 1.8) and me.helmet == 2
+		and me.helmet_layers == 1 and me.vest_hits_left == 3, "Helmet II keeps its shell, stuns for 1.8 s and preserves vest")
+	me.tick(1.81)
 	expect(me.condition == "ready", "Stun expires")
 	me.hit(true, false)
-	expect(me.condition == "down" and me.helmet == 0, "Second head hit downs")
-	expect(me.revive() and me.vest_hits_left == 3, "Unspent vest stays after rescue")
+	expect(me.condition == "down" and me.helmet == 2 and me.helmet_layers == 0, "Second head hit breaks helmet II and downs")
+	expect(me.revive() and me.helmet_layers == 0 and me.vest_hits_left == 3, "Rescue keeps broken helmet and unspent vest")
 	me.hit(true, false)
-	expect(me.condition == "dead", "No helmet means lethal head hit despite vest")
+	expect(me.condition == "dead", "Spent helmet means lethal head hit despite vest")
+	var light_enemy = game.field.units[3]
+	light_enemy.hit(true, true)
+	light_enemy.revive()
+	light_enemy.hit(true, true)
+	expect(light_enemy.condition == "dead" and light_enemy.helmet == 1 and light_enemy.helmet_layers == 0,
+		"Rescued helmet I casualty dies on next headshot")
 	tap(KEY_T)
 	await frames(4)
 	f = game.field
-	expect(f.me.helmet == 2 and f.me.vest_hits_left == 3, "Restart resets protection")
+	expect(f.me.helmet == 2 and f.me.helmet_layers == 2 and f.me.vest_hits_left == 3, "Restart resets protection")
 	tap(KEY_E)
 	shoot(true)
 	await frames(95)
@@ -153,5 +160,11 @@ func run() -> void:
 			downs += int(target.condition == "down")
 		var expected := 500 if target == f.me else 550
 		expect(absi(downs - expected) <= 45, "AI torso shots on bare %s down %d/1000" % [target.team, downs])
+	# The demo equips soldiers without inventories.
+	var legacy = f._spawn("ally", Vector3.ZERO, 2, 0.0)
+	legacy.hit(true, false)
+	expect(legacy.helmet == 1 and legacy.condition == "stun" and legacy.time_left == 2.0, "Demo keeps the original helmet downgrade")
+	legacy.hit(true, false)
+	expect(legacy.helmet == 0 and legacy.condition == "down", "Demo keeps the original second headshot")
 	print("NO HP CHECK  ", count - problems.size(), "/", count, "  failures ", problems)
 	await finish_checks()

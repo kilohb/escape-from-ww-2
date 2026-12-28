@@ -83,6 +83,19 @@ func capture(label: String) -> void:
 		var path := "res://.godot/loadout-%s.png" % label
 		var image := root.get_texture().get_image()
 		expect(image.save_png(path) == OK, "Save " + path)
+		if label.begins_with("helmet-"):
+			var helmet: Rect2 = game.loadout_ui.hud_helmet_rect()
+			var screen := root.get_final_transform()
+			var ink := image.get_pixelv(Vector2i(screen * (helmet.end - Vector2(13, 11))))
+			expect((ink.r > .70 and ink.g < .35) == (label == "helmet-broken"), "Only broken helmets show ! " + label)
+			if label != "helmet-none":
+				var left: int = game.field.me.helmet_layers
+				for i in 2:
+					var bar := screen * (helmet.end + Vector2(7+17*i, -19))
+					expect((image.get_pixelv(Vector2i(bar)).v > .7) == (i < left), "Helmet segment %d " % i + label)
+				for i in 2-left:
+					var hole: Vector2 = screen * (helmet.position + helmet.size * game.loadout_ui.HELMET_HOLES[i])
+					expect(image.get_pixelv(Vector2i(hole)).v < .15, "Helmet impact %d " % i + label)
 		if label.begins_with("ui-") or label == "trial-vest":
 			path = "res://.godot/loadout-%s-%d.png" % [label, image.get_width()]
 			expect(image.save_png(path) == OK, "Save " + path)
@@ -219,9 +232,10 @@ func check_controls(ui, inv: Inventory) -> void:
 	await capture("ui-drag")
 	mouse_button(helmet, false)
 	await frames(2)
-	expect(inv.helmet == 1 and inv.pack[0].id == "helmet_t2", "Release on helmet slot swaps headgear")
+	expect(inv.helmet == 1 and inv.helmet_layers == 1 and inv.pack[0].id == "helmet_t2"
+		and inv.pack[0].helmet_layers == 0, "Release on helmet slot stores the broken helmet")
 	await click_panel(spare, MOUSE_BUTTON_LEFT, false, true)
-	expect(inv.helmet == 2 and inv.pack == before, "Ctrl-click equips immediately")
+	expect(inv.helmet == 2 and inv.helmet_layers == 0 and inv.pack == before, "Ctrl-click preserves broken helmet")
 	await drag(spare, safe)
 	expect(ui._error and inv.pack == before and inv.safe.size() == 1, "Safe rejects a dragged helmet")
 	await drag(rifle, safe)
@@ -460,6 +474,35 @@ func check_rack(ui, inv: Inventory) -> void:
 	await frames(124)
 	expect(game.ammo[10] == 32 and game.spare_rounds() == 125 and inv.reserve_count(11) == 30, "R draws three light rounds and leaves medium untouched")
 
+func check_music_controls() -> void:
+	var sounds = game.sounds
+	var first: String = sounds.music_title()
+	tap(KEY_BRACKETLEFT)
+	var last: String = sounds.music_title()
+	expect(last != first and not game.paused, "Previous song wraps during play")
+	tap(KEY_F1)
+	var buttons: Array = game.hud.battle_buttons()
+	expect(game.paused and buttons.size() == 2, "Pause shows both audition buttons")
+	await capture("music-pause")
+	await click_panel(buttons[1][1].get_center())
+	expect(game.paused and sounds.music_title() == first, "Next song wraps without leaving pause")
+	await click_panel(buttons[0][1].get_center())
+	expect(game.paused and sounds.music_title() == last, "Previous song works with mouse")
+	tap(KEY_BRACKETRIGHT)
+	expect(sounds.music_title() == first and game.shots == 0, "Audition shortcuts never fire a weapon")
+	tap(KEY_C)
+	expect(game.hud.credits and game.hud.battle_buttons().is_empty(), "Credits hide song buttons and hit areas")
+	await capture("music-credits")
+	tap(KEY_ESCAPE)
+	tap(KEY_I)
+	tap(KEY_M)
+	tap(KEY_BRACKETLEFT)
+	expect(game.loadout_ui.opened and sounds.music_muted and game.hud.music_notice().contains(last),
+		"The backpack keeps global music controls and shows the new selection")
+	tap(KEY_BRACKETRIGHT)
+	tap(KEY_M)
+	tap(KEY_I)
+
 func check_objective() -> void:
 	var battle = game.field
 	var ally = battle.fighters[1]
@@ -501,6 +544,7 @@ func run() -> void:
 	var inv: Inventory = me.inventory
 	var ui = game.loadout_ui
 	expect(game.hud.objective_status().is_empty(), "Training has no capture HUD")
+	await check_music_controls()
 	check_gear_art(ui)
 	for icon in ["item_molotov", "bullet_hole", "ui_lock", "ui_crate", "ui_backpack", "ui_corpse", "ui_loot_bag"]:
 		expect(ui._textures.has(icon), "Accessory artwork " + icon)
@@ -525,6 +569,23 @@ func run() -> void:
 	game.player.position = game.SPAWN
 	game.player.reset_physics_interpolation()
 	await capture("hud-full")
+	me.hit(true, false)
+	expect(me.condition == "stun" and inv.helmet == 2 and inv.helmet_layers == 1, "First headshot damages helmet II")
+	await capture("helmet-damaged")
+	me.tick(1.81)
+	tap(KEY_I)
+	await frames(3)
+	aim_screen(target("helmet"))
+	await capture("ui-helmet-damaged")
+	expect(ui._tip.item.helmet_layers == 1, "Hover shows the current helmet instead of a fresh one")
+	tap(KEY_I)
+	me.hit(true, false)
+	expect(me.condition == "down" and inv.helmet == 2 and inv.helmet_layers == 0, "Second headshot breaks helmet II")
+	await capture("helmet-broken")
+	expect(me.revive() and inv.layers == 4 and inv.helmet_layers == 0, "Revival preserves vest and broken helmet")
+	tap(KEY_I)
+	await capture("ui-helmet-broken")
+	tap(KEY_I)
 	me.hit(false, false)
 	me.hit(false, false)
 	expect(inv.layers == 2, "Two body hits leave two layers")
@@ -604,6 +665,7 @@ func run() -> void:
 	await frames(3)
 	expect(me.condition == "ready" and inv.rig == "rig_recruit" and inv.pack == [DB.item("ammo_medium", 10)] and inv.vest == 0
 		and inv.helmet == 0 and game.weapon == 0 and inv.secondary == -1, "Respawn as T0 with rifle and two reloads")
+	await capture("helmet-none")
 	expect(inv.quick.size() == 1 and inv.quick[0].id in ["grenade", "flash", "smoke", "molotov"] and inv.quick[0].count == 1, "One free throwable")
 	expect(inv.safe == [DB.item("secret_files"), DB.item("codebook"), DB.item("officer_watch")] and not inv.take([DB.item("codebook")], 0, true),
 		"T0 keeps all three insured items but cannot deposit")
@@ -633,7 +695,8 @@ func run() -> void:
 	if ui.loot.get("corpse", false):
 		await click_panel(restore.get_center())
 	await frames(2)
-	expect(inv.rig == "rig_looter_t3" and inv.vest == 1 and inv.layers == 1 and inv.helmet == 2, "Recover worn gear")
+	expect(inv.rig == "rig_looter_t3" and inv.vest == 1 and inv.layers == 1 and inv.helmet == 2
+		and inv.helmet_layers == 0, "Recover worn gear including a broken helmet")
 	expect(game.weapon == 10 and game.ammo[10] == 4 and game.spare_rounds() == 17 and inv.magazine("primary") == 1, "Recover both guns and live rounds")
 	expect(inv.pack == pack and inv.augmented_slots == augmented and inv.quick == quick and inv.safe == [DB.item("officer_watch")],
 		"Recover pack, dedicated loot and supplies exactly once")
@@ -658,13 +721,21 @@ func run() -> void:
 	game._pause(false)
 	tap(KEY_TAB)
 	await frames(3)
+	tap(KEY_ESCAPE)
+	tap(KEY_BRACKETLEFT)
+	expect(game.paused and game.sounds.music_title() == "Strength of the Titans", "Battle pause cycles within combat songs")
+	await capture("music-combat")
+	tap(KEY_ESCAPE)
 	await check_objective()
 	var enemy = game.field.commanders[1]
 	enemy.position = game.player.position + Vector3.RIGHT
+	enemy.helmet = 2
+	enemy.hit(true, true)
 	enemy.hit(false, true, true)
 	tap(KEY_F)
 	ui = game.loadout_ui
 	expect(ui.opened and ui.loot.items.any(func(i): return i.id == "vest_t1" and i.layers == 0), "Village silent kill drops damaged vest")
+	expect(ui.loot.items.any(func(i): return i.id == "helmet_t2" and i.helmet_layers == 1), "Village loot keeps headshot damage")
 	expect(ui._loot_icon() == "ui_loot_bag", "Enemy gear uses the grey strap bag")
 	aim_screen(Vector2(12, 12))
 	await capture("ui-enemy")

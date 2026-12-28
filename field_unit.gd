@@ -42,6 +42,14 @@ var helmet := 0:
 			inventory.helmet = value
 		else:
 			helmet = value
+# The Alpha 0.2 demo has no inventory and still uses its remaining protection as the model tier.
+var helmet_layers: int:
+	get: return inventory.helmet_layers if inventory else helmet
+	set(value):
+		if inventory:
+			inventory.helmet_layers = value
+		else:
+			helmet = value
 var time_left := 0.0
 var grace := 0.0
 var alert := false
@@ -222,11 +230,12 @@ func hit(head: bool, credit: bool, silent_kill := false, armor_power := 1.0, hea
 	if condition == "down" or silent_kill:
 		_die(silent_kill)
 		return "擊殺"
-	if head and helmet > 0:
-		helmet -= 1
-		avatar.set_gear(team, helmet, vest)
-		if helmet == 1:
-			stun(2.0)
+	if head and helmet_layers > 0:
+		helmet_layers -= 1
+		if not inventory:
+			avatar.set_gear(team, helmet, vest)
+		if helmet_layers > 0:
+			stun(1.8 if inventory else 2.0)
 			return "頭盔受損　暈眩"
 		down(credit)
 		return "爆頭　重傷"
