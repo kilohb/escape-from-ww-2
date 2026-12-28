@@ -71,12 +71,15 @@ static func _static_init() -> void:
 			gear[index].merge({"index": index, "kind": kind, "safe_pocket_allowed": false})
 			if kind == "helmet":
 				gear[index].tier = index
+				gear[index].max_layers = index
 			ITEMS[gear[index].id] = gear[index]
 
 static func item(id: String, count := 1) -> Dictionary:
 	var result := {"id": id, "count": count}
 	if id in ITEMS and ITEMS[id].kind == "vest":
 		result.layers = ITEMS[id].max_layers
+	elif id in ITEMS and ITEMS[id].kind == "helmet":
+		result.helmet_layers = ITEMS[id].max_layers
 	return result
 
 static func weapon(index: int, ammo: int) -> Dictionary:
@@ -100,6 +103,8 @@ static func label(entry: Dictionary) -> String:
 			return "%s　%d 發" % [Guns.GUNS[entry.gun].name, entry.ammo]
 		"vest":
 			return "%s %d/%d" % [data.name, entry.layers, data.max_layers]
+		"helmet":
+			return "%s %d/%d" % [data.name, entry.helmet_layers, data.max_layers] if data.max_layers else data.name
 		"loot":
 			return "%s %d RP" % [data.name, data.rp]
 	return "%s ×%d" % [data.name, entry.count] if entry.count > 1 else data.name

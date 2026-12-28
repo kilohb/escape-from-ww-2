@@ -7,6 +7,7 @@ const MUTED := Color("cad3c8")
 const GOLD := Color("ffd17d")
 const MINT := Color("9beab6")
 const DANGER := Color("ff976d")
+const PAUSE_HEIGHT := 620
 const SHADOW := Color("101912d4")
 const ITEMS := {"medkit": "急救包", "grenade": "手榴彈", "flash": "閃光彈", "smoke": "煙霧彈"}
 const ROUTE := -1
@@ -44,6 +45,7 @@ const PISTOL := [
 
 var game
 var credits := false
+var music_until := 0
 var face := SystemFont.new()
 var heavy := SystemFont.new()
 var narrow := SystemFont.new()
@@ -79,6 +81,12 @@ func _draw() -> void:
 		return
 	if f:
 		_identifiers(f)
+	var song := music_notice()
+	if song:
+		var width := heavy.get_string_size(song, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 28
+		var left := (size.x-width)/2
+		draw_rect(Rect2(left, 92, width, 32), STRIP)
+		_label(left+14, 114, song, 16, LIGHT, heavy)
 	var y := size.y
 	if game.demo_mode or not f:
 		var points := PackedVector2Array([Vector2(0,y-110), Vector2(size.x,y-110), Vector2(size.x,y), Vector2(0,y)])
@@ -117,6 +125,13 @@ func _draw() -> void:
 
 # Key, hit rectangle, label and accent. Drawing and input share the same layout.
 func battle_buttons() -> Array:
+	if game.paused and not game.demo_mode:
+		if credits:
+			return []
+		var row := (size.y-PAUSE_HEIGHT)/2 + 505
+		return [
+			[KEY_BRACKETLEFT, Rect2(size.x/2-290, row, 112, 42), "<  上一首", GOLD],
+			[KEY_BRACKETRIGHT, Rect2(size.x/2+178, row, 112, 42), "下一首  >", GOLD]]
 	if game.demo_mode and game.paused:
 		var centre := size / 2
 		if game.guide:
@@ -619,12 +634,21 @@ func _player_arrow(near: Vector2) -> void:
 		draw_colored_polygon(PackedVector2Array([edge + axis*9,edge - axis*5 + axis.orthogonal()*6,
 			edge - axis*5 - axis.orthogonal()*6]),MINT)
 
+func _music_group() -> String:
+	var group := "戰鬥" if game.sounds._track == game.sounds.combat else "選單／簡報"
+	return group + ("   ·   靜音" if game.sounds.music_muted else "")
+
+func music_notice() -> String:
+	if Time.get_ticks_msec() >= music_until:
+		return ""
+	return _music_group() + "    /    " + game.sounds.music_title()
+
 func _overlay() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color(0.025,0.06,0.055,0.48))
 	if game.demo_mode:
 		_demo_overlay()
 		return
-	var height := 572 if game.paused else 272
+	var height := PAUSE_HEIGHT if game.paused else 272
 	var x := size.x/2-322
 	var y := (size.y-height)/2
 	_card(x,y,644,height)
@@ -661,9 +685,12 @@ func _overlay() -> void:
 			_label(x+33,y+130+i*32,lines[i][0],19,GOLD,heavy)
 			_label(x+226,y+130+i*32,lines[i][1],19,LIGHT,face)
 		var hint := "I  背囊　 F  搜軍箱或屍體　 陣亡後按 Space 免費重生" if game.field else "蹲低可躲喺沙包後面。灰點代表子彈最先碰到嘅位置。"
-		_label(x+32,y+495,hint,18,MUTED)
+		_label(x+32,y+487,hint,18,MUTED)
+		_buttons()
+		_label(x+150,y+519,_music_group(),15,MINT,heavy,344,HORIZONTAL_ALIGNMENT_CENTER)
+		_label(x+150,y+544,game.sounds.music_title(),20,LIGHT,heavy,344,HORIZONTAL_ALIGNMENT_CENTER)
 		var music := "開配樂" if game.sounds.music_muted else "關配樂"
-		_label(x+32,y+544,"Esc  繼續     C  鳴謝     M  %s     F11  全螢幕     Alt + F4  離開" % music,18,GOLD,heavy)
+		_label(x+32,y+589,"Esc  繼續     C  鳴謝     M  %s     F11  全螢幕     Alt + F4  離開" % music,18,GOLD,heavy)
 	else:
 		_label(x+31,y+93,"五靶全中",35,LIGHT,heavy)
 		_label(x+32,y+138,"用時 %.2f 秒    ·    %d 發    ·    命中率 %d%%" % [game.elapsed,game.shots,roundi(500.0/game.shots)],21,MINT,heavy)
@@ -703,8 +730,16 @@ func _credits(x: float, y: float) -> void:
 		["步槍裝填", "Metrolynn"], ["衝鋒槍換匣", "qubodup"],
 		["拉栓", "Danwardvs"], ["鋼靶", "loganzsound"]]
 	for i in people.size():
-		_label(x+33,y+172+i*31,people[i][0],18,GOLD,heavy)
-		_label(x+215,y+172+i*31,people[i][1],19,LIGHT,face)
-	_label(x+32,y+446,"設計參考    /    The FOG    ·    Zakharii Furmanets",19,MINT,heavy)
-	_label(x+32,y+481,"參考戰利品掉落表，現版未使用該作程式或素材。",18,LIGHT)
-	_label(x+32,y+544,"C  返回操作說明       Esc  繼續",18,GOLD,heavy)
+		var col := x+32+(i%2)*290
+		var row := y+170+floori(i/2.0)*31
+		_label(col,row,people[i][0],17,GOLD,heavy)
+		_label(col+101,row,people[i][1],17,LIGHT,face)
+	_label(x+32,y+314,"配樂    /    Kevin MacLeod    ·    incompetech.com",20,MINT,heavy)
+	_label(x+32,y+345,"The Descent    ·    Aftermath    ·    Hero Down",17,LIGHT)
+	_label(x+32,y+372,"Five Armies  ·  Prelude and Action  ·  Volatile Reaction",17,LIGHT)
+	_label(x+32,y+399,"Strength of the Titans",17,LIGHT)
+	_label(x+32,y+434,"CC BY 4.0    /    https://creativecommons.org/licenses/by/4.0/",17,GOLD)
+	_label(x+32,y+462,"遊戲內調整音量、循環播放同交叉淡入淡出。",16,MUTED)
+	_label(x+32,y+508,"設計參考    /    The FOG    ·    Zakharii Furmanets",19,MINT,heavy)
+	_label(x+32,y+539,"參考戰利品掉落表，現版未使用該作程式或素材。",18,LIGHT)
+	_label(x+32,y+589,"C  返回操作說明       Esc  繼續",18,GOLD,heavy)

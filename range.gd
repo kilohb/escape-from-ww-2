@@ -329,9 +329,8 @@ func _button_pressed(key: int) -> void:
 		_pause(true)
 	elif key == hud.RESUME:
 		_pause(false)
-	elif key == KEY_M:
-		sounds.toggle_music()
-		hud.queue_redraw()
+	elif key in [KEY_M, KEY_BRACKETLEFT, KEY_BRACKETRIGHT]:
+		_music_key(key)
 	elif key == KEY_Q:
 		get_tree().quit()
 	else:
@@ -343,14 +342,27 @@ func _button_pressed(key: int) -> void:
 		_battle_action(key)
 	sounds.click.play()
 
+func _music_key(key: int) -> void:
+	if key == KEY_M:
+		sounds.toggle_music()
+	else:
+		sounds.next_music(1 if key == KEY_BRACKETRIGHT else -1)
+	if not paused and not demo_mode:
+		hud.music_until = Time.get_ticks_msec() + 1800
+	hud.queue_redraw()
+
 func _input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode == KEY_M or (not demo_mode and e.keycode in [KEY_BRACKETLEFT, KEY_BRACKETRIGHT]):
+			_music_key(e.keycode)
+			return
 	if loadout_ui and not paused and (not village or field.winner < 0) and _loadout_input(e):
 		get_viewport().set_input_as_handled()
 		return
 	if e is InputEventMouseMotion:
 		mouse = e.position
 		pointer_seen = true
-		if village and (paused or field.winner >= 0):
+		if paused or (village and field.winner >= 0):
 			hud.queue_redraw()
 	if e is InputEventKey and e.pressed and not e.echo:
 		if demo_mode:
@@ -359,10 +371,6 @@ func _input(e: InputEvent) -> void:
 				return
 			if (KEY_F2 <= e.keycode and e.keycode <= KEY_F10) or (KEY_1 <= e.keycode and e.keycode <= KEY_7):
 				return
-		if e.keycode == KEY_M:
-			sounds.toggle_music()
-			hud.queue_redraw()
-			return
 		if e.keycode == KEY_ESCAPE or e.keycode == KEY_F1:
 			_pause(not paused)
 			return
@@ -456,7 +464,7 @@ func _input(e: InputEvent) -> void:
 				if field:
 					field.key_pressed(e.keycode)
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
-		if village and e.pressed and (demo_mode or not paused):
+		if e.pressed and (paused or village):
 			for button in hud.battle_buttons():
 				if button[1].has_point(e.position):
 					_button_pressed(button[0])

@@ -7,7 +7,11 @@ const REPAIR := "armor_repair_kit"
 var rig := "rig_looter_t2"
 var vest := 1
 var layers := 1
-var helmet := 1
+var helmet_layers := 1
+var helmet := 1:
+	set(value):
+		helmet = value
+		helmet_layers = DB.HELMETS[value].max_layers
 var pack := []
 var safe := []
 var augmented_slots := []
@@ -482,7 +486,7 @@ func worn_item(slot: String) -> Dictionary:
 				return _worn_vest()
 		"helmet":
 			if helmet:
-				return DB.item(DB.HELMETS[helmet].id)
+				return _worn_helmet()
 		"rig":
 			return DB.item(rig)
 		_:
@@ -651,7 +655,7 @@ func equip_item(source: Array, index: int, slot: String) -> bool:
 	if ok:
 		match slot:
 			"vest": ok = set_vest(data.index, entry.layers)
-			"helmet": helmet = data.index
+			"helmet": _equip_helmet(entry)
 			"rig": ok = change_rig(entry.id)
 			"primary", "secondary": _replace_gun(slot, entry)
 	else:
@@ -672,6 +676,15 @@ func _worn_vest() -> Dictionary:
 	entry.layers = layers
 	return entry
 
+func _worn_helmet() -> Dictionary:
+	var entry := DB.item(DB.HELMETS[helmet].id)
+	entry.helmet_layers = helmet_layers
+	return entry
+
+func _equip_helmet(entry: Dictionary) -> void:
+	helmet = DB.ITEMS[entry.id].index
+	helmet_layers = clampi(entry.helmet_layers, 0, DB.HELMETS[helmet].max_layers)
+
 func enemy_loot(rng: RandomNumberGenerator) -> Array:
 	var items := [Loot.draw(Loot.ENEMY, rng)]
 	if vest:
@@ -679,7 +692,7 @@ func enemy_loot(rng: RandomNumberGenerator) -> Array:
 		armor.layers = mini(layers, DB.VESTS[vest].max_layers - 1)
 		items.append(armor)
 	if helmet:
-		items.append(DB.item(DB.HELMETS[helmet].id))
+		items.append(_worn_helmet())
 	return items
 
 func death_bag() -> Array:
@@ -693,7 +706,7 @@ func death_bag() -> Array:
 	if vest:
 		items.append(_worn_vest())
 	if helmet:
-		items.append(DB.item(DB.HELMETS[helmet].id))
+		items.append(_worn_helmet())
 	for i in quick.size():
 		if quick[i]:
 			items.append(quick[i].merged({"slot": "quick%d" % i}))
@@ -766,7 +779,7 @@ func recover(items: Array) -> bool:
 				var data: Dictionary = DB.ITEMS[entry.id]
 				match data.kind:
 					"vest": set_vest(data.index, entry.layers)
-					"helmet": helmet = data.index
+					"helmet": _equip_helmet(entry)
 					"kit", "repair": quick[_quick_index(slot)] = _unpack(entry)
 	_count_stock()
 	_mount(guns.primary, guns.secondary, items[0].active)

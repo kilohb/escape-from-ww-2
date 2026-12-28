@@ -26,6 +26,7 @@ const ICON := {
 	"radio_parts": "loot_radio", "ruby_medal": "loot_medal"
 }
 const HOLES := [Vector2(.37, .43), Vector2(.62, .59), Vector2(.62, .35), Vector2(.35, .68)]
+const HELMET_HOLES := [Vector2(.37, .33), Vector2(.65, .41)]
 
 var game
 var inv
@@ -358,8 +359,7 @@ func _empty(r: Rect2, edge := GREY) -> void:
 	for axis in [Vector2.UP, Vector2.RIGHT]:
 		draw_line(r.get_center() - axis * 6, r.get_center() + axis * 6, Color(edge, .45), 2)
 
-func _layers(r: Rect2, vest: int, left: int) -> void:
-	var maximum: int = DB.VESTS[vest].max_layers
+func _layers(r: Rect2, maximum: int, left: int) -> void:
 	var span := minf(26, (r.size.x + 3) / maximum)
 	var start := r.get_center().x - (span * maximum - 3) / 2
 	for i in maximum:
@@ -367,12 +367,18 @@ func _layers(r: Rect2, vest: int, left: int) -> void:
 		draw_rect(bar.grow(1), Color("10141b"))
 		draw_rect(bar, WHITE if i < left else Color("505862"))
 
-func _vest(r: Rect2, vest: int, left: int) -> void:
-	var data: Dictionary = DB.VESTS[vest]
-	_icon(ICON.get(data.id, data.id), r)
+func _armor(r: Rect2, item: Dictionary, bars: Rect2) -> void:
+	var data: Dictionary = DB.ITEMS[item.id]
+	_icon(_art(item), r)
+	if not data.max_layers:
+		return
+	var helmet: bool = data.kind == "helmet"
+	var left: int = item.helmet_layers if helmet else item.layers
+	var holes := HELMET_HOLES if helmet else HOLES
+	_layers(bars, data.max_layers, left)
 	for i in data.max_layers - left:
-		_icon("bullet_hole", _square(r.position + r.size * HOLES[i], r.size.x * .23))
-	if data.tier > 0 and left == 0:
+		_icon("bullet_hole", _square(r.position + r.size * holes[i], r.size.x * (.28 if helmet else .23)))
+	if left == 0:
 		var side := roundf(r.size.x * .32)
 		var badge := Rect2(r.end - Vector2.ONE * side, Vector2.ONE * side)
 		_box(badge, Color("ea2534"), Color("ffada0"), 5)
@@ -477,6 +483,9 @@ func _hud_number(r: Rect2, title: String, px: int, ink := WHITE) -> void:
 func hud_vest_rect() -> Rect2:
 	return Rect2(size - Vector2(94, 106), Vector2(70, 70))
 
+func hud_helmet_rect() -> Rect2:
+	return Rect2(size - Vector2(191, 106), Vector2(54, 54))
+
 func _hud() -> void:
 	# Feather just the two corners, leaving the ground clear between them.
 	for side in [-1, 1]:
@@ -487,19 +496,19 @@ func _hud() -> void:
 	var has_kits := _tactics(Vector2(22, bottom-44), 44, 6)
 	_hud_weapon(Rect2(22, bottom-(88 if has_kits else 39), 194, 39), inv.active_slot)
 	var armor := hud_vest_rect()
-	_vest(armor, inv.vest, inv.layers)
+	_armor(armor, inv._worn_vest(), Rect2(armor.position.x, bottom-11, 43, 5))
 	if inv.vest:
-		_layers(Rect2(armor.position.x, bottom-11, 43, 5), inv.vest, inv.layers)
 		_hud_number(Rect2(armor.end.x-26, bottom-18, 30, 18), "%d/%d" % [inv.layers, DB.VESTS[inv.vest].max_layers], 15)
 	if inv.repair_time > 0:
 		var bar := Rect2(armor.position - Vector2(0, 10), Vector2(armor.size.x, 5))
 		draw_rect(bar.grow(1), Color("10141b"))
 		bar.size.x *= 1 - inv.repair_time / 2.0
 		draw_rect(bar, BLUE)
-	var x := size.x - 191
-	_icon(DB.HELMETS[inv.helmet].id, Rect2(x, bottom-88, 54, 54))
+	var helmet := hud_helmet_rect()
+	var x := helmet.position.x
+	_armor(helmet, inv._worn_helmet(), Rect2(helmet.end.x, bottom-55, 31, 5))
 	if inv.helmet:
-		_hud_number(Rect2(x+54, bottom-73, 31, 24), "Lv%d" % inv.helmet, 15)
+		_hud_number(Rect2(helmet.end.x, bottom-76, 31, 18), "%d/%d" % [inv.helmet_layers, DB.HELMETS[inv.helmet].max_layers], 15)
 	_icon("ui_backpack", Rect2(x, bottom-27, 27, 27))
 	_hud_number(Rect2(x+26, bottom-27, 43, 27), "%d/%d" % [inv.pack.size(), inv.pack_capacity()], 16)
 	_badge(Rect2(x+70, bottom-23, 16, 18), "I", WHITE, Color("50637399"), 14)
@@ -550,6 +559,13 @@ func _perk_detail(data: Dictionary) -> String:
 func _hover(r: Rect2, item: Dictionary, hint: String) -> void:
 	_tip = {"item": item, "hint": hint, "rect": r}
 
+func _helmet_detail(item: Dictionary) -> String:
+	var maximum: int = DB.ITEMS[item.id].max_layers
+	if not maximum:
+		return "沒有頭部防護，爆頭即死"
+	var effect: String = ["即死", "重傷", "暈眩 1.8 秒"][item.helmet_layers]
+	return "耐久 %d / %d　下次爆頭%s" % [item.helmet_layers, maximum, effect]
+
 func _tooltip() -> void:
 	var item: Dictionary = _tip.item
 	var data: Dictionary = DB.ITEMS[item.id]
@@ -568,7 +584,7 @@ func _tooltip() -> void:
 			detail = "防護 %d / %d　移速 ×%.2f　修補 +%d" % [item.layers, data.max_layers, data.speed_mult, data.repair]
 		"helmet":
 			category = "頭盔"
-			detail = ["沒有頭部防護", "首次爆頭轉為重傷", "首次爆頭暈眩，降至一級盔"][data.tier]
+			detail = _helmet_detail(item)
 		"rig":
 			category = "功能模板"
 			detail = _rig_detail(data)
@@ -641,17 +657,15 @@ func _slot(r: Rect2, source: Array, cell: int) -> void:
 	if safe:
 		draw_rect(r, GOLD, false, 1.5)
 	var number := ""
-	if data.kind == "vest":
-		_vest(_square(r.get_center(), r.size.x * .76), data.index, item.layers)
-		if data.tier:
-			_layers(Rect2(r.position + Vector2(6, 6), Vector2(r.size.x-12, 4)), data.index, item.layers)
+	if data.kind in ["vest", "helmet"]:
+		_armor(_square(r.get_center(), r.size.x * .76), item, Rect2(r.position + Vector2(6, 6), Vector2(r.size.x-12, 4)))
 	elif data.kind == "weapon":
 		var span := Vector2(1, .375) * (r.size.x-6)
 		_icon(_art(item), Rect2(r.get_center() - span/2, span))
 		number = "%d/%d" % [item.ammo, DB.Guns.GUNS[item.gun].mag]
 	else:
 		_icon(_art(item), _square(r.get_center() - Vector2(0, 3), r.size.x * .78))
-		if data.kind in ["rig", "helmet"]:
+		if data.kind == "rig":
 			_badge(Rect2(r.position + Vector2(3, 3), Vector2(24, 18)), "T%d" % data.tier, _rarity(item), Color("10161beb"), 14)
 		elif data.kind == "loot":
 			number = "%d RP" % data.rp
@@ -701,10 +715,8 @@ func _picker(r: Rect2, item: Dictionary) -> void:
 	_cell(r, ink, hover)
 	var center := r.get_center()
 	var label: String = data.name
-	if kind == "vest":
-		_vest(_square(center - Vector2(0, 2), r.size.x*.78), inv.vest, inv.layers)
-		if inv.vest:
-			_layers(Rect2(r.position.x+12, r.end.y-10, r.size.x-24, 5), inv.vest, inv.layers)
+	if kind in ["vest", "helmet"]:
+		_armor(_square(center - Vector2(0, 2), r.size.x*.78), item, Rect2(r.position.x+12, r.end.y-10, r.size.x-24, 5))
 		label = label.trim_prefix("三級")
 	else:
 		_icon(_art(item), _square(center, r.size.x*.82))
@@ -805,8 +817,7 @@ func _vest_options(p: Vector2) -> void:
 		var label := "稀有" if data.id == "vest_t3_modern" else "T%d" % data.tier
 		if data.tier > 0:
 			_badge(Rect2(r.position+Vector2(8,7), Vector2(40,21)), label, ink)
-			_layers(Rect2(r.position+Vector2(26,151), Vector2(104,6)), data.index, data.max_layers)
-		_vest(_square(r.position+Vector2(78,88), 116), data.index, data.max_layers)
+		_armor(_square(r.position+Vector2(78,88), 116), item, Rect2(r.position+Vector2(26,151), Vector2(104,6)))
 		var x := r.position.x
 		var y := r.position.y
 		_text(Rect2(x,y+164,CARD_W,26), data.name, ink, 17)
@@ -868,6 +879,7 @@ func _options() -> void:
 				entry = DB.item(gear.id)
 				key = gear.index
 				label = gear.name
+				detail = _helmet_detail(entry)
 			_:
 				var kit: Dictionary = DB.ITEMS[key]
 				entry = DB.item(key)
@@ -898,7 +910,7 @@ func _equipment(x: float, y: float) -> void:
 	var helmet := Rect2(x+width-side, y+64, side, side)
 	_picker(augment, DB.item(inv.rig))
 	_picker(plate, inv._worn_vest())
-	_picker(helmet, DB.item(DB.HELMETS[inv.helmet].id))
+	_picker(helmet, inv._worn_helmet())
 	var repair := Rect2(plate.end - Vector2(26, -5), Vector2(26, 26))
 	_buttons[repair] = _repair
 	var hover := repair.has_point(_mouse)
@@ -1066,7 +1078,10 @@ func _bar(x: float, y: float, width: float) -> void:
 		draw_line(p, p+Vector2(10, -26), GOLD, 6, true)
 	_text(Rect2(x+71, y-62, 180, 50), "裝備與搜刮" if loot else "裝備管理", WHITE, 22, HORIZONTAL_ALIGNMENT_LEFT)
 	draw_circle(Vector2(x+236, y-37), 4, GREEN)
-	_text(Rect2(x+249, y-62, 185, 50), "村莊爭奪" if game.village else "實戰訓練", MUTED, 16, HORIZONTAL_ALIGNMENT_LEFT)
+	var title: String = game.hud.music_notice()
+	if title.is_empty():
+		title = "村莊爭奪" if game.village else "實戰訓練"
+	_text(Rect2(x+249, y-62, width-570, 50), title, MUTED, 16, HORIZONTAL_ALIGNMENT_LEFT)
 	for i in 2:
 		var left := x+width-305+i*150
 		var ink := GOLD if i else WHITE
