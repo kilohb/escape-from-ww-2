@@ -80,6 +80,9 @@ func capture(label: String) -> void:
 		var path := "res://.godot/loadout-%s.png" % label
 		var image := root.get_texture().get_image()
 		expect(image.save_png(path) == OK, "Save " + path)
+		if label.begins_with("ui-") or label == "trial-vest":
+			path = "res://.godot/loadout-%s-%d.png" % [label, image.get_width()]
+			expect(image.save_png(path) == OK, "Save " + path)
 		if label.begins_with("hud-"):
 			var vest: Rect2 = game.loadout_ui.hud_vest_rect()
 			var badge := root.get_final_transform() * (vest.end - Vector2(17, 16))
@@ -105,27 +108,95 @@ func mouse_button(pos: Vector2, held: bool, button := MOUSE_BUTTON_LEFT, twice :
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
 
+# Read the hit regions produced by the last redraw. Each action clears them,
+# so wait for the next draw before the caller looks up another target.
+func target(source, cell := -1) -> Vector2:
+	var ui = game.loadout_ui
+	for rect: Rect2 in ui._targets:
+		var data: Dictionary = ui._targets[rect]
+		if source is String:
+			if data.get("slot", "") == source:
+				return rect.get_center()
+		elif is_same(data.get("source"), source) and data.cell == cell:
+			return rect.get_center()
+	expect(false, "Missing slot %s / cell %d" % [source, cell])
+	return Vector2.ZERO
+
+func button_rect(method: StringName, args: Array = []) -> Rect2:
+	var ui = game.loadout_ui
+	for rect: Rect2 in ui._buttons:
+		var action: Callable = ui._buttons[rect]
+		if action.get_method() == method and action.get_bound_arguments() == args:
+			return rect
+	expect(false, "Missing button %s %s" % [method, args])
+	return Rect2()
+
+func check_layout(ui, inv: Inventory) -> void:
+	var screen := Rect2(Vector2.ZERO, ui.size)
+	var seen := []
+	var cells := 0
+	var visible_items := 0
+	var ammo := 0
+	for rect: Rect2 in ui._targets:
+		var data: Dictionary = ui._targets[rect]
+		if is_same(data.get("source"), inv.pack):
+			cells += 1
+			if data.index >= 0:
+				visible_items += 1
+		elif is_same(data.get("source"), inv.ammo_slots):
+			ammo += 1
+		for other: Rect2 in seen:
+			if other.intersects(rect):
+				expect(false, "Overlapping slots %s and %s" % [rect, other])
+		seen.append(rect)
+	expect(cells == inv.pack_capacity() and ammo == inv.ammo_capacity(), "Only usable pack and ammo cells accept drops")
+	expect(visible_items == inv.pack.size(), "All packed items remain reachable after layout changes")
+	seen.append_array(ui._buttons.keys())
+	expect(seen.all(func(r): return screen.encloses(r)), "All slots and buttons fit the viewport")
+	var rig := target("rig")
+	var vest := target("vest")
+	var helmet := target("helmet")
+	var first := target(inv.pack, 0)
+	var last := target(inv.pack, 3)
+	var quick := target("quick0")
+	expect(rig.x < vest.x and vest.x < helmet.x and rig.y == vest.y and vest.y == helmet.y
+		and vest.y < target("primary").y and target("primary").y < target("secondary").y, "Three gear cards above stacked guns")
+	expect(helmet.x < first.x and first.y == last.y and first.x == target(inv.pack, 4).x and first.y < target(inv.pack, 4).y
+		and last.x < quick.x and last.x < ui._safe_rect.position.x and quick.y < ui._safe_rect.position.y,
+		"Four-wide backpack between equipment and quick / ammo / safe")
+	if inv.quick.size() == 4:
+		expect(quick.y == target("quick1").y and quick.y == target("quick2").y and quick.y < target("quick3").y
+			and quick.x == target("quick3").x, "Fourth tactical slot wraps below the first")
+	if ammo == 3:
+		var middle := target(inv.ammo_slots, 1)
+		expect(last.x < target(inv.ammo_slots, 0).x and target(inv.ammo_slots, 0).x < middle.x
+			and middle.x < target(inv.ammo_slots, 2).x and quick.y < middle.y and middle.y < ui._safe_rect.position.y,
+			"All three ammo cells sit between quick use and insurance")
+	if ui.loot:
+		expect(ui._safe_rect.end.x < target(ui.loot.items, 0).x, "Loot occupies a separate fourth column")
+		expect(button_rect("_collect", [true]).end.x <= button_rect("_collect").position.x, "Loot actions sit side by side")
+
 func click_panel(pos: Vector2, button := MOUSE_BUTTON_LEFT, twice := false, ctrl := false) -> void:
-	await frames(3)
 	mouse_button(pos, true, button, twice, ctrl)
 	mouse_button(pos, false, button)
+	await frames(3)
 
 func drag(from: Vector2, to: Vector2) -> void:
-	await frames(3)
 	mouse_button(from, true)
 	aim_screen(to)
 	await frames(2)
 	mouse_button(to, false)
+	await frames(3)
 
 func check_controls(ui, inv: Inventory) -> void:
-	var p: Vector2 = ui.origin()
-	var spare := p + Vector2(ui.STEP + 61, 115)
-	var crate := spare + Vector2(ui.STEP, 0)
-	var safe := p + Vector2(250, 564)
-	var helmet := p + Vector2(310, 320)
-	var first := spare + Vector2(94, 0)
-	var far := spare + Vector2(94, 282)
-	var rifle := p + Vector2(144, 166)
+	await frames(2)
+	var spare := target(inv.pack, 0)
+	var safe := target(inv.safe, 1)
+	var helmet := target("helmet")
+	var first := target(inv.pack, 1)
+	var far := target(inv.pack, 13)
+	var rifle := target("primary")
+	var outside := Vector2(ui.origin().x * .5, spare.y)
 	var before := inv.pack.duplicate(true)
 	await click_panel(spare)
 	expect(ui._selected.has_point(spare) and inv.helmet == 2 and inv.pack == before, "Click selects without equipping")
@@ -137,6 +208,7 @@ func check_controls(ui, inv: Inventory) -> void:
 	expect(ui._dragging and inv.helmet == 2 and inv.pack == before, "Dragging stays provisional until release")
 	await capture("ui-drag")
 	mouse_button(helmet, false)
+	await frames(2)
 	expect(inv.helmet == 1 and inv.pack[0].id == "helmet_t2", "Release on helmet slot swaps headgear")
 	await click_panel(spare, MOUSE_BUTTON_LEFT, false, true)
 	expect(inv.helmet == 2 and inv.pack == before, "Ctrl-click equips immediately")
@@ -144,9 +216,9 @@ func check_controls(ui, inv: Inventory) -> void:
 	expect(ui._error and inv.pack == before and inv.safe.size() == 1, "Safe rejects a dragged helmet")
 	await drag(rifle, safe)
 	expect(ui._error and inv.primary == 0 and inv.safe.size() == 1, "Safe rejects the equipped weapon")
-	await drag(p + Vector2(120, 320), p + Vector2(50, 545))
+	await drag(target("vest"), ui._safe_rect.position + Vector2(24, 23))
 	expect(ui._error and inv.vest == 1 and inv.layers == 1, "Safe lock rejects the equipped vest")
-	var quick := p + Vector2(61, 459)
+	var quick := target("quick0")
 	await drag(first, quick)
 	expect(inv.stock.armor_repair_kit == 1 and inv.pack.size() == 7, "Drag a kit onto an empty quick slot")
 	await drag(quick, first)
@@ -154,21 +226,20 @@ func check_controls(ui, inv: Inventory) -> void:
 	await drag(first, safe)
 	expect(inv.safe.size() == 2 and inv.safe[1].id == "armor_repair_kit", "Drag repair kit into insurance")
 	await drag(safe, far)
-	await frames(2)
 	expect(inv.safe.size() == 1 and ui._target_at_mouse().item.id == "armor_repair_kit", "Drop in a specific distant cell")
 	await drag(far, spare)
-	await frames(2)
 	expect(ui._target_at_mouse().item.id == "armor_repair_kit", "Occupied pack cells swap")
 	await drag(far, first)
-	await frames(2)
 	expect(ui._target_at_mouse().item.id == "helmet_t1", "Move to an empty cell in the same pack")
-	await drag(first, Vector2(10, 340))
+	await drag(first, outside)
 	expect(inv.pack.size() == 7 and game.field.nearby_loot().items.has(DB.item("helmet_t1")), "Release outside drops to ground")
 	var plain := [DB.item("grenade"), DB.item("vest_t1"), DB.item("helmet_t1")]
 	plain[1].layers = 0
 	ui.loot.items.assign([DB.weapon(0, 1)] + plain)
 	inv.ammo[0] = 2
 	game.reload()
+	await frames(3)
+	var crate := target(ui.loot.items, 0)
 	await click_panel(crate)
 	expect(game.reload_time > 0 and ui.loot.items.size() == 4, "Single click does not take loot or cancel reload")
 	await drag(crate, rifle)
@@ -177,13 +248,15 @@ func check_controls(ui, inv: Inventory) -> void:
 	var high := ["officer_watch", "secret_files", "codebook", "radio_parts", "ruby_medal", "armor_repair_kit"]
 	for id in high:
 		ui.loot.items.append(DB.item(id))
-	var valuables := p + Vector2(2*ui.STEP+95, 589)
+	await frames(2)
+	var valuables := button_rect("_collect", [true]).get_center()
 	await click_panel(valuables)
 	expect(inv.pack.size() == 14 and ui.loot.items == plain, "Valuables takes exactly six tagged items, leaving ordinary gear and broken armour")
 	ui.loot.items.append(DB.item("officer_watch"))
-	await click_panel(valuables)
+	await frames(2)
+	await click_panel(button_rect("_collect", [true]).get_center())
 	expect(ui._error and inv.pack.size() == 14 and ui.loot.items.size() == 4, "Valuable collection stops at capacity")
-	await drag(spare, Vector2(10, 340))
+	await drag(spare, outside)
 	expect(not ui._error and inv.pack.size() == 13 and game.shots == 0, "No firing through drag or quick transfer")
 
 func check_kit_hud() -> void:
@@ -209,62 +282,89 @@ func check_kit_hud() -> void:
 		inv.trial_kit(i, DB.KITS[i])
 	f.sync_quick()
 
-func choose(selector: Vector2, index: int, total: int, shot := "") -> void:
+func choose(slot: String, choice, total: int, shot := "") -> void:
 	var ui = game.loadout_ui
-	var p: Vector2 = ui.origin()
-	await click_panel(p + selector)
+	await frames(2)
+	if slot in ["rig", "vest", "helmet"]:
+		await click_panel(target(slot))
+	else:
+		await click_panel(button_rect("_open_picker", [slot]).get_center())
 	if shot:
 		await capture("trial-" + shot)
-	else:
-		await frames(2)
-	var cards: Array[Rect2] = []
+	var cards := {}
 	for rect: Rect2 in ui._buttons:
-		var args: Array = ui._buttons[rect].get_bound_arguments()
-		if args.size() == 2 and args[0] == ui._menu and not (args[1] is String and args[1].is_empty()):
-			cards.append(rect)
-	expect(cards.size() == total and ui._menu != "", "Visible choices %d at %s" % [total, selector])
-	if cards.size() != total:
+		var action: Callable = ui._buttons[rect]
+		if action.get_method() != &"_select":
+			continue
+		var args := action.get_bound_arguments()
+		if args.size() == 2 and args[0] == slot and not (args[1] is String and args[1].is_empty()):
+			cards[args[1]] = rect
+	expect(cards.size() == total and ui._menu == slot and cards.has(choice), "Visible choices %d at %s" % [total, slot])
+	if cards.size() != total or not cards.has(choice):
 		return
-	if ui._menu == "rig":
-		expect(cards[1].position.x == cards[3].position.x and cards[1].position.y == cards[13].position.y,
+	if slot == "rig":
+		expect(cards.rig_combat_t1.position.x == cards.rig_combat_t3.position.x
+			and cards.rig_combat_t1.position.y == cards.rig_mobility_t1.position.y,
 			"Augment columns compare routes, rows compare tiers")
-	if ui._menu == "vest":
+	if slot == "vest":
 		expect(cards[4].position.x > cards[3].position.x and cards[4].position.y == cards[0].position.y,
 			"Armour silhouettes compare left to right")
-	await click_panel(cards[index].get_center())
+	await click_panel(cards[choice].get_center())
 
 func check_rack(ui, inv: Inventory) -> void:
-	var p: Vector2 = ui.origin()
-	await choose(Vector2(366, 170), 11, 12, "guns")
-	await choose(Vector2(366, 240), 10, 12)
+	await choose("primary", 11, 12, "guns")
+	await choose("secondary", 10, 12)
 	expect(inv.primary == 11 and inv.secondary == 10 and game.weapon == 10, "StG and Sten fit distinct main slots")
-	await click_panel(p + Vector2(ui.STEP+162, 590))
+	await click_panel(button_rect("_resupply").get_center())
 	expect(game.spare_rounds() == 128 and inv.reserve_count(11) == 30, "Resupply only the active calibre")
-	await drag(p+Vector2(160, 170), p+Vector2(160, 240))
+	await drag(target("primary"), target("secondary"))
 	expect(inv.primary == 10 and inv.secondary == 11 and inv.active_slot == "primary", "Drag swaps guns, preserving selection")
-	await click_panel(p + Vector2(159, 240), MOUSE_BUTTON_LEFT, true)
+	await click_panel(target("secondary"), MOUSE_BUTTON_LEFT, true)
 	expect(inv.active_slot == "secondary" and game.switch_time > 0, "Double-click draws the other weapon")
-	await choose(Vector2(90,430), 5, 8, "quick")
-	await choose(Vector2(184,430), 6, 8)
+	await choose("quick0", "faust", 8, "quick")
+	await choose("quick1", "at3_disp", 8)
 	expect(inv.stock.faust == 2 and inv.stock.at3_disp == 1 and game.weapon == 11, "Disposable rockets use quick slots")
-	await drag(p+Vector2(60,460), p+Vector2(154,460))
+	await drag(target("quick0"), target("quick1"))
 	expect(inv.quick[0].id == "at3_disp" and inv.quick[1].id == "faust", "Drag swaps quick slots")
-	await choose(Vector2(110, 320), 4, 5, "vest")
+	await choose("vest", 4, 5, "vest")
 	expect(ui._error and inv.vest == 1, "Tactical cannot wear modern armour")
-	await choose(Vector2(342, 86), 3, 16, "rigs")
+	await choose("rig", "rig_combat_t3", 16, "rigs")
 	expect(inv.rig == "rig_combat_t3" and inv.ammo_capacity() == 3 and inv.quick.size() == 2, "Combat T3 slots")
-	await choose(Vector2(110, 285), 4, 5)
-	expect(inv.vest == 4 and inv.ammo_capacity() == 1 and inv.ammo_slots.size() == 1, "Modern vest consumes two ammo slots")
+	# Leave an item in the last cell. Equipping X must relocate it before locking that cell.
+	await drag(target(inv.pack, 1), target(inv.pack, 7))
+	expect(ui._target_at_mouse().get("index") == 1, "Use the eighth cell before fitting X")
+	await choose("vest", 4, 5)
+	expect(inv.vest == 4 and inv.pack_capacity() == 6 and inv.ammo_capacity() == 3 and inv.ammo_slots.size() == 3,
+		"Modern vest reserves two ordinary pack cells and preserves three loaded ammo cells")
+	check_layout(ui, inv)
 	aim_screen(Vector2(10, 10))
 	await capture("ui-modern")
+	await drag(target(inv.ammo_slots, 2), target(inv.pack, 5))
+	expect(inv.ammo_slots.size() == 2 and ui._target_at_mouse().item.id == "ammo_light", "Drag ammunition across columns")
+	await drag(target(inv.pack, 5), target(inv.ammo_slots, 2))
+	expect(inv.ammo_slots.size() == 3 and ui._target_at_mouse().item.id == "ammo_light", "Third ammo slot remains usable with X")
+	var occupied := target(inv.pack, 0)
+	var contents := inv.pack.duplicate(true)
+	var pitch := target(inv.pack, 5) - target(inv.pack, 4)
+	for i in [6, 7]:
+		var locked: Vector2 = target(inv.pack, 5) + pitch * (i - 5)
+		await drag(occupied, locked)
+		expect(ui._target_at_mouse().is_empty() and inv.pack == contents
+			and ui._targets.values().any(func(t): return is_same(t.get("source"), inv.pack) and t.cell == 0 and t.index == 0),
+			"Purple locked cell %d cannot receive or discard a dragged item" % i)
+	await click_panel(target("vest"), MOUSE_BUTTON_LEFT, false, true)
+	expect(inv.vest == 0 and inv.pack_capacity() == 8 and inv.pack.back().id == "vest_t3_modern", "Ctrl-click stows X and unlocks both cells")
+	await drag(target(inv.pack, contents.size()), target("vest"))
+	expect(inv.vest == 4 and inv.pack == contents and inv.pack_capacity() == 6, "Dragged X returns to its slot without item loss")
 	tap(KEY_I)
 	aim_screen(root.get_visible_rect().get_center() + Vector2(0, -130))
 	expect(not ui.opened and DB.VESTS[inv.vest].id == "vest_t3_modern", "X remains equipped on the combat HUD")
 	await capture("modern-equipped")
 	tap(KEY_I)
-	await choose(Vector2(110, 285), 3, 5)
-	await choose(Vector2(320, 285), 2, 3)
-	await choose(Vector2(90, 436), 7, 8)
+	await choose("vest", 3, 5)
+	expect(inv.pack_capacity() == 8 and target(inv.pack, 7).x > target(inv.pack, 6).x, "Removing X restores both pack targets")
+	await choose("helmet", 2, 3)
+	await choose("quick0", "armor_repair_kit", 8)
 	expect(inv.layers == 4 and inv.vest == 3 and inv.helmet == 2 and game.shots == 0, "Heavy and helmet fit independently")
 	tap(KEY_I)
 	tap(KEY_1)
@@ -332,12 +432,18 @@ func run() -> void:
 		expect(ui._textures.has(gun) and ui._textures[gun].get_size() == Vector2(256, 96), "Weapon art " + gun)
 	await check_kit_hud()
 	expect(game.field.loot.size() == 2 and inv.layers == 1, "Training starts with two crates and a light vest")
+	tap(KEY_I)
+	await choose("rig", "rig_tactical_t3", 16)
+	expect(ui.opened and ui.loot.is_empty() and inv.rig == "rig_tactical_t3" and inv.quick.size() == 4, "I opens tactical equipment")
+	check_layout(ui, inv)
+	aim_screen(Vector2(10, 10))
+	await capture("ui-tactical")
+	tap(KEY_I)
 	me.hit(false, false)
 	expect(inv.broken() and me.condition == "ready", "Light vest absorbs a normal round")
 	game.player.position = game.field.RACK
 	tap(KEY_F)
-	expect(ui.opened and ui.loot.is_empty(), "Rack opens the two-column equipment view")
-	var panel: Vector2 = ui.origin()
+	expect(ui.opened and ui.loot.is_empty(), "Rack opens the three-column equipment view")
 	await check_rack(ui, inv)
 	game.player.position = game.SPAWN
 	game.player.reset_physics_interpolation()
@@ -353,10 +459,11 @@ func run() -> void:
 	me.down(false)
 	expect(me.revive() and inv.broken(), "Revival cannot repair gear")
 	tap(KEY_I)
-	await click_panel(panel + Vector2(210, 308))
+	await frames(3)
+	await click_panel(button_rect("_repair").get_center())
 	expect(ui._error and inv.repair_time == 0, "Hit cooldown prevents premature repair")
 	await frames(300)
-	await click_panel(panel + Vector2(210, 308))
+	await click_panel(button_rect("_repair").get_center())
 	expect(inv.repair_time > 0 and inv.broken(), "Repair takes time")
 	tap(KEY_I)
 	await frames(55)
@@ -366,8 +473,8 @@ func run() -> void:
 	game.field.units[10].hit(false, true, true)
 	expect(game.field.notice.contains("+100 EXP") and game.field.exp == 100, "Kill reward still appears as a temporary notification")
 	tap(KEY_I)
-	await choose(Vector2(110, 285), 1, 5)
-	await choose(Vector2(342, 86), 5, 16)
+	await choose("vest", 1, 5)
+	await choose("rig", "rig_looter_t2", 16)
 	expect(inv.rig == "rig_looter_t2" and inv.layers == 1, "Switch to Looter after fitting light armour")
 	tap(KEY_I)
 	# Known seven-cell fixture for drag/drop, capacity, physical rounds and recovery.
@@ -385,17 +492,26 @@ func run() -> void:
 	tap(KEY_F)
 	expect(ui.opened and not ui.loot.is_empty() and not ui.loot.corpse, "F opens crate")
 	expect(ui._loot_icon() == "ui_crate", "Supply crates keep the wooden crate icon")
-	var grid: Vector2 = ui.origin() + Vector2(ui.STEP*2+61, 115)
-	aim_screen(grid + Vector2(68, 104))
+	await frames(3)
+	check_layout(ui, inv)
+	var grid := target(ui.loot.items, 0)
+	aim_screen(target(ui.loot.items, ui.loot.items.size() - 1))
 	await capture("ui-crate")
 	expect(ui._tip.get("item", {}).get("id") == "armor_repair_kit", "Hover shows actual crate item")
-	await click_panel(ui.origin() + Vector2(ui.STEP+61, 115), MOUSE_BUTTON_RIGHT)
+	await choose("rig", "rig_looter_t3", 16)
+	check_layout(ui, inv)
+	await drag(target(inv.pack, 0), target(inv.pack, 17))
+	expect(ui._target_at_mouse().item.id == "helmet_t1", "Last item in a five-row backpack stays reachable while looting")
+	await drag(target(inv.pack, 17), target(inv.pack, 0))
+	await choose("rig", "rig_looter_t2", 16)
+	grid = target(ui.loot.items, 0)
+	await click_panel(target(inv.pack, 0), MOUSE_BUTTON_RIGHT)
 	expect(ui._error and ui._notice == "武器與護甲不可放入保險箱" and inv.safe.size() == 1, "Reject helmet from pack with red feedback")
 	await click_panel(grid, MOUSE_BUTTON_RIGHT)
 	expect(inv.safe.size() == 2 and inv.safe[1].id == "ammo_medium", "Right click sends ammunition directly to safe")
-	await click_panel(ui.origin() + Vector2(250, 564))
+	await click_panel(target(inv.safe, 1))
 	expect(inv.safe.size() == 2 and inv.pack.size() == 7, "Single click only selects insured ammunition")
-	await click_panel(ui.origin() + Vector2(250, 564), MOUSE_BUTTON_LEFT, true)
+	await click_panel(target(inv.safe, 1), MOUSE_BUTTON_LEFT, true)
 	expect(inv.safe.size() == 1 and inv.pack.size() == 8, "Double click withdraws into bag")
 	await check_controls(ui, inv)
 	tap(KEY_F)
@@ -418,15 +534,22 @@ func run() -> void:
 	var watches := pack.filter(func(i): return i.id == "officer_watch").size()
 	expect(ui.opened and ui.loot.get("corpse", false) and ui.loot.items.filter(func(i): return i.id == "officer_watch").size() == watches, "Personal bag excludes insured watch")
 	expect(ui._loot_icon() == "ui_corpse", "Personal gear uses the gold strap bag")
-	var insured: Vector2 = ui.origin() + Vector2(163, 566)
+	await frames(3)
+	check_layout(ui, inv)
+	var sealed: Array = ui.loot.items.duplicate(true)
+	await drag(target(ui.loot.items, 0), target(ui.loot.items, 1))
+	expect(ui._error and ui.loot.items == sealed, "Dragging within the corpse cannot split the recovery bundle")
+	var insured := target(inv.safe, 0)
 	await click_panel(insured, MOUSE_BUTTON_LEFT, true)
-	aim_screen(insured)
+	aim_screen(target(inv.safe, 0))
 	await frames(2)
 	expect(inv.pack.back() == DB.item("codebook") and ui._target_at_mouse().item.id == "officer_watch", "T0 can see the remaining insured item after the first withdrawal")
-	aim_screen(ui.restore_rect().get_center())
+	var restore := button_rect("_recover")
+	expect(restore == ui.restore_rect(), "The recovery action matches the visible button")
+	aim_screen(restore.get_center())
 	await capture("ui-corpse")
 	if ui.loot.get("corpse", false):
-		await click_panel(ui.restore_rect().get_center())
+		await click_panel(restore.get_center())
 	await frames(2)
 	expect(inv.rig == "rig_looter_t2" and inv.vest == 1 and inv.layers == 1 and inv.helmet == 2, "Recover worn gear")
 	expect(game.weapon == 10 and game.ammo[10] == 4 and game.spare_rounds() == 17 and inv.magazine("primary") == 1, "Recover both guns and live rounds")
@@ -462,6 +585,7 @@ func run() -> void:
 	expect(ui._loot_icon() == "ui_loot_bag", "Enemy gear uses the grey strap bag")
 	aim_screen(Vector2(12, 12))
 	await capture("ui-enemy")
+	check_layout(ui, ui.inv)
 	var remaining: float = game.field.remaining
 	await frames(3)
 	expect(game.field.remaining < remaining, "Village clock runs during search")

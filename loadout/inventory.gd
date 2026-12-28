@@ -255,15 +255,21 @@ func _can_wear(id: String, index: int) -> bool:
 		return false
 	return true
 
+static func _pack_limit(id: String, armor: int) -> int:
+	return DB.RIGS[id].slots - (2 if DB.VESTS[armor].id == "vest_t3_modern" else 0)
+
+func pack_capacity() -> int:
+	return _pack_limit(rig, vest)
+
 func ammo_capacity() -> int:
-	return DB.RIGS[rig].ammo - (2 if DB.VESTS[vest].id == "vest_t3_modern" else 0)
+	return DB.RIGS[rig].ammo
 
 func set_vest(index: int, left := -1) -> bool:
 	if index < 0 or index >= DB.VESTS.size() or not _can_wear(rig, index):
 		return false
 	var old := vest
 	vest = index
-	if ammo_slots.size() > ammo_capacity() and not _repack():
+	if pack.size() > pack_capacity() and not _repack():
 		vest = old
 		return false
 	var capacity: int = DB.VESTS[vest].max_layers
@@ -302,7 +308,7 @@ static func _fill(slots: Array, capacity: int, entry: Dictionary) -> void:
 func _store(entry: Dictionary, bag: Array, pockets: Array) -> bool:
 	if DB.ITEMS[entry.id].kind == "ammo" and entry.id != "ammo_launcher":
 		_fill(pockets, ammo_capacity(), entry)
-	_fill(bag, DB.RIGS[rig].slots, entry)
+	_fill(bag, pack_capacity(), entry)
 	return entry.count == 0
 
 func change_rig(id: String) -> bool:
@@ -373,7 +379,7 @@ func take(source: Array, index: int, to_safe := false) -> bool:
 func _capacity(target: Array) -> int:
 	var layout: Dictionary = DB.RIGS[rig]
 	if is_same(target, pack):
-		return layout.slots
+		return pack_capacity()
 	if is_same(target, safe):
 		return layout.safe
 	if is_same(target, ammo_slots):
@@ -526,6 +532,12 @@ func stow_item(slot: String, target: Array, dest: int, discard := false) -> bool
 	var pending := [item]
 	if discard:
 		target.append(item)
+	elif slot == "vest" and is_same(target, pack):
+		# Removing X frees its two cells in this same transaction.
+		if pack.size() >= _pack_limit(rig, 0):
+			message = "背囊已滿"
+			return false
+		pack.append(item)
 	elif not _move(pending, 0, target, dest):
 		return false
 	match slot:
@@ -608,7 +620,7 @@ func equip_item(source: Array, index: int, slot: String) -> bool:
 		pack.remove_at(index)
 	if old:
 		pack.insert(index if from_pack else pack.size(), old)
-	var ok: bool = slot == "rig" or pack.size() <= DB.RIGS[rig].slots
+	var ok: bool = slot in ["rig", "vest"] or pack.size() <= pack_capacity()
 	if ok:
 		match slot:
 			"vest": ok = set_vest(data.index, entry.layers)
@@ -693,6 +705,20 @@ func recruit(rng: RandomNumberGenerator) -> void:
 func recover(items: Array) -> bool:
 	if items.is_empty() or items[0].get("size_before", 0) != items.size():
 		message = "裝備袋已拆開，請逐件拾取"
+		return false
+	# Check the incoming layout before touching the current kit or the bag.
+	var incoming: String = items[0].id
+	var armor := 0
+	var carried := 0
+	for entry in items:
+		if entry.get("slot") == "pack":
+			carried += 1
+		elif not entry.has("slot") and DB.ITEMS[entry.id].kind == "vest":
+			armor = DB.ITEMS[entry.id].index
+	if not _can_wear(incoming, armor):
+		return false
+	if carried > _pack_limit(incoming, armor):
+		message = "裝備袋超出背囊容量，請逐件拾取"
 		return false
 	var previous := death_bag()
 	_clear_gear(false)
